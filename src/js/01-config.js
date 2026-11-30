@@ -157,3 +157,52 @@ const MEGAS = [
   { x: -660, z: -760, w: 150, d: 170, h: 480, c: '#f3e600' },
   { x: -40, z: -1780, w: 280, d: 220, h: 900, c: '#ff9f1c' },
 ];
+
+// ============================================================================
+// AI footage player (default mode; ?mode=3d switches to the Three.js city).
+// The ride is a chain of stops. Between two stops runs a segment: a clip
+// (scroll scrubs it frame by frame) or, while no clip exists yet, a crossfade
+// with a slow push-in between the two keyframe stills. To drop in a new clip:
+// put it in ai/clips/, run tools/film_assets.py, and set `clip` on its segment.
+//
+// stops[id]: still   keyframe name (ai/keyframes/<still>.png → film/stills/)
+//            alt     altimeter reading at this stop (m)
+//            hold    scroll length the ride dwells here (in screen heights)
+//            focus   [u, v] point of the still kept in view on narrow screens
+//            door    [u, v] entrance (door marker, walk-in zoom target)
+//            scan    [u0, v0, u1, v1] entrance + sign, for the scanner brackets
+//            side    -1 left / 1 right, where the footage shows it (overrides PLACES)
+// segments:  from/to stop ids, len (screen heights), clip (ai/clips/<clip>.mp4),
+//            dist (m walked, for "120 m ahead"), push [u, v] where stills zoom to.
+// labels[id]: [u, v] on the first stop's still where the fly-to label sits (labelsTall: portrait).
+// (u, v) run 0 → 1 across the still, left → right and top → bottom.
+// ============================================================================
+const FILM = {
+  assets: 'film/',
+  stops: {
+    sky: { still: '00-sky', alt: 950, hold: 0.55, focus: [0.55, 0.6] },
+    smog: { still: '01-smog', alt: 300, hold: 0.45, focus: [0.62, 0.62] },
+    street: { still: '02-street', alt: 1.7, hold: 0.45, focus: [0.5, 0.6] },
+    devpops: { still: '03-devpops', alt: 1.7, hold: 0.7, side: 1, focus: [0.6, 0.62], door: [0.565, 0.75], scan: [0.4, 0.6, 0.73, 0.87] },
+    agilestate: { still: '04-agilestate', alt: 1.7, hold: 0.7, focus: [0.57, 0.6], door: [0.56, 0.73], scan: [0.41, 0.47, 0.74, 0.82] },
+    knights: { still: '05-knightsquest', alt: 1.7, hold: 0.7, focus: [0.5, 0.58], door: [0.5, 0.64], scan: [0.4, 0.32, 0.6, 0.8] },
+    sergiu: { still: '06-sergiupopa', alt: 1.7, hold: 0.7, focus: [0.5, 0.6], door: [0.5, 0.89], scan: [0.39, 0.77, 0.61, 0.96] },
+    lot: { still: '07-nextapp', alt: 1.7, hold: 0.8, side: 1, focus: [0.58, 0.52] },
+  },
+  segments: [
+    { from: 'sky', to: 'smog', clip: 'a-sky-to-smog', len: 1.5 },
+    { from: 'smog', to: 'street', clip: 'b-smog-to-street', len: 1.5 },
+    { from: 'street', to: 'devpops', clip: 'c-street-to-devpops', len: 1.5, dist: 140 },
+    { from: 'devpops', to: 'agilestate', len: 0.9, dist: 90, push: [0.3, 0.62] },
+    { from: 'agilestate', to: 'knights', len: 0.9, dist: 90, push: [0.2, 0.7] },
+    { from: 'knights', to: 'sergiu', len: 0.9, dist: 90, push: [0.5, 0.6] },
+    { from: 'sergiu', to: 'lot', len: 0.9, dist: 90, push: [0.45, 0.75] },
+  ],
+  labels: {
+    devpops: [0.47, 0.74], agilestate: [0.62, 0.62], knights: [0.8, 0.5], sergiu: [0.66, 0.4], lot: [0.555, 0.31],
+  },
+  labelsTall: { // portrait screens only see the middle third of the still
+    devpops: [0.47, 0.74], agilestate: [0.61, 0.6], knights: [0.52, 0.5], sergiu: [0.62, 0.41], lot: [0.555, 0.33],
+  },
+  shopDoor: [0.14, 0.8], // the showcase shops are across the street from DevPops, off the left of its still
+};

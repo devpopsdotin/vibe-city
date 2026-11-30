@@ -51,6 +51,19 @@ button { font: inherit; color: inherit; }
   position: fixed; inset: 0; z-index: 4; pointer-events: none; opacity: 0;
   background: radial-gradient(120% 90% at 50% 60%, rgba(170, 70, 140, 0.92), rgba(44, 14, 62, 0.97));
 }
+/* footage player: vignette + faint scanlines over the canvas, and a thin load bar */
+#filmfx { display: none; }
+.mode-film #filmfx {
+  display: block; position: fixed; inset: 0; z-index: 1; pointer-events: none;
+  background:
+    radial-gradient(130% 95% at 50% 45%, transparent 55%, rgba(8, 4, 20, 0.55) 100%),
+    repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.09) 0 1px, transparent 1px 3px);
+}
+#filmLoad {
+  position: fixed; left: 0; right: 0; top: 0; z-index: 30; height: 2px; pointer-events: none;
+  background: rgba(243, 230, 0, 0.12);
+}
+#filmLoad i { display: block; height: 100%; width: calc(var(--k, 0) * 100%); background: var(--volt); box-shadow: 0 0 8px var(--volt); transition: width .3s linear; }
 #flash { position: fixed; inset: 0; z-index: 28; pointer-events: none; opacity: 0; background: var(--c); }
 
 /* ---------- floating labels ---------- */
