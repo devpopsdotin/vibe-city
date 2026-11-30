@@ -92,6 +92,19 @@ function bootFilm() {
   const stillRec = (name) => (stills[name] = stills[name] || { lo: null, hi: null });
   const stillUrl = (name, lo) => `${FILM.assets}stills/${name}${lo ? '-lo' : ''}.webp`;
 
+  // Frame of clip c at segment progress t, inside the segment's trim window [in, out] (seconds).
+  function frameAt(it, c, t) {
+    const tr = it.seg.trim || [];
+    const f0 = clamp(Math.round((tr[0] || 0) * c.fps), 0, c.frames - 1);
+    const f1 = tr[1] != null ? clamp(Math.round(tr[1] * c.fps), f0, c.frames - 1) : c.frames - 1;
+    return f0 + Math.round(t * (f1 - f0));
+  }
+  // How much of the segment, at each end, crossfades between the clip and the stops' stills.
+  function blendOf(seg) {
+    const b = seg.blend == null ? 0.035 : seg.blend;
+    return Array.isArray(b) ? b : [b, b];
+  }
+
   function clipRec(name) {
     if (!clips[name]) {
       const m = MAN.clips[name] || {};
@@ -324,16 +337,16 @@ function bootFilm() {
     out.alt = Math.exp(lerp(Math.log(it.from.alt + 1), Math.log(it.to.alt + 1), t)) - 1;
     const c = it.clip;
     if (c && c.state === 'ready') {
-      const frame = Math.round(t * (c.frames - 1));
+      const frame = frameAt(it, c, t);
       out.frame = frame; out.clipReady = true;
       if (c.want !== frame) { c.want = frame; pump(c); }
       const f = lerp2(it.from.focus, it.to.focus, smooth(0, 1, t));
       if (c.have >= 0) drawSrc(c.v, c.v.videoWidth || 854, c.v.videoHeight || 480, REST, f, 1);
       else drawStill(t < 0.5 ? it.from : it.to, REST, f, 1);
       // the clip's first/last frames are the stops' keyframes: blend into the sharp stills
-      const E = 0.035;
-      if (t < E) drawStill(it.from, REST, it.from.focus, 1 - smooth(0, E, t));
-      if (t > 1 - E) out.rect = drawStill(it.to, REST, it.to.focus, smooth(1 - E, 1, t));
+      const [E0, E1] = blendOf(it.seg);
+      if (t < E0) drawStill(it.from, REST * (1 + 0.04 * t / E0), it.from.focus, 1 - smooth(0, E0, t));
+      if (t > 1 - E1) out.rect = drawStill(it.to, REST, it.to.focus, smooth(1 - E1, 1, t));
       return out;
     }
     // no clip (yet): push into the first still while the next one fades in
@@ -524,7 +537,7 @@ function bootFilm() {
     const c = it.clip;
     if (!c || c.state === 'error' || STILLS_ONLY) return !dirty;
     if (c.state !== 'ready') return false;
-    return !dirty && c.have === c.want && c.have === Math.round(((pS - it.p0) / (it.p1 - it.p0)) * (c.frames - 1));
+    return !dirty && c.have === c.want && c.have === frameAt(it, c, clamp((pS - it.p0) / (it.p1 - it.p0), 0, 1));
   }
 
   window.__vc = {

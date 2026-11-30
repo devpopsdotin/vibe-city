@@ -21,13 +21,21 @@ drafts can be finalized at 1080p within seven days of generation).
 | clips/a-sky-to-smog.mp4 | 00 → 01 | 380eb6a8-fd69-413c-aac6-1a8ce6a3dd29 |
 | clips/b-smog-to-street.mp4 | 01 → 02 | 2444bf66-24e9-468b-8c3c-1d0c2f58457a |
 | clips/c-street-to-devpops.mp4 | 02 → 03 | 96279ff0-9829-48be-a3ad-dd12103dd607 |
+| clips/d-devpops-to-agilestate.mp4 | 03 → 04 | b5c07f67-3883-4185-a8d8-266725998d2b |
+| clips/e-agilestate-to-knightsquest.mp4 | 04 → 05 | e9251ecf-de7c-45f0-8da7-ad9d036ed677 |
+| clips/f-knightsquest-to-sergiupopa.mp4 | 05 → 06 | cd8490d8-b9f3-473b-ad8a-70651c9fa907 |
+| clips/g-sergiupopa-to-nextapp.mp4 | 06 → 07 | e3e4180a-5969-4a56-90aa-142ef320f825 |
 
 ## Web assets
 
 `tools/film_assets.py` turns these into `dist/film/` (all-intra H.264 clips, WebP stills, manifest.json) for
 the footage player; see the main README. The output stays out of git.
 
-Known footage issues (drafts): clip c morphs/snaps into the DevPops facade around 6.5–7.5 s; in the footage
+Known footage issues (drafts): clip d does not start on keyframe 03 but on a close-up of a misspelled
+"DEVPOS" sign and dollies back out, with the misspelled sign readable until ~4.5 s (the player starts it at
+4.75 s, `trim` in FILM.segments, crossfading in from the still over the first 20% of the segment); clip g starts lower and
+closer than the end of f (started at 1.5 s); clip f shows garbled blade-sign text as it turns past Knights Quest;
+clip c morphs/snaps into the DevPops facade around 6.5–7.5 s; in the footage
 DevPops and the reserved lot are on the right of the street (the 3D city has them on the left, so
 `FILM.stops.*.side` overrides it); the Agile State sign reads "Tech co-working"; the reflected sign text at
 Knights Quest is garbled ("KNIGHJS QUEST").

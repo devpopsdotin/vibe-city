@@ -121,23 +121,20 @@ with sync_playwright() as pw:
         pd.wait_for_function("window.__vc.info().ov === null", timeout=T)
         pd.context.close()
     if MODE == "film":
-        # 8. scrubbing: scrolling into a clip seeks the matching frame
-        segs = page.evaluate("""() => { const s = window.__vc.stops(); return [s.sky, s.smog, s.street, s.devpops]; }""")
-        seen = []
-        for k, (a, z) in enumerate(zip(segs, segs[1:])):
+        # 8. scrubbing: every segment of the ride is a clip, sought frame by frame
+        names = ["sky", "smog", "street", "devpops", "agilestate", "knights", "sergiu", "lot"]
+        segs = [S[n] for n in names]
+        seen = {}
+        for a, z in zip(segs, segs[1:]):
             for t in (0.4, 0.6, 0.8):
-                p = a + (z - a) * t
-                page.evaluate(f"window.__vc.setP({p})")
+                page.evaluate(f"window.__vc.setP({a + (z - a) * t})")
                 page.evaluate("window.__vc.settle(30000)")
                 i = info(page)
-                seen.append((i["clip"], i["frame"]))
-        ok(all(c and f > 0 for c, f in seen), f"clips a, b, c are scrubbed frame by frame {seen}")
-        frames_c = [f for c, f in seen if c and c.startswith("c-")]
-        ok(frames_c == sorted(frames_c) and len(set(frames_c)) == 3, "frames advance with scroll in clip c")
-        # 9. past the clips the ride continues on stills
-        page.evaluate(f"window.__vc.setP({(S['devpops'] + S['agilestate']) / 2})")
-        page.evaluate("window.__vc.settle(30000)")
-        ok(info(page)["item"] == "seg:devpops>agilestate" and info(page)["clip"] is None, "DevPops → Agile State runs on the stills crossfade")
+                seen.setdefault(i["clip"], []).append(i["frame"])
+        clips = [c for c in seen if c]
+        ok(None not in seen and len(clips) == 7, f"all 7 segments play footage {sorted(clips)}")
+        ok(all(fr == sorted(fr) and len(set(fr)) == 3 and fr[0] > 0 for fr in seen.values()), f"frames advance with scroll in every clip {seen}")
+        ok(min(seen.get("d-devpops-to-agilestate", [0])) >= 114, "clip d starts after its trimmed opening (frame 114+)")
         px = page.evaluate("""() => { const c = document.getElementById('city'), x = c.getContext('2d').getImageData(c.width / 2, c.height / 3, 1, 1).data; return x[0] + x[1] + x[2]; }""")
         ok(px > 40, f"the canvas shows footage (centre pixel sum {px})")
 

@@ -39,19 +39,28 @@ them, which seeks worse) and the manifest can't be read.
 `src/js/10-film.js`, configured by `FILM` in `src/js/01-config.js`. The ride is a chain of stops (sky, smog,
 street, DevPops, Agile State, Knights Quest, Sergiu Popa, the reserved lot). Each stop has a hold, where the
 page dwells on that stop's keyframe still and the building card, door marker and scanner show. Between two
-stops runs a segment: a clip, scrubbed frame by frame, or, while no clip exists yet, a crossfade from one still
+stops runs a segment: a clip, scrubbed frame by frame, or, if its clip is missing, a crossfade from one still
 to the next with a slow push-in. The scroll page height, the stops bar, the building ranges and every stop's
 scroll position (`STOPS[].p`, `PLACES[].stop/range`) are derived from that list at boot, so deep links
 (`#devpops`, `#knights`, `#artisan-crafts`, ...) and the rail follow the timeline automatically.
 
 ### Drop in a new clip
 
-1. Save it as `ai/clips/d-devpops-to-agilestate.mp4` (starts on keyframe 03, ends on keyframe 04).
-2. `tools/.venv/bin/python tools/film_assets.py`
-3. In `FILM.segments`, give the DevPops → Agile State entry `clip: 'd-devpops-to-agilestate'` (and a `len`
-   of about 1.5 screens, like the other clips). No code changes.
+All seven segments (sky → … → reserved lot) now have clips (a–g). To replace one, or to add a stop:
 
-If a clip file is missing or fails to load, that segment silently uses the stills crossfade instead.
+1. Save the clip as `ai/clips/<name>.mp4` (starts on keyframe N, ends on keyframe N+1).
+2. `tools/.venv/bin/python tools/film_assets.py`
+3. In `FILM.segments`, set `clip: '<name>'` on that segment, with a `len` of about 1.5 screens per 10 s.
+   No code changes.
+
+If a clip does not start or end on its keyframe, `trim: [inSec, outSec]` plays only that window of it and
+`blend: [start, end]` (fraction of the segment, default 0.035) sets how long it crossfades with the stops'
+stills. Clip d uses both (`trim: [4.75]`, `blend: [0.2, 0.035]`): it opens on a close-up of a misspelled
+"DEVPOS" sign instead of keyframe 03, so the player skips that and dissolves from the DevPops still into the
+street. Clip g starts at 1.5 s, where it lines up with the end of f.
+
+If a clip file is missing or fails to load, that segment silently uses a crossfade with a slow push-in
+between the two stills instead.
 
 ### Why all-intra H.264 (and not plain video seeking or an image sequence)
 
@@ -93,12 +102,14 @@ How it is played (`10-film.js`):
 
 | Asset | Size |
 |---|---|
-| 3 clips, all-intra CRF 23, 854x480, 241 frames each | 6.8 + 7.0 + 6.8 = 20.6 MB (sources: 13.1 MB) |
+| 7 clips, all-intra CRF 23, 854x480, 241 frames each | 6.5–7.0 MB each, 48.0 MB (sources: 35.0 MB) |
 | 8 stills, WebP 1920x1086 q80 | 0.5–0.7 MB each, 4.7 MB |
 | 8 stills, WebP 960x543 q70 (first paint) | ~0.1 MB each, 0.9 MB |
-| total | 26.3 MB |
+| total | 53.6 MB |
 
-`--crf 26` brings the clips to ~15 MB (SSIM 0.93 vs 0.95). Each new 10 s clip adds about 7 MB.
+Clips load nearest-first and each segment shows the stills crossfade until its clip is in, so the page is
+usable long before everything has arrived; on a phone connection the full ride is still a lot of data.
+`--crf 26` cuts the clips by about a quarter (SSIM 0.93 vs 0.95). Each new 10 s clip adds about 7 MB.
 
 ## Three.js city (`?mode=3d`)
 

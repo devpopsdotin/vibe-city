@@ -17,10 +17,10 @@ with sync_playwright() as pw:
     page.add_init_script("window.__vcTest = true;")
     page.goto(serve())
     page.wait_for_function("window.__vc && window.__vc.ready", timeout=60000)
-    page.wait_for_function("Object.values(window.__vc.info().clips).every(s => s === 'ready') && Object.keys(window.__vc.info().clips).length === 3", timeout=120000)
+    page.wait_for_function("Object.values(window.__vc.info().clips).every(s => s === 'ready') && Object.keys(window.__vc.info().clips).length === 7", timeout=120000)
     S = page.evaluate("window.__vc.stops()")
-    # scrub through clips a-c in 1% steps, forwards then backwards, timing each settle
-    ps = [S["sky"] + (S["devpops"] - S["sky"]) * k / 100 for k in range(101)]
+    # scrub the whole ride in 1% steps, forwards then backwards, timing each settle
+    ps = [S["sky"] + (S["lot"] - S["sky"]) * k / 100 for k in range(101)]
     times, frames = [], []
     for p in ps + ps[::-1]:
         t0 = time.perf_counter()
@@ -29,7 +29,7 @@ with sync_playwright() as pw:
         times.append((time.perf_counter() - t0) * 1000)
         i = page.evaluate("window.__vc.info()")
         frames.append((i["item"], i["frame"]))
-    for p, name in ((ps[40], "wk-clip-b"), (ps[85], "wk-clip-c"), (S["devpops"], "wk-devpops")):
+    for p, name in ((ps[20], "wk-clip-b"), (ps[46], "wk-clip-d"), (ps[61], "wk-clip-e"), (S["sergiu"], "wk-sergiu")):
         page.evaluate(f"window.__vc.setP({p})"); page.evaluate("window.__vc.settle(10000)"); page.wait_for_timeout(700)
         page.screenshot(path=str(OUT / f"{name}.png"))
     times.sort()
