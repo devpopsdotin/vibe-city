@@ -1,0 +1,561 @@
+// ============================================================================
+// AI footage player (default mode). Scroll scrubs a playhead along the ride
+// described by FILM in 01-config.js: holds at each stop (the keyframe still),
+// clips between stops (all-intra H.264, sought frame by frame), and, where no
+// clip exists yet, a crossfade with a slow push-in between the two stills.
+// Everything is drawn on one 2D canvas, so no WebGL is needed. HUD, interiors,
+// sound and deep links are shared with the 3D city (06-hud, 07-interior, 08-audio).
+// ============================================================================
+function bootFilm() {
+  const html = document.documentElement;
+  const canvas = document.getElementById('city');
+  const flashEl = document.getElementById('flash');
+  const loadEl = document.getElementById('filmLoad');
+  const TEST = !!window.__vcTest;
+  const Q = new URLSearchParams(location.search);
+  html.classList.remove('mode-3d');
+  html.classList.add('mode-film');
+
+  let ctx = null;
+  try { ctx = canvas.getContext('2d', { alpha: false }); } catch (e) { ctx = null; }
+  if (!ctx) {
+    const noop = () => {};
+    initUI({ travel: noop, enter: noop, go: noop, exit: noop, hop: noop });
+    HUD.fallback();
+    window.__vc = { ready: true, fallback: true, mode: 'film' };
+    return;
+  }
+
+  // Clips need H.264 in MP4. Reduced motion (and ?mode=stills) skips the footage:
+  // the ride becomes plain crossfades between the stills, without the push-in.
+  const probe = document.createElement('video');
+  const H264 = !!(probe.canPlayType && probe.canPlayType('video/mp4; codecs="avc1.640028"'));
+  const STILLS_ONLY = reduceMotion || Q.get('mode') === 'stills' || !H264;
+  const REST = 1.06; // stills and clips sit slightly zoomed so the push-in has room
+
+  // ---------- timeline: hold, segment, hold, segment, ... ----------
+  const segs = FILM.segments;
+  const order = [segs[0].from];
+  segs.forEach((s, i) => {
+    if (s.from !== order[order.length - 1]) console.warn(`FILM.segments[${i}] starts at ${s.from}, expected ${order[order.length - 1]}`);
+    order.push(s.to);
+  });
+  const items = [];
+  const holdOf = {};
+  let acc = 0;
+  order.forEach((id, i) => {
+    const st = FILM.stops[id];
+    const h = { kind: 'hold', id, stop: st, a: acc, w: st.hold };
+    items.push(h); holdOf[id] = h; acc += st.hold;
+    if (i < segs.length) {
+      const sg = segs[i];
+      items.push({ kind: 'seg', seg: sg, from: FILM.stops[sg.from], to: FILM.stops[sg.to], fromId: sg.from, toId: sg.to, a: acc, w: sg.len });
+      acc += sg.len;
+    }
+  });
+  const TOTAL = acc;
+  items.forEach((it, i) => { it.i = i; it.p0 = it.a / TOTAL; it.p1 = (it.a + it.w) / TOTAL; });
+  const stopP = (id) => { const h = holdOf[id]; return h.i === 0 ? 0 : h.p0 + 0.35 * (h.p1 - h.p0); };
+
+  // The HUD reads STOPS and PLACES positions, so move them onto this timeline.
+  STOPS.forEach((s) => { if (holdOf[s.id]) s.p = +stopP(s.id).toFixed(4); });
+  for (const pl of STREET_PLACES) {
+    const h = holdOf[pl.id];
+    if (!h) continue;
+    const prev = items[h.i - 1], next = items[h.i + 1];
+    pl.stop = +stopP(pl.id).toFixed(4);
+    if (h.stop.side) pl.side = h.stop.side;
+    pl.range = [h.p0 - (prev ? 0.12 * (prev.p1 - prev.p0) : 0), h.p1 + (next ? 0.1 * (next.p1 - next.p0) : 0)];
+  }
+  const skyHold = items[0];
+  const streetHold = items.find((it) => it.kind === 'hold' && it.stop.alt < 4) || items[items.length - 1];
+  document.getElementById('track').style.height = `${Math.round((TOTAL + 1) * 100)}vh`;
+
+  const state = { inside: null, ov: null, travel: null };
+  initUI({ travel: (p) => travelTo(p), enter: (id) => enter(id), go: (id) => go(id), exit: () => exitInterior(), hop: (id) => hop(id) });
+
+  // ---------- assets ----------
+  let MAN = { clips: {}, stills: {} };
+  const stills = {}; // name → { lo, hi } HTMLImageElements once decoded
+  const clips = {}; // name → clip record
+  let dirty = true, bytesWant = 0, bytesGot = 0;
+
+  function loadImage(url) {
+    return new Promise((res, rej) => {
+      const im = new Image();
+      im.decoding = 'async';
+      im.onload = () => (im.decode ? im.decode().catch(() => {}) : Promise.resolve()).then(() => res(im));
+      im.onerror = () => rej(new Error('image ' + url));
+      im.src = url;
+    });
+  }
+  const stillRec = (name) => (stills[name] = stills[name] || { lo: null, hi: null });
+  const stillUrl = (name, lo) => `${FILM.assets}stills/${name}${lo ? '-lo' : ''}.webp`;
+
+  function clipRec(name) {
+    if (!clips[name]) {
+      const m = MAN.clips[name] || {};
+      clips[name] = { name, url: `${FILM.assets}clips/${name}.mp4`, fps: m.fps || 24, frames: m.frames || 0, bytes: m.bytes || 0, got: 0, v: null, state: 'idle', want: -1, have: -1, busy: false, seekAt: 0 };
+    }
+    return clips[name];
+  }
+
+  // Whole file into memory first (a blob URL makes every seek local, which matters
+  // on iOS, where seeks over the network stall), then hand it to a <video>.
+  async function loadClip(c) {
+    c.state = 'loading';
+    let src = c.url;
+    try {
+      const r = await fetch(c.url);
+      if (!r.ok) throw new Error(r.status);
+      let blob;
+      if (r.body && r.body.getReader) {
+        const reader = r.body.getReader(), parts = [];
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          parts.push(value); c.got += value.length; bytesGot += value.length; showLoad();
+        }
+        blob = new Blob(parts, { type: 'video/mp4' });
+      } else blob = await r.blob();
+      src = URL.createObjectURL(blob);
+    } catch (e) { /* file:// or no fetch: let the element stream it */ }
+    const v = document.createElement('video');
+    v.muted = true; v.defaultMuted = true; v.playsInline = true; v.preload = 'auto';
+    v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', '');
+    v.disablePictureInPicture = true;
+    v.src = src;
+    await new Promise((res, rej) => {
+      if (v.readyState >= 2) { res(); return; }
+      v.addEventListener('loadeddata', res, { once: true });
+      v.addEventListener('error', () => rej(new Error('video ' + c.url)), { once: true });
+      v.load();
+    });
+    if (!c.frames) c.frames = Math.max(2, Math.round(v.duration * c.fps));
+    // Some iOS versions paint nothing into a canvas until the element has played once.
+    try { await v.play(); } catch (e) { /* autoplay refused: seeking still works */ }
+    v.pause();
+    c.v = v; c.state = 'ready'; c.have = -1; dirty = true;
+    pump(c);
+  }
+
+  // One seek in flight per clip; later requests just move the target.
+  function pump(c) {
+    if (c.state !== 'ready' || c.want < 0) return;
+    if (c.busy) { if (performance.now() - c.seekAt > 1500) c.busy = false; else return; }
+    if (c.want === c.have) return;
+    const f = c.want, t = (f + 0.5) / c.fps;
+    c.busy = true; c.seekAt = performance.now();
+    const done = () => { c.busy = false; c.have = f; dirty = true; pump(c); };
+    if (Math.abs(c.v.currentTime - t) < 1e-4) { done(); return; }
+    c.v.addEventListener('seeked', done, { once: true });
+    c.v.currentTime = t;
+  }
+
+  // Load queue: every low-res still first, then high-res stills and clips,
+  // always the one nearest the playhead next.
+  const jobs = [];
+  function distTo(it) { return pS < it.p0 ? it.p0 - pS : pS > it.p1 ? pS - it.p1 : 0; }
+  function queue() {
+    for (const it of items) if (it.kind === 'hold') jobs.push({ pri: 0, it, run: () => loadImage(stillUrl(it.stop.still, true)).then((im) => { stillRec(it.stop.still).lo = im; dirty = true; }) });
+    for (const it of items) {
+      if (it.kind === 'hold') jobs.push({ pri: 1, it, run: () => loadImage(stillUrl(it.stop.still, false)).then((im) => { stillRec(it.stop.still).hi = im; dirty = true; }) });
+      else if (it.seg.clip && !STILLS_ONLY) {
+        const c = clipRec(it.seg.clip);
+        it.clip = c;
+        bytesWant += c.bytes;
+        jobs.push({ pri: 1, it, clip: true, run: () => loadClip(c) });
+      }
+    }
+    showLoad();
+  }
+  let running = 0, clipRunning = 0;
+  function nextJobs() {
+    while (running < 3 && jobs.length) {
+      let best = -1;
+      for (let i = 0; i < jobs.length; i++) {
+        const j = jobs[i];
+        if (j.clip && clipRunning >= 1) continue;
+        if (best < 0 || j.pri < jobs[best].pri || (j.pri === jobs[best].pri && distTo(j.it) < distTo(jobs[best].it))) best = i;
+      }
+      if (best < 0) return;
+      const j = jobs.splice(best, 1)[0];
+      running++; if (j.clip) clipRunning++;
+      j.run().catch((e) => { if (j.clip) { j.it.clip.state = 'error'; } console.warn('[film]', e.message || e); })
+        .finally(() => { running--; if (j.clip) clipRunning--; dirty = true; showLoad(); nextJobs(); });
+    }
+  }
+  function showLoad() {
+    if (!loadEl) return;
+    const k = bytesWant ? clamp(bytesGot / bytesWant, 0, 1) : 1;
+    const pending = jobs.some((j) => j.clip) || clipRunning > 0;
+    loadEl.style.setProperty('--k', k.toFixed(3));
+    loadEl.hidden = !pending;
+  }
+
+  // ---------- size ----------
+  // On tall screens the HUD sheet covers the lower part, so the footage fills a
+  // stage of the top PORTRAIT_STAGE of the screen; a reflection fills the rest.
+  const PORTRAIT_STAGE = 0.78;
+  let VW = 0, VH = 0, SH = 0, dpr = 1;
+  function resize(force) {
+    const w = window.innerWidth, h = window.innerHeight;
+    if (!force && VW && w === VW && Math.abs(h - VH) < 120) return; // mobile URL-bar jitter
+    VW = w; VH = h;
+    SH = w / h < 0.8 ? Math.round(h * PORTRAIT_STAGE) : h;
+    dpr = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(3.5e6 / Math.max(1, w * h)));
+    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    dirty = true;
+  }
+  window.addEventListener('resize', () => resize(false));
+  resize(true);
+
+  // ---------- scroll ----------
+  const scrollMax = () => Math.max(1, html.scrollHeight - window.innerHeight);
+  const readP = () => clamp(window.scrollY / scrollMax(), 0, 1);
+  let pS = readP(), first = true;
+
+  function travelTo(p, then) {
+    if (state.inside || state.ov) return;
+    const max = scrollMax(), from = window.scrollY, to = clamp(p, 0, 1) * max;
+    if (reduceMotion || Math.abs(to - from) < 2) { window.scrollTo(0, to); if (then) setTimeout(then, reduceMotion ? 50 : 0); return; }
+    state.travel = { from, to, t0: performance.now(), dur: clamp((Math.abs(to - from) / max) * 4200, 700, 3200), then };
+  }
+  ['wheel', 'touchstart'].forEach((ev) => window.addEventListener(ev, () => { state.travel = null; }, { passive: true }));
+
+  const activePlace = (p) => STREET_PLACES.find((pl) => p >= pl.range[0] && p <= pl.range[1]) || null;
+  const hostOf = (place) => (place.parent ? PLACE[place.parent] : place);
+  const doorOf = (place) => (place.parent ? FILM.shopDoor : (FILM.stops[place.id] || {}).door);
+  const inHold = (id, p) => { const h = holdOf[id]; return h && p >= h.p0 - 1e-4 && p <= h.p1 + 1e-4; };
+
+  function enter(id) {
+    const place = PLACE[id];
+    if (!place || !place.door || state.inside || state.ov) return;
+    const host = hostOf(place);
+    if (!inHold(host.id, pS)) { travelTo(host.stop, () => enter(id)); return; }
+    state.travel = null;
+    state.ov = { mode: 'in', t: 0, dur: reduceMotion ? 0.45 : 1.9, place, host, door: doorOf(place), heldAt: 0 };
+    flashEl.style.transition = 'none';
+    flashEl.style.background = place.color;
+    html.classList.add('locked');
+    try { history.replaceState(null, '', '#' + place.id); } catch (e) { /* ignore */ }
+  }
+
+  function exitInterior() {
+    if (!state.inside || !state.ov) return;
+    Interior.close();
+    Object.assign(state.ov, { mode: 'out', t: 0, dur: reduceMotion ? 0.35 : 1.25 });
+    state.inside = null;
+    flashEl.style.transition = 'opacity .25s ease';
+    flashEl.style.opacity = '0';
+    try { history.replaceState(null, '', location.href.split('#')[0]); } catch (e) { /* ignore */ }
+  }
+
+  function hop(id) {
+    const place = PLACE[id];
+    if (!place || !place.door || !state.inside || !state.ov) return;
+    const host = hostOf(place);
+    window.scrollTo(0, host.stop * scrollMax()); pS = host.stop;
+    Object.assign(state.ov, { place, host, door: doorOf(place) });
+    state.inside = place;
+    Interior.open(place);
+    Sound.blip();
+    dirty = true;
+    try { history.replaceState(null, '', '#' + place.id); } catch (e) { /* ignore */ }
+  }
+
+  function go(id) {
+    const place = PLACE[id];
+    if (!place || state.inside || state.ov) return;
+    if (place.kind === 'shop') travelTo(hostOf(place).stop, () => enter(id));
+    else travelTo(place.stop);
+  }
+
+  // ---------- drawing ----------
+  // Cover-fit an image, zoomed by `scale`, keeping image point (fu, fv) as close
+  // to the centre as the edges allow. Returns the rectangle in CSS pixels.
+  function fit(iw, ih, scale, fu, fv) {
+    const s = Math.max(VW / iw, SH / ih) * scale, w = iw * s, h = ih * s;
+    return { x: clamp(VW / 2 - fu * w, VW - w, 0), y: clamp(SH / 2 - fv * h, SH - h, 0), w, h };
+  }
+  const toScreen = (r, u, v) => ({ x: r.x + u * r.w, y: r.y + v * r.h });
+  function stillImg(name) { const s = stills[name]; return s ? s.hi || s.lo : null; }
+  function drawSrc(src, iw, ih, scale, f, alpha) {
+    if (!src || alpha <= 0.002) return null;
+    const r = fit(iw, ih, scale, f[0], f[1]);
+    ctx.globalAlpha = Math.min(1, alpha);
+    ctx.drawImage(src, r.x, r.y, r.w, r.h);
+    return r;
+  }
+  function drawStill(stop, scale, f, alpha) {
+    const im = stillImg(stop.still);
+    return im ? drawSrc(im, im.naturalWidth, im.naturalHeight, scale, f, alpha) : null;
+  }
+  const lerp2 = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)];
+
+  // What the playhead shows: returns overlay rect (for door/scan/labels) and altitude.
+  function compose(p, ov) {
+    let it = items.find((x) => p <= x.p1) || items[items.length - 1];
+    const out = { it, rect: null, alt: 0, t: 0, frame: -1, clipReady: false };
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#0b0718';
+    ctx.fillRect(0, 0, VW, VH);
+    if (ov) {
+      // walk-in / walk-out: zoom into the entrance of the host building's still
+      const st = FILM.stops[ov.host.id], k = clamp(ov.t / ov.dur, 0, 1);
+      let a; // 0 = resting at the stop, 1 = at the door, >1 = through it
+      if (ov.mode === 'in') a = k < 0.58 ? easeInOut(k / 0.58) : 1 + easeIn((k - 0.58) / 0.42) * 2.4;
+      else if (ov.mode === 'held') a = 3.4;
+      else a = k < 0.35 ? 3.4 - 2.4 * easeOut(k / 0.35) : 1 - easeInOut((k - 0.35) / 0.65);
+      const scale = REST * (a <= 1 ? lerp(1, 1.7, a) : 1.7 * (1 + (a - 1) * 1.4));
+      const f = lerp2(st.focus, ov.door || st.focus, clamp(a, 0, 1));
+      drawStill(st, scale, f, 1);
+      out.alt = st.alt;
+      return out;
+    }
+    if (it.kind === 'hold') {
+      out.rect = drawStill(it.stop, REST, it.stop.focus, 1);
+      out.alt = it.stop.alt;
+      return out;
+    }
+    const t = clamp((p - it.p0) / (it.p1 - it.p0), 0, 1);
+    out.t = t;
+    out.alt = Math.exp(lerp(Math.log(it.from.alt + 1), Math.log(it.to.alt + 1), t)) - 1;
+    const c = it.clip;
+    if (c && c.state === 'ready') {
+      const frame = Math.round(t * (c.frames - 1));
+      out.frame = frame; out.clipReady = true;
+      if (c.want !== frame) { c.want = frame; pump(c); }
+      const f = lerp2(it.from.focus, it.to.focus, smooth(0, 1, t));
+      if (c.have >= 0) drawSrc(c.v, c.v.videoWidth || 854, c.v.videoHeight || 480, REST, f, 1);
+      else drawStill(t < 0.5 ? it.from : it.to, REST, f, 1);
+      // the clip's first/last frames are the stops' keyframes: blend into the sharp stills
+      const E = 0.035;
+      if (t < E) drawStill(it.from, REST, it.from.focus, 1 - smooth(0, E, t));
+      if (t > 1 - E) out.rect = drawStill(it.to, REST, it.to.focus, smooth(1 - E, 1, t));
+      return out;
+    }
+    // no clip (yet): push into the first still while the next one fades in
+    const push = it.seg.push || it.to.focus;
+    if (STILLS_ONLY && reduceMotion) {
+      drawStill(it.from, REST, it.from.focus, 1);
+      drawStill(it.to, REST, it.to.focus, smooth(0.2, 0.8, t));
+      return out;
+    }
+    const e = smooth(0.18, 0.82, t);
+    drawStill(it.from, REST * (1 + 0.42 * Math.pow(t, 1.6)), lerp2(it.from.focus, push, smooth(0, 1, t)), 1);
+    drawStill(it.to, lerp(1, REST, smooth(0.15, 1, t)), it.to.focus, e);
+    return out;
+  }
+
+  // Below a portrait stage: the bottom of the frame mirrored, like the wet street, fading to dark.
+  function reflectPass() {
+    if (SH >= VH) return;
+    const W = canvas.width, top = Math.round(SH * dpr), H2 = canvas.height - top;
+    ctx.setTransform(1, 0, 0, -1, 0, top * 2);
+    ctx.globalAlpha = 0.7;
+    ctx.drawImage(canvas, 0, top - H2, W, H2, 0, top - H2, W, H2);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalAlpha = 1;
+    const g = ctx.createLinearGradient(0, SH, 0, VH);
+    g.addColorStop(0, 'rgba(11,7,24,0.35)'); g.addColorStop(1, 'rgba(11,7,24,0.92)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, SH, VW, VH - SH);
+  }
+
+  let gseed = 1;
+  const grand = () => ((gseed = (gseed * 16807) % 2147483647) / 2147483647);
+  function glitchPass(g) {
+    if (g <= 0.01) return;
+    const W = canvas.width, Hh = canvas.height;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    gseed = 1 + ((performance.now() / 50) | 0) % 9973;
+    const n = 3 + Math.round(g * 9);
+    for (let i = 0; i < n; i++) {
+      const y = grand() * Hh, h = (3 + grand() * 36 * g) * dpr, dx = (grand() - 0.5) * 90 * g * dpr;
+      ctx.drawImage(canvas, 0, y, W, h, dx, y, W, h);
+    }
+    ctx.globalCompositeOperation = 'screen';
+    ctx.globalAlpha = 0.28 * g;
+    ctx.drawImage(canvas, 7 * g * dpr, 0);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+  }
+
+  // ---------- input ----------
+  let lastScan = null;
+  const inScan = (x, y) => lastScan && x >= lastScan.x0 && x <= lastScan.x1 && y >= lastScan.y0 && y <= lastScan.y1;
+  let down = null;
+  canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+  canvas.addEventListener('pointerup', (e) => {
+    if (!down) return;
+    const dx = e.clientX - down.x, dy = e.clientY - down.y, dt = performance.now() - down.t;
+    down = null;
+    if (dx * dx + dy * dy > 100 || dt > 650 || state.inside || state.ov) return;
+    if (inScan(e.clientX, e.clientY)) enter(lastScan.id);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (e.pointerType === 'mouse' && !state.inside) canvas.style.cursor = inScan(e.clientX, e.clientY) ? 'pointer' : '';
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { if (HUD.dirOpen) HUD.closeDir(); else if (state.inside) exitInterior(); }
+    if (e.key === 'Enter' && (document.activeElement === document.body || document.activeElement === html) && !state.inside) {
+      const act = activePlace(pS);
+      if (act && act.door) enter(act.id);
+    }
+  });
+
+  // deep link: #devpops, #agilestate, ...
+  {
+    const id = (location.hash || '').slice(1);
+    if (PLACE[id]) requestAnimationFrame(() => { const p = hostOf(PLACE[id]).stop; window.scrollTo(0, p * scrollMax()); pS = p; dirty = true; });
+  }
+
+  // ---------- loop ----------
+  let T = 0, last = performance.now(), lastP = -1, lastShown = null;
+  const G = { next: 7 + Math.random() * 8, end: 0 };
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
+    last = now; T += dt;
+
+    if (state.travel) {
+      const tr = state.travel, k = clamp((now - tr.t0) / tr.dur, 0, 1);
+      window.scrollTo(0, tr.from + (tr.to - tr.from) * easeInOut(k));
+      if (k >= 1) { state.travel = null; if (tr.then) setTimeout(tr.then, 380); }
+    }
+    const pT = readP();
+    if (first || TEST || reduceMotion) { if (!state.ov || first) pS = pT; first = false; }
+    else if (!state.ov) { pS = damp(pS, pT, state.travel ? 10 : 6, dt); if (Math.abs(pS - pT) < 1e-5) pS = pT; }
+
+    let glitch = 0;
+    const ov = state.ov;
+    if (ov) {
+      ov.t += dt;
+      const k = clamp(ov.t / ov.dur, 0, 1);
+      if (ov.mode === 'in') {
+        glitch = smooth(0.55, 0.95, k);
+        flashEl.style.opacity = (smooth(0.86, 1, k) * 0.85).toFixed(3);
+        if (k >= 1) {
+          ov.mode = 'held'; ov.heldAt = T; state.inside = ov.place;
+          Interior.open(ov.place);
+          Sound.blip();
+          flashEl.style.transition = 'opacity .5s ease';
+          requestAnimationFrame(() => { flashEl.style.opacity = '0'; });
+        }
+      } else if (ov.mode === 'out') {
+        glitch = (1 - smooth(0, 0.3, k)) * 0.8;
+        if (k >= 1) { state.ov = null; html.classList.remove('locked'); }
+      }
+      dirty = true;
+    }
+    if (!reduceMotion && !TEST && T > G.next) { G.end = T + 0.08 + Math.random() * 0.12; G.next = T + 9 + Math.random() * 13; }
+    if (T < G.end) glitch = Math.max(glitch, 0.3);
+    if (reduceMotion) glitch *= 0.25;
+    if (glitch > 0) dirty = true;
+
+    const covered = state.inside && state.ov && state.ov.mode === 'held' && T - state.ov.heldAt > 0.6 && !TEST;
+    if ((dirty || pS !== lastP) && !covered) {
+      dirty = false; lastP = pS;
+      lastShown = compose(pS, state.ov);
+      reflectPass();
+      glitchPass(glitch);
+      if (glitch > 0.01) dirty = true;
+    }
+    const shown = lastShown || { it: items[0], rect: null, alt: FILM.stops[order[0]].alt };
+
+    // ---------- HUD ----------
+    const p = pS;
+    const phase = p < skyHold.p1 ? 'sky' : p < streetHold.p0 ? 'descent' : 'street';
+    const act = phase === 'street' ? activePlace(p) : null;
+    const next = phase === 'street' && !act ? STREET_PLACES.find((pl) => pl.range[0] > p) || null : null;
+    let nextDist = 0;
+    if (next) {
+      const target = holdOf[next.id].p0;
+      for (const it of items) {
+        if (it.kind !== 'seg' || it.p1 <= p || it.p0 >= target) continue;
+        nextDist += (it.seg.dist || 0) * (Math.min(it.p1, target) - Math.max(it.p0, p)) / (it.p1 - it.p0);
+      }
+    }
+    const rect = shown.it.kind === 'hold' && !state.ov ? shown.rect : null;
+    let door = null, scan = null;
+    lastScan = null;
+    if (act && act.door && rect && shown.it.id === act.id) {
+      const st = FILM.stops[act.id];
+      if (st.door) {
+        const q = toScreen(rect, st.door[0], st.door[1]);
+        if (q.y > 70 && q.y < VH - 40 && q.x > 20 && q.x < VW - 20) door = { id: act.id, name: act.name, color: act.color, x: q.x, y: q.y };
+      }
+      if (st.scan) {
+        const a = toScreen(rect, st.scan[0], st.scan[1]), b = toScreen(rect, st.scan[2], st.scan[3]);
+        scan = { id: act.id, color: act.color, addr: act.addr, x0: a.x, y0: a.y, x1: b.x, y1: b.y };
+        lastScan = scan;
+      }
+    }
+    const skyRect = shown.it === skyHold ? shown.rect : null;
+    const project = (x, y, z, id) => {
+      const l = ((SH < VH && FILM.labelsTall) || FILM.labels)[id];
+      if (!l || !skyRect) return null;
+      const q = toScreen(skyRect, l[0], l[1]);
+      const nx = (q.x / VW) * 2 - 1, ny = 1 - (q.y / VH) * 2;
+      return Math.abs(nx) <= 1.05 && Math.abs(ny) <= 1.05 ? { x: q.x, y: q.y, nx, ny } : null;
+    };
+    const alt = shown.alt;
+    HUD.update({
+      p, alt, phase, stage: alt > 420 ? 'high' : alt > 250 ? 'smog' : 'final',
+      active: act, next, nextDist, vw: VW, vh: VH,
+      labelsVis: (1 - smooth(skyHold.p1 - 0.004, skyHold.p1, p)) * (state.ov ? 0 : 1),
+      project, door, scan, haze: 0,
+    });
+    Sound.set(alt, !!state.inside, T);
+    if (!window.__vc.ready && stillImg(FILM.stops[order[0]].still)) { window.__vc.ready = true; dirty = true; }
+    if (T - lastJobsAt > 0.5) { lastJobsAt = T; nextJobs(); }
+  }
+  let lastJobsAt = 0;
+
+  // Has the frame for the current playhead been drawn with its final assets?
+  function settled() {
+    const it = items.find((x) => pS <= x.p1) || items[items.length - 1];
+    const hi = (stop) => stills[stop.still] && stills[stop.still].hi;
+    if (it.kind === 'hold') return !!hi(it.stop) && !dirty;
+    if (!hi(it.from) || !hi(it.to)) return false;
+    const c = it.clip;
+    if (!c || c.state === 'error' || STILLS_ONLY) return !dirty;
+    if (c.state !== 'ready') return false;
+    return !dirty && c.have === c.want && c.have === Math.round(((pS - it.p0) / (it.p1 - it.p0)) * (c.frames - 1));
+  }
+
+  window.__vc = {
+    ready: false, mode: 'film', stillsOnly: STILLS_ONLY,
+    stops() { return Object.fromEntries(STOPS.map((st) => [st.id, st.p])); },
+    setP(p) { window.scrollTo(0, p * scrollMax()); pS = p; dirty = true; },
+    enter(id) { const pl = PLACE[id]; if (pl && pl.door) { const p = hostOf(pl).stop; window.scrollTo(0, p * scrollMax()); pS = p; } enter(id); },
+    exit() { exitInterior(); },
+    finish() { if (state.ov) state.ov.t = state.ov.dur; },
+    glitch(v) { G.end = v ? T + 99 : 0; },
+    settle(timeout) {
+      const t0 = performance.now(), lim = timeout || 20000;
+      return new Promise((res) => {
+        const tick = () => (settled() || performance.now() - t0 > lim ? res(settled()) : requestAnimationFrame(tick));
+        tick();
+      });
+    },
+    info() {
+      const it = lastShown ? lastShown.it : items[0];
+      const c = it.clip;
+      return {
+        p: pS, alt: lastShown ? lastShown.alt : 0, inside: state.inside && state.inside.id, ov: state.ov && state.ov.mode,
+        item: it.kind === 'hold' ? 'hold:' + it.id : `seg:${it.fromId}>${it.toId}`, clip: c ? c.name : null,
+        clipState: c ? c.state : null, frame: c ? c.have : -1, want: c ? c.want : -1,
+        clips: Object.fromEntries(Object.values(clips).map((x) => [x.name, x.state])),
+        stills: Object.keys(stills).filter((k) => stills[k].hi).length, total: TOTAL, dpr, stillsOnly: STILLS_ONLY,
+      };
+    },
+  };
+
+  fetch(FILM.assets + 'manifest.json').then((r) => (r.ok ? r.json() : null)).catch(() => null)
+    .then((m) => { if (m) MAN = Object.assign(MAN, m); queue(); nextJobs(); });
+  requestAnimationFrame(frame);
+}

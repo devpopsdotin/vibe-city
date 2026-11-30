@@ -15,7 +15,7 @@ const HUD = (() => {
   };
   const H = {};
   let sheetKey = '', railIdx = -1, lastAlt = -1, lastFocus = null, labelsOn = true, scanId = '';
-  let sheetTop = 9999, topBottom = 0;
+  let sheetTop = 9999, sheetLeft = 0, sheetRight = 0, topBottom = 0;
   const labelEls = [];
 
   function init(handlers) {
@@ -44,7 +44,8 @@ const HUD = (() => {
   }
 
   function measure() {
-    sheetTop = el.sheet.getBoundingClientRect().top;
+    const sr = el.sheet.getBoundingClientRect();
+    sheetTop = sr.top; sheetLeft = sr.left; sheetRight = sr.right;
     const top = document.querySelector('.top');
     topBottom = top ? top.getBoundingClientRect().bottom : 0;
   }
@@ -208,9 +209,10 @@ const HUD = (() => {
     if (on !== labelsOn) { labelsOn = on; el.labels.inert = !on; el.labels.style.visibility = on ? 'visible' : 'hidden'; }
     if (on) {
       for (const L of labelEls) {
-        const q = s.project(L.a.x, L.a.y, L.a.z);
+        const q = s.project(L.a.x, L.a.y, L.a.z, L.a.id);
         if (!q) { L.b.style.opacity = '0'; L.b.style.pointerEvents = 'none'; continue; }
-        const fade = (L.a.street ? smooth(0.12, 0.3, s.p) * (1 - smooth(0.42, 0.52, s.p)) : 1) * smooth(topBottom + 52, topBottom + 84, q.y);
+        const under = q.y - 32 > sheetTop && q.x > sheetLeft && q.x < sheetRight; // mostly under the sheet
+        const fade = (L.a.street ? smooth(0.12, 0.3, s.p) * (1 - smooth(0.42, 0.52, s.p)) : 1) * smooth(topBottom + 52, topBottom + 84, q.y) * (under ? 0 : 1);
         L.b.style.transform = `translate3d(${q.x.toFixed(1)}px, ${q.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
         L.b.style.opacity = (s.labelsVis * fade).toFixed(3);
         L.b.style.pointerEvents = s.labelsVis * fade > 0.3 ? 'auto' : 'none';
@@ -219,8 +221,15 @@ const HUD = (() => {
     // entrance scanner: corner brackets around the door and its sign
     const r = s.scan;
     if (r) {
-      const x0 = clamp(r.x0, 10, s.vw - 10), x1 = clamp(r.x1, 10, s.vw - 10);
-      const y0 = clamp(r.y0, topBottom + 30, sheetTop - 12), y1 = clamp(r.y1, topBottom + 30, sheetTop - 12);
+      let x0 = clamp(r.x0, 10, s.vw - 10), x1 = clamp(r.x1, 10, s.vw - 10);
+      let y0 = clamp(r.y0, topBottom + 30, s.vh - 56), y1 = clamp(r.y1, topBottom + 30, s.vh - 56);
+      // keep clear of the sheet: trim the bottom above it, or the left side beside it, whichever keeps more
+      if (y1 > sheetTop - 12 && x0 < sheetRight + 12) {
+        const keepAbove = (x1 - x0) * (Math.max(y0, Math.min(y1, sheetTop - 12)) - y0);
+        const keepBeside = (x1 - Math.max(x0, Math.min(x1, sheetRight + 12))) * (y1 - y0);
+        if (keepBeside > keepAbove && sheetRight + 12 < s.vw - 10) x0 = Math.max(x0, sheetRight + 12);
+        else y1 = Math.max(y0, sheetTop - 12);
+      }
       if (x1 - x0 > 44 && y1 - y0 > 44) {
         if (el.scan.hidden || scanId !== r.id) {
           scanId = r.id;
@@ -234,6 +243,7 @@ const HUD = (() => {
         placeCorner(scanEls.tag, x0, y0 - 24);
       } else if (!el.scan.hidden) { el.scan.hidden = true; scanId = ''; }
     } else if (!el.scan.hidden) { el.scan.hidden = true; scanId = ''; }
+    if (s.door && s.door.y > sheetTop - 24 && s.door.x > sheetLeft - 50 && s.door.x < sheetRight + 50) s.door = null; // hidden by the sheet
     if (s.door) {
       el.door.hidden = false;
       el.door.dataset.id = s.door.id;
@@ -255,7 +265,7 @@ const HUD = (() => {
     document.documentElement.classList.add('no-gl');
     sheetKey = 'fallback';
     el.sheet.innerHTML = `${tab('Sector 7', 'București')}${glitchTitle('h1', 'hero', 'Vibe City')}
-      <p class="lede">This browser can't draw the 3D city, so here is every building as a list.</p>
+      <p class="lede">This browser can't draw the city, so here is every building as a list.</p>
       <div class="actions"><button class="btn" data-dir type="button">Open the directory</button></div>`;
   }
 

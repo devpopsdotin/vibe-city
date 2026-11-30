@@ -1,18 +1,55 @@
 """Headless render harness for Vibe City.
 
-Routes the CDN script and Google Fonts to local copies, sets scroll depths through
-window.__vc, and saves screenshots + a contact sheet. Usage:
-  python3 shoot.py <outdir> <width>x<height> [dpr] [p1,p2,...] [--interior id,id] [--fallback]
+Serves dist/ over HTTP (the footage player fetches dist/film/), routes the CDN script
+and Google Fonts to local copies, sets scroll depths through window.__vc, and saves
+screenshots. Usage:
+  python3 shoot.py <outdir> <width>x<height> [dpr] [p1,p2,...] [--interior id,id] [--mode film|3d|stills]
+Without a p list, film mode shoots every stop and the middle of every segment.
 """
+import functools
+import http.server
 import json
 import pathlib
 import sys
+import threading
 import time
 
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parent
-PAGE = (ROOT.parent / "dist" / "vibe-city-standalone.html").as_uri()
+DIST = ROOT.parent / "dist"
+PAGE = None  # set by serve()
+
+
+class _Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+
+def serve():
+    """Serve dist/ on a free localhost port (once per process); returns the page URL."""
+    global PAGE
+    if PAGE:
+        return PAGE
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(_Quiet, directory=str(DIST)))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    PAGE = f"http://127.0.0.1:{srv.server_address[1]}/vibe-city-standalone.html"
+    return PAGE
+
+
+def launch(pw):
+    """Playwright's Chromium; falls back to installed Google Chrome (both decode H.264)."""
+    args = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-webgl",
+            "--autoplay-policy=no-user-gesture-required"]
+    try:
+        return pw.chromium.launch(args=args)
+    except Exception:
+        return pw.chromium.launch(channel="chrome", args=args)
+
+
+def settle(page):
+    """Wait until the current playhead's frame is drawn (film mode decodes asynchronously)."""
+    page.evaluate("window.__vc.settle ? window.__vc.settle(30000) : true")
 THREE = ROOT / "node_modules" / "three" / "build" / "three.min.js"
 FS = ROOT / "node_modules" / "@fontsource"
 
@@ -67,35 +104,44 @@ def main():
     out = pathlib.Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
     w, h = map(int, sys.argv[2].split("x"))
     dpr = float(sys.argv[3]) if len(sys.argv) > 3 and not sys.argv[3].startswith("-") else 1.0
-    ps = [0, 0.15, 0.3, 0.42, 0.5, 0.6, 0.675, 0.74, 0.805, 0.87, 0.935, 1.0]
+    ps = None
     if len(sys.argv) > 4 and not sys.argv[4].startswith("-"):
         ps = [float(x) for x in sys.argv[4].split(",")]
+    mode = sys.argv[sys.argv.index("--mode") + 1] if "--mode" in sys.argv else "film"
     interiors = []
     if "--interior" in sys.argv:
         interiors = sys.argv[sys.argv.index("--interior") + 1].split(",")
     logs = []
     with sync_playwright() as pw:
-        b = pw.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-webgl"])
+        b = launch(pw)
         ctx = b.new_context(viewport={"width": w, "height": h}, device_scale_factor=dpr, has_touch=w < 700, is_mobile=w < 700)
         page = ctx.new_page()
         route(page, logs)
         page.add_init_script("window.__vcTest = true;")
         t0 = time.time()
-        page.goto(PAGE)
+        page.goto(serve() + ("" if mode == "film" else f"?mode={mode}"))
         page.wait_for_function("window.__vc && window.__vc.ready", timeout=60000)
         page.evaluate("document.fonts.ready")
+        if ps is None and page.evaluate("window.__vc.mode") == "3d":
+            ps = [0, 0.15, 0.3, 0.42, 0.5, 0.6, 0.675, 0.74, 0.805, 0.87, 0.935, 1.0]
+        elif ps is None:
+            st = sorted(page.evaluate("window.__vc.stops()").values())
+            ps = sorted(set([round(x, 4) for x in st] + [round((a + b) / 2, 4) for a, b in zip(st, st[1:])] + [1.0]))
         frames(page, 4)
         print("boot", round(time.time() - t0, 1), "s", json.dumps(page.evaluate("window.__vc.info ? window.__vc.info() : window.__vc")))
         shots = []
         for p in ps:
             page.evaluate(f"window.__vc.setP({p})")
             frames(page, 3)
+            settle(page)
+            page.wait_for_timeout(700)  # let the sheet title finish its decode animation
             f = out / f"p{p:.3f}.png"
             page.screenshot(path=str(f))
             shots.append(str(f))
         for pid in interiors:
             page.evaluate(f"window.__vc.enter('{pid}')")
             frames(page, 2)
+            settle(page)
             page.evaluate("window.__vc.finish()")
             frames(page, 4)
             page.wait_for_timeout(1600)

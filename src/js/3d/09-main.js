@@ -1,5 +1,6 @@
 // ============================================================================
-// Main: renderer, scroll-driven camera, entering buildings, input
+// Three.js city (?mode=3d): renderer, scroll-driven camera, entering buildings, input.
+// Runs inside bootCity3D() (see build.js); the default mode is the AI-footage player, 10-film.js.
 // ============================================================================
 const html = document.documentElement;
 const canvas = document.getElementById('city');
@@ -7,10 +8,6 @@ const flashEl = document.getElementById('flash');
 const state = { inside: null, ov: null, travel: null };
 const TEST = !!window.__vcTest;
 
-HUD.init({ travel: (p) => travelTo(p), enter: (id) => enter(id), go: (id) => go(id) });
-Interior.init({ exit: () => exitInterior(), hop: (id) => hop(id) });
-document.getElementById('soundBtn').addEventListener('click', () => HUD.setSound(Sound.toggle()));
-document.getElementById('brand').addEventListener('click', (e) => { e.preventDefault(); travelTo(0); });
 
 function webglOK() {
   try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch (e) { return false; }
@@ -19,7 +16,10 @@ let renderer = null;
 if (window.THREE && webglOK()) {
   try { renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); } catch (e) { renderer = null; }
 }
-if (!renderer) { HUD.fallback(); window.__vc = { ready: true, fallback: true }; return; }
+// No WebGL: the AI-footage player needs only a 2D canvas, so fall back to it.
+if (!renderer) { bootFilm(); return; }
+html.classList.add('mode-3d');
+initUI({ travel: (p) => travelTo(p), enter: (id) => enter(id), go: (id) => go(id), exit: () => exitInterior(), hop: (id) => hop(id) });
 
 MAX_ANISO = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 renderer.info.autoReset = false;
@@ -314,7 +314,8 @@ function frame(now) {
 }
 
 window.__vc = {
-  ready: false,
+  ready: false, mode: '3d',
+  stops() { return Object.fromEntries(STOPS.map((st) => [st.id, st.p])); },
   setP(p) { window.scrollTo(0, p * scrollMax()); pS = p; },
   enter(id) { const pl = PLACE[id]; if (pl && pl.door) { const p = stopOf(pl); window.scrollTo(0, p * scrollMax()); pS = p; } enter(id); },
   exit() { exitInterior(); },

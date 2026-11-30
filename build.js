@@ -1,12 +1,16 @@
 // Builds src/ into:
 //   dist/vibe-city.html             page content for the artifact (the host adds doctype/head/body)
 //   dist/vibe-city-standalone.html  full HTML document for self-hosting
+// src/js/*.js run at load. src/js/3d/*.js (the Three.js city) are wrapped in
+// bootCity3D(), which 11-boot.js calls only in ?mode=3d once three.min.js has loaded.
+// The film assets (dist/film/) come from tools/film_assets.py, not from this script.
 const fs = require('fs');
 const path = require('path');
 const src = (p) => fs.readFileSync(path.join(__dirname, 'src', p), 'utf8');
+const cat = (dir) => fs.readdirSync(dir).filter((f) => f.endsWith('.js')).sort()
+  .map((f) => `// ---- ${path.relative(path.join(__dirname, 'src', 'js'), path.join(dir, f))} ----\n${fs.readFileSync(path.join(dir, f), 'utf8')}`).join('\n');
 const jsDir = path.join(__dirname, 'src', 'js');
-const js = fs.readdirSync(jsDir).filter((f) => f.endsWith('.js')).sort()
-  .map((f) => `// ---- ${f} ----\n${fs.readFileSync(path.join(jsDir, f), 'utf8')}`).join('\n');
+const js = `${cat(jsDir)}\n// ---- 3d/ (Three.js city, ?mode=3d) ----\nfunction bootCity3D() {\n${cat(path.join(jsDir, '3d'))}\n}`;
 const bundle = `(function () {\n'use strict';\n${js}\n})();`;
 const page = src('shell.html')
   .replace('/*@CSS*/', () => src('style.css'))
