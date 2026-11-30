@@ -15,3 +15,9 @@ Keyframes made with Higgsfield (GPT Image 2.6, 2K, 16:9). Every frame after 00-s
 
 Clips (Seedance 2.5, omni_reference, start_image = keyframe N, end_image = keyframe N+1, 10 s, 480p draft;
 drafts can be finalized at 1080p within seven days of generation).
+
+| Clip | From → to | Higgsfield job |
+|---|---|---|
+| clips/a-sky-to-smog.mp4 | 00 → 01 | 380eb6a8-fd69-413c-aac6-1a8ce6a3dd29 |
+| clips/b-smog-to-street.mp4 | 01 → 02 | 2444bf66-24e9-468b-8c3c-1d0c2f58457a |
+| clips/c-street-to-devpops.mp4 | 02 → 03 | 96279ff0-9829-48be-a3ad-dd12103dd607 |
