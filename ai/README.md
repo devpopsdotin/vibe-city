@@ -25,6 +25,7 @@ drafts can be finalized at 1080p within seven days of generation).
 | clips/e-agilestate-to-knightsquest.mp4 | 04 → 05 | e9251ecf-de7c-45f0-8da7-ad9d036ed677 |
 | clips/f-knightsquest-to-sergiupopa.mp4 | 05 → 06 | cd8490d8-b9f3-473b-ad8a-70651c9fa907 |
 | clips/g-sergiupopa-to-nextapp.mp4 | 06 → 07 | e3e4180a-5969-4a56-90aa-142ef320f825 |
+| clips/idle-sky-loop.mp4 | idle loop at 00 (10 s, 1280x720, locked off: traffic, rain, smog, screens) | 6d760e53-9b23-4d0e-97cf-0d223715a82c |
 
 ## Audio
 
@@ -33,8 +34,7 @@ normalises and loops them (see the main README, "Sound").
 
 | File | Used for | Higgsfield job |
 |---|---|---|
-| audio/wind-sky-b.mp3 | sky bed (default): deep smooth wind inside a cloud, no rain (Mirelo) | 98f78d1d |
-| audio/wind-sky-a.mp3 | sky bed with `?sky=a`: high-altitude wind with fine rain hiss (Mirelo) | ac521a0b |
+| audio/wind-sky-b.mp3 | sky bed: deep smooth wind inside a cloud, no rain (Mirelo) | 98f78d1d |
 | audio/rain-street.mp3 | rain at street level | 4dcd65fe |
 | audio/rain-indoor.mp3 | rain on the windows, inside any building | e00a2853 |
 | audio/music-street.mp3 | low music on the street | d099151c |
@@ -47,11 +47,11 @@ normalises and loops them (see the main README, "Sound").
 Known audio issues (from levels and waveforms): music-nextapp opens with ~30 s of quiet intro and then jumps
 ~8 dB (the loop uses only the part after it, 54 s); music-devpops and music-sergiupopa end on fade-outs (cut);
 music-knightsquest builds from about -21 to -14 dB over the track; rain-indoor steps up ~8 dB at 15 s;
-wind-sky-a is gusty and has a whistle at 11–14 s gliding ~740–1480 Hz (harmonic, so it can read as a voice; the
-1476 Hz partial is notched, the glide stays), wind-sky-b measured clean; rain-street has sharp drip transients (true peak -1.7 dBTP after normalising).
+wind-sky-b measured clean; rain-street has sharp drip transients (true peak -1.7 dBTP after normalising).
 
 The first sky bed, `rain-sky.mp3` (job 58ecdc6e), was removed after the owner heard people in it: it has
-sustained tonal peaks at 230–590 Hz (16–24 s and around 2 s), the pitch range of voices.
+sustained tonal peaks at 230–590 Hz (16–24 s and around 2 s), the pitch range of voices. Its candidate
+replacement `wind-sky-a` (job ac521a0b) was dropped too, after the owner picked wind-sky-b by ear.
 
 ## Web assets
 

@@ -156,7 +156,42 @@ with sync_playwright() as pw:
         pr.click(f'.rail button[data-i="{idx.index("knights")}"]')
         pr.wait_for_timeout(300)
         ok(abs(info(pr)["p"] - S["knights"]) < 0.002, "reduced motion travels without animating")
+        ok(not info(pr)["fx"]["on"] and "sky" not in info(pr)["idle"], "reduced motion: no rain/drops layer and no idle loop")
         pr.context.close()
+    if MODE != "3d":
+        # 14. living sky (idle loop) and weather in front of the footage, at phone size
+        pw_ = b.new_context(viewport={"width": 412, "height": 915}, is_mobile=True, has_touch=True, device_scale_factor=2).new_page()
+        route(pw_, logs)
+        boot(pw_)
+        fxi = lambda: info(pw_)["fx"]
+        pw_.wait_for_function("(f => f.on && f.rain > 0.8 && f.drops > 0)(window.__vc.info().fx)", timeout=15000)
+        f0 = fxi()
+        ok(f0["cap"] <= 42 and f0["w"] <= 412 * 2.01, f"phone: drops capped and layer at most 2x ({f0})")
+        if MODE == "film":
+            pw_.wait_for_function("window.__vc.info().idle.sky.w === 1", timeout=30000)
+            t0 = info(pw_)["idle"]["sky"]["t"]; pw_.wait_for_timeout(600); t1 = info(pw_)["idle"]["sky"]["t"]
+            ok(t1 != t0, f"resting at the sky crossfades into the living loop and plays it ({t0} → {t1})")
+            pw_.evaluate("window.scrollBy(0, 120)")
+            pw_.wait_for_function("window.__vc.info().idle.sky.w < 0.02", timeout=1000)
+            ok(True, "scrolling crossfades straight back to the scrubbed footage")
+        else:
+            ok("sky" not in info(pw_)["idle"], "stills mode does not load the idle loop")
+        pw_.evaluate("window.__vc.setP(window.__vc.stops().devpops)")
+        pw_.wait_for_timeout(3500)
+        f1 = fxi()
+        ok(f1["rain"] < 0.45 and f1["dropK"] < 0.35, f"street level: lighter rain and fewer drops ({f1})")
+        pw_.evaluate("window.__vc.enter('devpops')"); pw_.evaluate("window.__vc.finish()")
+        pw_.wait_for_function("(f => f.rain < 0.02 && f.drops === 0)(window.__vc.info().fx)", timeout=5000)
+        ok(True, "no rain or drops inside a building")
+        pw_.evaluate("window.__vc.exit()")
+        pw_.wait_for_function("window.__vc.info().fx.rain > 0.2", timeout=8000)
+        ok(True, "rain comes back outside")
+        pw_.context.close()
+        po = b.new_context(viewport={"width": 412, "height": 915}).new_page()
+        route(po, logs)
+        boot(po, ("&" if QS else "?") + "fx=off")
+        ok(not info(po)["fx"]["on"] and po.evaluate("getComputedStyle(document.getElementById('weather')).display") == "none", "?fx=off turns rain and drops off")
+        po.context.close()
     # 13. sound: off until asked, lazy-loads, crossfades indoors and back, remembered, pauses when hidden
     sctx = b.new_context(viewport={"width": 1280, "height": 800})
     ps = sctx.new_page()
@@ -206,12 +241,6 @@ with sync_playwright() as pw:
     ps.click("#soundBtn")
     ps.wait_for_timeout(600)
     ok(not snd()["on"] and ps.evaluate("localStorage.getItem('vc-sound')") == "0", "turning sound off is remembered too")
-    # ?sky=a swaps the sky bed for the other candidate
-    audio_reqs.clear()
-    boot(ps, ("&" if "?" in QS else "?") + "sky=a")
-    ps.click("#soundBtn")
-    ps.wait_for_function("(s => s.voices['wind-sky-a'] && s.voices['wind-sky-a'].state === 'ready')(window.__vcSound())", timeout=30000)
-    ok("wind-sky-a.m4a" in audio_reqs and "wind-sky-b.m4a" not in audio_reqs and snd()["errors"] == 0, "?sky=a plays the other sky bed")
     sctx.close()
     b.close()
     if MODE == "film":

@@ -172,6 +172,9 @@ const MEGAS = [
 //            door    [u, v] entrance (door marker, walk-in zoom target)
 //            scan    [u0, v0, u1, v1] entrance + sign, for the scanner brackets
 //            side    -1 left / 1 right, where the footage shows it (overrides PLACES)
+//            idle    { clip, after, fadeIn, fadeOut }: a locked-off loop of this stop (ai/clips/idle-*.mp4)
+//                    that plays once the scroll has rested `after` s on the stop, crossfading in over
+//                    fadeIn s and back out over fadeOut s as soon as the visitor scrolls
 // segments:  from/to stop ids, len (screen heights), clip (ai/clips/<clip>.mp4),
 //            dist (m walked, for "120 m ahead"), push [u, v] where stills zoom to
 //            when there is no clip, trim [in, out] seconds of the clip to use (out
@@ -182,7 +185,7 @@ const MEGAS = [
 const FILM = {
   assets: 'film/',
   stops: {
-    sky: { still: '00-sky', alt: 950, hold: 0.55, focus: [0.55, 0.6] },
+    sky: { still: '00-sky', alt: 950, hold: 0.55, focus: [0.55, 0.6], idle: { clip: 'idle-sky-loop', after: 0.7, fadeIn: 1.2, fadeOut: 0.25 } },
     smog: { still: '01-smog', alt: 300, hold: 0.45, focus: [0.62, 0.62] },
     street: { still: '02-street', alt: 1.7, hold: 0.45, focus: [0.5, 0.6] },
     devpops: { still: '03-devpops', alt: 1.7, hold: 0.7, side: 1, focus: [0.6, 0.62], door: [0.565, 0.75], scan: [0.4, 0.6, 0.73, 0.87] },

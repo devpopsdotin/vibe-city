@@ -3,7 +3,6 @@
 // mixed with Web Audio.
 //   outside   a quiet wind bed high up, gone by 30 m, while rain-street rises as the camera comes
 //             down, with music-street low underneath (the reserved lot has its own track)
-//             ?sky=a picks the other sky bed (wind with fine rain) instead of wind-sky-b
 //   inside    the building's own track plus rain on the windows, 1.5 s equal-power
 //             crossfade in and out
 // Off until the visitor turns it on (the choice is remembered). Nothing is fetched
@@ -12,10 +11,9 @@
 const Sound = (() => {
   const KEY = 'vc-sound';
   const MASTER = 0.5; // gentle default; the files are normalised to -20 LUFS (music) and -26 LUFS (rain)
-  let SKY = 'wind-sky-b';
-  try { if (new URLSearchParams(location.search).get('sky') === 'a') SKY = 'wind-sky-a'; } catch (e) { /* no URL API */ }
+  const SKY = 'wind-sky-b'; // deep smooth wind inside the cloud
   // the sky bed is mastered 4 dB under the rain (-30 LUFS) and played lower again
-  const LEVEL = { 'wind-sky-a': 0.6, 'wind-sky-b': 0.6, 'rain-street': 1, 'rain-indoor': 0.42, 'music-street': 0.3, building: 0.7, 'music-nextapp': 0.34 };
+  const LEVEL = { 'wind-sky-b': 0.6, 'rain-street': 1, 'rain-indoor': 0.42, 'music-street': 0.3, building: 0.7, 'music-nextapp': 0.34 };
   const TRACK = { devpops: 'music-devpops', agilestate: 'music-agilestate', knights: 'music-knightsquest', sergiu: 'music-sergiupopa', lot: 'music-nextapp' };
   const FADE = 1.5; // seconds for every crossfade between tracks
   const AC = window.AudioContext || window.webkitAudioContext;

@@ -73,11 +73,9 @@ AUDIO_KIND = {
 }
 # Extra filtering before normalising. The sky bed is band-limited (gentle 12 dB/oct high-pass at 80 Hz and
 # low-pass at 4.5 kHz): wind needs neither the sub rumble nor the hiss, and it narrows what can read as
-# voices. wind-sky-a also has a gusty whistle at 11-14 s gliding ~740-1480 Hz; its loudest partial (1476 Hz,
-# 22 dB above the noise) is notched, the gliding part stays (that is the one to judge by ear).
+# voices.
 AUDIO_FILTER = {
     "wind": "highpass=f=80,lowpass=f=4500",
-    "wind-sky-a": "equalizer=f=1476:t=q:w=6:g=-15",
 }
 
 
@@ -182,6 +180,12 @@ def join_ratio(ff, path, loop_n):
     return round(abs(x[lead] - x[lead + loop_n - 1]) / p99, 2)
 
 
+def probe_duration(ff, path):
+    r = subprocess.run([ff, "-hide_banner", "-i", str(path)], capture_output=True, text=True)
+    m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", r.stderr)
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+
+
 def stale(src, dst, force):
     return force or not dst.exists() or dst.stat().st_mtime < src.stat().st_mtime
 
@@ -205,7 +209,19 @@ def main():
 
     for src in sorted(pathlib.Path(a.clips).glob("*.mp4")):
         dst = out / "clips" / src.name
-        if stale(src, dst, a.force):
+        if src.stem.startswith("idle-"):
+            # Idle loops are played, not scrubbed: normal GOP (2 s), much smaller than all-intra.
+            if stale(src, dst, a.force):
+                # Seamless loop: play from XF on, then dissolve the last XF seconds into the first XF,
+                # so the file ends on the frame it starts with.
+                d, xf = probe_duration(ff, src), 0.75
+                graph = (f"[0:v]trim=start={xf},setpts=PTS-STARTPTS,settb=AVTB,fps=24[a];[1:v]trim=end={xf},setpts=PTS-STARTPTS,settb=AVTB,fps=24[b];"
+                         f"[a][b]xfade=transition=fade:duration={xf}:offset={d - 2 * xf:.3f}")
+                print("idle ", src.name, "→ H.264 loop")
+                run(ff, ["-i", str(src), "-i", str(src), "-filter_complex", graph, "-an", "-c:v", "libx264", "-preset", "slow",
+                         "-crf", str(a.crf), "-g", "48", "-pix_fmt", "yuv420p", "-profile:v", "high", "-level", "4.0",
+                         "-movflags", "+faststart", str(dst)])
+        elif stale(src, dst, a.force):
             print("clip ", src.name, "→ all-intra H.264")
             run(ff, ["-i", str(src), "-map", "0:v:0", "-an", "-c:v", "libx264", "-preset", "slow",
                      "-crf", str(a.crf), "-g", "1", "-keyint_min", "1", "-bf", "0",

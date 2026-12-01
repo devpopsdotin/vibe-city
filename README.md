@@ -103,9 +103,10 @@ How it is played (`10-film.js`):
 | Asset | Size |
 |---|---|
 | 7 clips, all-intra CRF 23, 854x480, 241 frames each | 6.5–7.0 MB each, 48.0 MB (sources: 35.0 MB) |
+| sky idle loop, H.264 GOP 2 s CRF 23, 1280x720, 9.3 s | 2.0 MB |
 | 8 stills, WebP 1920x1086 q80 | 0.5–0.7 MB each, 4.7 MB |
 | 8 stills, WebP 960x543 q70 (first paint) | ~0.1 MB each, 0.9 MB |
-| total | 53.6 MB |
+| total | 55.6 MB |
 
 Clips load nearest-first and each segment shows the stills crossfade until its clip is in, so the page is
 usable long before everything has arrived; on a phone connection the full ride is still a lot of data.
@@ -127,10 +128,9 @@ it with `Sound.set(altitude, insideId, time, nearId)` every frame.
 - **Outside:** a quiet wind bed in the sky (full above 300 m, silent below 30 m, so it is gone well before
   the street at 1.7 m) while rain-street comes in from 500 m down to 15 m (log altitude), with music-street
   low underneath (the reserved lot plays its own track instead).
-- **Sky bed:** `wind-sky-b` (deep smooth wind inside a cloud) by default; `?sky=a` plays `wind-sky-a`
-  (high wind with fine rain hiss) instead, to compare by ear. Both are band-limited (80 Hz – 4.5 kHz),
-  mastered at -30 LUFS (4 dB under the rain) and played at 0.6. The first sky bed (rain-sky) was dropped:
-  it had sustained tones at 230–590 Hz (voice pitch) that read as people talking.
+- **Sky bed:** `wind-sky-b` (deep smooth wind inside a cloud), band-limited (80 Hz – 4.5 kHz), mastered
+  at -30 LUFS (4 dB under the rain) and played at 0.6. The first sky bed (rain-sky) was dropped: it had
+  sustained tones at 230–590 Hz (voice pitch) that read as people talking.
 - **Inside:** a 1.5 s crossfade to the building's track plus quiet rain-indoor; leaving fades back.
 - Every change is an equal-power fade (sin curve) applied with `setTargetAtTime`, so there are no hard
   cuts. Master volume 0.5 into a soft limiter (DynamicsCompressor, -6 dB threshold) that normal levels
@@ -140,7 +140,7 @@ it with `Sound.set(altitude, insideId, time, nearId)` every frame.
 Pipeline (`film_assets.py`, audio step):
 
 1. Music: cut fade-outs and quiet intros (keep where the 0.5 s RMS is within 6 dB of the median). Rain: whole file.
-2. Sky bed only: high-pass 80 Hz and low-pass 4.5 kHz (12 dB/oct), plus a notch on wind-sky-a's whistle (`AUDIO_FILTER`).
+2. Sky bed only: high-pass 80 Hz and low-pass 4.5 kHz (12 dB/oct) (`AUDIO_FILTER`).
 3. Two-pass EBU R128 `loudnorm` (linear): music -20 LUFS, rain -26 LUFS (so a bed sits under the music), sky wind -30 LUFS.
 4. Seamless loop: the last 5 s (music) / 3 s (rain) crossfade into the first ones, equal power.
 5. AAC .m4a (112k music, 64k rain and wind) and an .mp3 fallback. Both formats add encoder delay and end padding
@@ -158,11 +158,42 @@ Pipeline (`film_assets.py`, audio step):
 | music-nextapp | 54.4 s | -19.9 LUFS | 0.79 MB | 0.77 MB |
 | music-street | 85.9 s | -20.1 LUFS | 1.23 MB | 1.21 MB |
 | rain-street / rain-indoor | 26.9 s | -26 LUFS | 0.23 MB each | 0.22 MB each |
-| wind-sky-a / wind-sky-b | 26.9 s | -30 LUFS | 0.23 MB each | 0.22 MB each |
-| total | | | 7.8 MB (7.5 MB per visitor: one sky bed) | 7.6 MB |
+| wind-sky-b | 26.9 s | -30 LUFS | 0.23 MB | 0.22 MB |
+| total | | | 7.5 MB | 7.4 MB |
 
 A visitor who turns sound on and rides to the end downloads about 7.5 MB (m4a); turning it on at the sky
 costs 1.7 MB (the sky bed, the street rain and the street music).
+
+## Living sky and weather
+
+**Idle loops.** A stop can have `idle: { clip, after, fadeIn, fadeOut }` in `FILM.stops` (01-config.js).
+Once the scroll has rested on that stop for `after` seconds (no scroll, wheel, touch or key, no travel, not
+walking in), the player plays the loop (`ai/clips/idle-*.mp4`, a plain muted, inline, looping `<video>`)
+and crossfades it in over the still in `fadeIn` s; the first scroll fades it back out in `fadeOut` s. The
+sky stop has one (`idle-sky-loop`: traffic, rain, drifting smog, flickering screens, camera locked off).
+`film_assets.py` encodes idle clips with a normal 2 s GOP (they are played, not scrubbed) and makes the
+loop seamless by dissolving its last 0.75 s into its first. The loop is a separate render of keyframe 00,
+so it is not pixel-identical to the still (≈1.5% vertical offset and small detail differences); the 1.2 s
+dissolve covers that. Not loaded under reduced motion or in `?mode=stills`.
+
+**Rain and drops** (`src/js/09-fx.js`, a WebGL canvas `#weather` over the footage, under the vignette):
+
+- Rain: 520 thin diagonal streaks in three depths (near ones longer, faster and brighter), each a bright
+  head fading into its tail, which reads as motion blur. All of them in the cloud, about 30% at street level.
+- Drops on the glass: they land, sit, grow, merge when they touch (areas add up), slide down once heavy,
+  stick for a moment, and leave a trail of small beads. Each drop is a point sprite that samples a low-res
+  copy of the frame (⅓–¼ size, refreshed at most 30 times a second when the frame changes) flipped and
+  shrunk like a real lens drop, with a dark rim, a caustic and a highlight.
+- Most drops in the cloud and while descending, few at street level, none inside a building (they evaporate
+  on the walk-in, and the rain stops).
+- Phones: at most 42 drops (desktop 80), the layer at 2x at most (not 3x) and never above 1.6 MP.
+- Off under `prefers-reduced-motion`, without WebGL, and with `?fx=off` (to compare). The 3D city never
+  creates this context.
+
+Frame times, WebKit at 412x915 @3x on an M-series Mac (`webkit_check.py`; a phone GPU is slower):
+median 17 ms (60 fps), p95 17–18 ms, max 26 ms with rain and drops, the same as `?fx=off`.
+
+![phone: cloud, descent, street](docs/screens/fx-phone.jpg)
 
 ## Three.js city (`?mode=3d`)
 
@@ -204,7 +235,7 @@ cd tools && npm install --no-save three@0.128.0 @fontsource/teko @fontsource/cha
                                                    # door marker, scrubbing, deep links, fallbacks, sound
 .venv/bin/python functional.py out/ --mode 3d      # the same paths in the Three.js city
 .venv/bin/python functional.py out/ --mode stills
-.venv/bin/playwright install webkit && .venv/bin/python webkit_check.py out/webkit   # scrub in Safari's engine
+.venv/bin/playwright install webkit && .venv/bin/python webkit_check.py out/webkit   # scrub + frame times in Safari's engine
 ```
 
 Both scripts serve `dist/` on a local port themselves. `window.__vc.settle()` resolves once the frame for

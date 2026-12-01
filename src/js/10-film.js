@@ -165,6 +165,42 @@ function bootFilm() {
     c.v.currentTime = t;
   }
 
+  // ---------- idle loops (FILM.stops[id].idle): played, not scrubbed ----------
+  function idleRec(it) {
+    const cfg = it.stop.idle;
+    return (it.idle = it.idle || { cfg, name: cfg.clip, url: `${FILM.assets}clips/${cfg.clip}.mp4`, v: null, state: 'idle', w: 0, playing: false });
+  }
+  function loadIdle(r) {
+    r.state = 'loading';
+    const v = document.createElement('video');
+    v.muted = true; v.defaultMuted = true; v.playsInline = true; v.loop = true; v.preload = 'auto';
+    v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', ''); v.setAttribute('loop', '');
+    v.disablePictureInPicture = true;
+    v.src = r.url;
+    return new Promise((res, rej) => {
+      v.addEventListener('canplay', () => { r.v = v; r.state = 'ready'; res(); }, { once: true });
+      v.addEventListener('error', () => { r.state = 'error'; rej(new Error('idle ' + r.url)); }, { once: true });
+      v.load();
+    });
+  }
+  // Resting on a stop with an idle loop: fade it in over the still, play it; any scroll fades it out.
+  let movedAt = 0;
+  ['wheel', 'touchmove', 'keydown'].forEach((ev) => window.addEventListener(ev, () => { movedAt = T; }, { passive: true }));
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) return;
+    for (const h of items) if (h.idle && h.idle.playing) { h.idle.playing = false; h.idle.w = 0; h.idle.v.pause(); }
+  });
+  function idleStep(dt, it) {
+    for (const h of items) {
+      if (!h.idle) continue;
+      const r = h.idle, c = r.cfg;
+      const want = r.state === 'ready' && h === it && !state.ov && !state.travel && !document.hidden && T - movedAt > (c.after || 0.7);
+      r.w = want ? Math.min(1, r.w + dt / (c.fadeIn || 1.2)) : Math.max(0, r.w - dt / (c.fadeOut || 0.25));
+      if ((want || r.w > 0) && !r.playing) { r.playing = true; const pr = r.v.play(); if (pr && pr.catch) pr.catch(() => { r.playing = false; r.state = 'error'; }); }
+      else if (!want && r.w === 0 && r.playing) { r.playing = false; r.v.pause(); }
+    }
+  }
+
   // Load queue: every low-res still first, then high-res stills and clips,
   // always the one nearest the playhead next.
   const jobs = [];
@@ -172,7 +208,10 @@ function bootFilm() {
   function queue() {
     for (const it of items) if (it.kind === 'hold') jobs.push({ pri: 0, it, run: () => loadImage(stillUrl(it.stop.still, true)).then((im) => { stillRec(it.stop.still).lo = im; dirty = true; }) });
     for (const it of items) {
-      if (it.kind === 'hold') jobs.push({ pri: 1, it, run: () => loadImage(stillUrl(it.stop.still, false)).then((im) => { stillRec(it.stop.still).hi = im; dirty = true; }) });
+      if (it.kind === 'hold') {
+        jobs.push({ pri: 1, it, run: () => loadImage(stillUrl(it.stop.still, false)).then((im) => { stillRec(it.stop.still).hi = im; dirty = true; }) });
+        if (it.stop.idle && !STILLS_ONLY && MAN.clips[it.stop.idle.clip]) { const r = idleRec(it); jobs.push({ pri: 1, it, run: () => loadIdle(r) }); }
+      }
       else if (it.seg.clip && !STILLS_ONLY) {
         const c = clipRec(it.seg.clip);
         it.clip = c;
@@ -328,6 +367,8 @@ function bootFilm() {
     }
     if (it.kind === 'hold') {
       out.rect = drawStill(it.stop, REST, it.stop.focus, 1);
+      const r = it.idle;
+      if (r && r.w > 0 && r.v && r.v.readyState >= 2) drawSrc(r.v, r.v.videoWidth || 1280, r.v.videoHeight || 720, REST, it.stop.focus, smooth(0, 1, r.w));
       out.alt = it.stop.alt;
       return out;
     }
@@ -426,7 +467,8 @@ function bootFilm() {
   }
 
   // ---------- loop ----------
-  let T = 0, last = performance.now(), lastP = -1, lastShown = null;
+  let T = 0, last = performance.now(), lastP = -1, lastPT = -1, lastShown = null, fxP = 0;
+  const fx = makeWeather();
   const G = { next: 7 + Math.random() * 8, end: 0 };
   function frame(now) {
     requestAnimationFrame(frame);
@@ -468,7 +510,13 @@ function bootFilm() {
     if (glitch > 0) dirty = true;
 
     const covered = state.inside && state.ov && state.ov.mode === 'held' && T - state.ov.heldAt > 0.6 && !TEST;
-    if ((dirty || pS !== lastP) && !covered) {
+    if (pT !== lastPT) { lastPT = pT; movedAt = T; }
+    const here = items.find((x) => pS <= x.p1) || items[items.length - 1];
+    idleStep(dt, here);
+    const idleOn = !!(here.idle && here.idle.w > 0) || (lastShown && lastShown.it.idle && lastShown.it.idle.w > 0);
+    let changed = false;
+    if ((dirty || pS !== lastP || idleOn) && !covered) {
+      changed = true;
       dirty = false; lastP = pS;
       lastShown = compose(pS, state.ov);
       reflectPass();
@@ -520,6 +568,8 @@ function bootFilm() {
       labelsVis: (1 - smooth(skyHold.p1 - 0.004, skyHold.p1, p)) * (state.ov ? 0 : 1),
       project, door, scan, haze: 0,
     });
+    fx.frame(dt, { alt, inside: !!state.inside || !!(state.ov && state.ov.mode !== 'out'), descending: phase === 'descent' && Math.abs(pS - fxP) > 1e-6, changed }, canvas);
+    fxP = pS;
     Sound.set(alt, state.inside ? state.inside.id : state.ov && state.ov.mode === 'in' ? state.ov.place.id : null, T, act ? act.id : null);
     if (!window.__vc.ready && stillImg(FILM.stops[order[0]].still)) { window.__vc.ready = true; dirty = true; }
     if (T - lastJobsAt > 0.5) { lastJobsAt = T; nextJobs(); }
@@ -562,6 +612,8 @@ function bootFilm() {
         clipState: c ? c.state : null, frame: c ? c.have : -1, want: c ? c.want : -1,
         clips: Object.fromEntries(Object.values(clips).map((x) => [x.name, x.state])),
         stills: Object.keys(stills).filter((k) => stills[k].hi).length, total: TOTAL, dpr, stillsOnly: STILLS_ONLY,
+        idle: Object.fromEntries(items.filter((h) => h.idle).map((h) => [h.id, { state: h.idle.state, w: +h.idle.w.toFixed(3), playing: h.idle.playing, t: h.idle.v ? +h.idle.v.currentTime.toFixed(2) : 0 }])),
+        fx: fx.info(),
       };
     },
   };
