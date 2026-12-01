@@ -19,7 +19,7 @@ the HUD shows the directory as a plain list.
 ```
 python3 -m venv tools/.venv
 tools/.venv/bin/pip install imageio-ffmpeg playwright     # ffmpeg binary + test browser
-tools/.venv/bin/python tools/film_assets.py              # ai/ → dist/film/ (≈15 s)
+tools/.venv/bin/python tools/film_assets.py              # ai/ → dist/film/ (clips, stills, audio)
 node build.js                                            # src/ → dist/*.html
 python3 -m http.server -d dist 8000                      # then open http://localhost:8000/vibe-city-standalone.html
 ```
@@ -98,7 +98,7 @@ How it is played (`10-film.js`):
 - On tall screens the picture fills the top 78% (the HUD sheet covers the rest) with a wet-street reflection
   below; `focus` per stop chooses which part of the 16:9 frame stays in view.
 
-### Asset sizes (`tools/film_assets.py`, output in `dist/film/`, not in git)
+### Asset sizes (`tools/film_assets.py`, output in `dist/film/`, not in git; audio: see Sound)
 
 | Asset | Size |
 |---|---|
@@ -110,6 +110,52 @@ How it is played (`10-film.js`):
 Clips load nearest-first and each segment shows the stills crossfade until its clip is in, so the page is
 usable long before everything has arrived; on a phone connection the full ride is still a lot of data.
 `--crf 26` cuts the clips by about a quarter (SSIM 0.93 vs 0.95). Each new 10 s clip adds about 7 MB.
+
+## Sound
+
+Recorded rain and music (`ai/audio/`), mixed with Web Audio in `src/js/08-audio.js`. Both renderers drive
+it with `Sound.set(altitude, insideId, time, nearId)` every frame.
+
+- **Off until the visitor turns it on** (the speaker button). The choice is kept in `localStorage`
+  (`vc-sound`); a remembered "on" starts at the first tap, click or key press, because browsers (iOS Safari
+  above all) only start audio inside a user gesture. The tap resumes the AudioContext and plays one silent
+  sample (iOS unlock) and sets `navigator.audioSession.type = 'playback'` where supported, so it plays with
+  the ring switch on silent once asked for.
+- **Nothing is downloaded before that.** Turning sound on fetches rain-sky, rain-street and music-street;
+  a building's track is fetched when its stop is the active one (approached) or it is entered; rain-indoor
+  when any building is near. Decoded building music that has been silent for 30 s is released.
+- **Outside:** rain-sky crossfades into rain-street as the camera comes down (log altitude, 500 m → 15 m),
+  with music-street low underneath (the reserved lot plays its own track instead).
+- **Inside:** a 1.5 s crossfade to the building's track plus quiet rain-indoor; leaving fades back.
+- Every change is an equal-power fade (sin curve) applied with `setTargetAtTime`, so there are no hard
+  cuts. Master volume 0.5 into a soft limiter (DynamicsCompressor, -6 dB threshold) that normal levels
+  never reach. Sound pauses (`ctx.suspend()`) while the tab is hidden.
+- Relative levels are in `LEVEL` in `08-audio.js` (music-street 0.3, building 0.7, rain-indoor 0.42).
+
+Pipeline (`film_assets.py`, audio step):
+
+1. Music: cut fade-outs and quiet intros (keep where the 0.5 s RMS is within 6 dB of the median). Rain: whole file.
+2. Two-pass EBU R128 `loudnorm` (linear): music -20 LUFS, rain -26 LUFS (so a bed sits under the music).
+3. Seamless loop: the last 5 s (music) / 3 s (rain) crossfade into the first ones, equal power.
+4. AAC .m4a (112k music, 64k rain) and an .mp3 fallback. Both formats add encoder delay and end padding
+   that not every decoder trims, which clicks at the loop point; so each file holds the loop plus its first
+   0.5 s again, and the player finds the exact loop by matching that repeat (`loopStart`/`loopEnd`).
+   The manifest's `join` column checks it: the jump at the loop point relative to the track's 99th-percentile
+   sample step (≤ 1 means smoother than the audio itself; all are 0.0–0.44).
+
+| Asset | Loop | Loudness | m4a | mp3 |
+|---|---|---|---|---|
+| music-devpops | 83.0 s | -20.0 LUFS | 1.20 MB | 1.17 MB |
+| music-agilestate | 85.9 s | -20.0 LUFS | 1.24 MB | 1.21 MB |
+| music-knightsquest | 85.9 s | -20.4 LUFS | 1.23 MB | 1.21 MB |
+| music-sergiupopa | 80.0 s | -19.9 LUFS | 1.15 MB | 1.13 MB |
+| music-nextapp | 54.4 s | -19.9 LUFS | 0.79 MB | 0.77 MB |
+| music-street | 85.9 s | -20.1 LUFS | 1.23 MB | 1.21 MB |
+| rain-sky / rain-street / rain-indoor | 26.9 s | -26 LUFS | 0.23 MB each | 0.22 MB each |
+| total | | | 7.5 MB | 7.3 MB |
+
+A visitor who turns sound on and rides to the end downloads about 7.5 MB (m4a); turning it on at the sky
+costs 1.7 MB (two rain beds and the street music).
 
 ## Three.js city (`?mode=3d`)
 
@@ -148,7 +194,7 @@ cd tools && npm install --no-save three@0.128.0 @fontsource/teko @fontsource/cha
 .venv/bin/python shoot.py out/desk 1440x900 1
 .venv/bin/python shoot.py out/3d 412x915 1 --mode 3d
 .venv/bin/python functional.py out/                # footage player: travel, enter/exit, directory, hops,
-                                                   # door marker, scrubbing, deep links, fallbacks
+                                                   # door marker, scrubbing, deep links, fallbacks, sound
 .venv/bin/python functional.py out/ --mode 3d      # the same paths in the Three.js city
 .venv/bin/python functional.py out/ --mode stills
 .venv/bin/playwright install webkit && .venv/bin/python webkit_check.py out/webkit   # scrub in Safari's engine

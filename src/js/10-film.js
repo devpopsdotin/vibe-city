@@ -272,7 +272,6 @@ function bootFilm() {
     Object.assign(state.ov, { place, host, door: doorOf(place) });
     state.inside = place;
     Interior.open(place);
-    Sound.blip();
     dirty = true;
     try { history.replaceState(null, '', '#' + place.id); } catch (e) { /* ignore */ }
   }
@@ -454,7 +453,6 @@ function bootFilm() {
         if (k >= 1) {
           ov.mode = 'held'; ov.heldAt = T; state.inside = ov.place;
           Interior.open(ov.place);
-          Sound.blip();
           flashEl.style.transition = 'opacity .5s ease';
           requestAnimationFrame(() => { flashEl.style.opacity = '0'; });
         }
@@ -522,7 +520,7 @@ function bootFilm() {
       labelsVis: (1 - smooth(skyHold.p1 - 0.004, skyHold.p1, p)) * (state.ov ? 0 : 1),
       project, door, scan, haze: 0,
     });
-    Sound.set(alt, !!state.inside, T);
+    Sound.set(alt, state.inside ? state.inside.id : state.ov && state.ov.mode === 'in' ? state.ov.place.id : null, T, act ? act.id : null);
     if (!window.__vc.ready && stillImg(FILM.stops[order[0]].still)) { window.__vc.ready = true; dirty = true; }
     if (T - lastJobsAt > 0.5) { lastJobsAt = T; nextJobs(); }
   }

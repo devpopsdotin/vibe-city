@@ -1,79 +1,188 @@
 // ============================================================================
-// Procedural soundscape (Web Audio, no samples): wind up high, rain and a slow
-// synth pad at street level, muffled indoors, a data blip when you walk in.
-// Starts only from a tap.
+// Sound: recorded rain and music (ai/audio → film/audio via tools/film_assets.py),
+// mixed with Web Audio.
+//   outside   rain-sky crossfades into rain-street as the camera comes down, with
+//             music-street low underneath (the reserved lot has its own track)
+//   inside    the building's own track plus rain on the windows, 1.5 s equal-power
+//             crossfade in and out
+// Off until the visitor turns it on (the choice is remembered). Nothing is fetched
+// before that, and a building's track only when the building is near or entered.
 // ============================================================================
 const Sound = (() => {
-  let ctx = null, master, rainG, windG, padG, padF, muffle, noiseBuf, on = false, lastSet = 0;
-  function build() {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return false;
-    ctx = new AC();
-    muffle = ctx.createBiquadFilter(); muffle.type = 'lowpass'; muffle.frequency.value = 18000;
-    master = ctx.createGain(); master.gain.value = 0;
-    muffle.connect(master).connect(ctx.destination);
-    const len = ctx.sampleRate * 2;
-    noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const d = noiseBuf.getChannelData(0);
-    let b0 = 0, b1 = 0, b2 = 0;
-    for (let i = 0; i < len; i++) {
-      const w = Math.random() * 2 - 1;
-      b0 = 0.99765 * b0 + w * 0.099046; b1 = 0.963 * b1 + w * 0.2965164; b2 = 0.57 * b2 + w * 1.0526913;
-      d[i] = (b0 + b1 + b2 + w * 0.1848) * 0.11;
-    }
-    const noise = () => { const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true; s.start(); return s; };
-    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1300;
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 9000;
-    rainG = ctx.createGain(); rainG.gain.value = 0;
-    noise().connect(hp).connect(lp).connect(rainG).connect(muffle);
-    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 380; bp.Q.value = 0.8;
-    const lfo = ctx.createOscillator(), lfoG = ctx.createGain();
-    lfo.frequency.value = 0.07; lfoG.gain.value = 170; lfo.connect(lfoG).connect(bp.frequency); lfo.start();
-    windG = ctx.createGain(); windG.gain.value = 0;
-    noise().connect(bp).connect(windG).connect(muffle);
-    padF = ctx.createBiquadFilter(); padF.type = 'lowpass'; padF.frequency.value = 650; padF.Q.value = 0.7;
-    padG = ctx.createGain(); padG.gain.value = 0;
-    padF.connect(padG).connect(muffle);
-    [110, 164.81, 246.94, 261.63, 329.63].forEach((f, i) => {
-      [-7, 7].forEach((det) => {
-        const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = det + i * 1.3;
-        const g = ctx.createGain(); g.gain.value = 0.032; o.connect(g).connect(padF); o.start();
-      });
+  const KEY = 'vc-sound';
+  const MASTER = 0.5; // gentle default; the files are normalised to -20 LUFS (music) and -26 LUFS (rain)
+  const LEVEL = { 'rain-sky': 0.85, 'rain-street': 1, 'rain-indoor': 0.42, 'music-street': 0.3, building: 0.7, 'music-nextapp': 0.34 };
+  const TRACK = { devpops: 'music-devpops', agilestate: 'music-agilestate', knights: 'music-knightsquest', sergiu: 'music-sergiupopa', lot: 'music-nextapp' };
+  const FADE = 1.5; // seconds for every crossfade between tracks
+  const AC = window.AudioContext || window.webkitAudioContext;
+  let ctx = null, master = null, on = false, man = null, manReady = Promise.resolve(), lastT = -1, lastApply = 0, errors = 0;
+  const voices = {}; // name → { name, gain, w, target, buf, src, state, idleAt }
+
+  const readPref = () => { try { return localStorage.getItem(KEY) === '1'; } catch (e) { return false; } };
+  const writePref = (v) => { try { localStorage.setItem(KEY, v ? '1' : '0'); } catch (e) { /* private mode */ } };
+  let wanted = readPref();
+
+  function decode(ab) {
+    return new Promise((res, rej) => {
+      const p = ctx.decodeAudioData(ab, res, rej); // callback form for older Safari
+      if (p && p.then) p.then(res, rej);
     });
-    const lfo2 = ctx.createOscillator(), lfo2G = ctx.createGain();
-    lfo2.frequency.value = 0.045; lfo2G.gain.value = 280; lfo2.connect(lfo2G).connect(padF.frequency); lfo2.start();
+  }
+  async function fetchBuffer(name) {
+    const base = FILM.assets + 'audio/' + name;
+    for (const ext of ['.m4a', '.mp3']) {
+      try {
+        const r = await fetch(base + ext);
+        if (!r.ok) continue;
+        return await decode(await r.arrayBuffer());
+      } catch (e) { /* try the next format */ }
+    }
+    throw new Error('audio ' + name);
+  }
+
+  function voice(name) {
+    if (voices[name]) return voices[name];
+    const g = ctx.createGain();
+    g.gain.value = 0;
+    g.connect(master);
+    const v = voices[name] = { name, gain: g, w: 0, target: 0, buf: null, src: null, state: 'loading', idleAt: 0 };
+    Promise.all([fetchBuffer(name), manReady]).then(([buf]) => {
+      if (voices[name] !== v) return;
+      v.buf = buf; v.state = 'ready';
+      start(v);
+    }).catch(() => { v.state = 'error'; errors++; });
+    return v;
+  }
+  function start(v) {
+    if (!ctx || !v.buf || v.src) return;
+    const s = ctx.createBufferSource();
+    s.buffer = v.buf;
+    s.loop = true;
+    // Each file holds an exact loop plus its first 0.5 s again (tools/film_assets.py), because AAC/MP3
+    // decoders may add encoder delay at the head and padding at the tail. Find where the loop starts
+    // by matching the repeat, then loop exactly that span: no gap, no click.
+    const m = man && man.audio && man.audio[v.name];
+    if (m && m.loop) {
+      const sr = v.buf.sampleRate, L = Math.round(m.loop * sr), d = v.buf.getChannelData(0);
+      let lead = 0, best = Infinity;
+      for (let k = 0, n = Math.min(4096, d.length - L - 256); k < n; k++) {
+        let e = 0;
+        for (let i = 0; i < 256 && e < best; i += 4) e += Math.abs(d[k + i] - d[k + L + i]);
+        if (e < best) { best = e; lead = k; }
+      }
+      s.loopStart = lead / sr;
+      s.loopEnd = (lead + L) / sr;
+      s.start(0, s.loopStart);
+    } else s.start(0);
+    s.connect(v.gain);
+    v.src = s;
+  }
+  function drop(v) {
+    try { if (v.src) v.src.stop(); } catch (e) { /* already stopped */ }
+    v.gain.disconnect();
+    delete voices[v.name];
+  }
+
+  function build() {
+    if (!AC) return false;
+    try { ctx = new AC({ latencyHint: 'playback' }); } catch (e) { try { ctx = new AC(); } catch (e2) { return false; } }
+    // iOS: play through the ring/silent switch once the visitor has asked for sound.
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* not supported */ }
+    master = ctx.createGain();
+    master.gain.value = 0;
+    // a soft safety limiter: nothing should reach it at normal levels
+    const lim = ctx.createDynamicsCompressor();
+    lim.threshold.value = -6; lim.knee.value = 6; lim.ratio.value = 8; lim.attack.value = 0.01; lim.release.value = 0.3;
+    master.connect(lim).connect(ctx.destination);
+    manReady = fetch(FILM.assets + 'manifest.json').then((r) => (r.ok ? r.json() : null)).then((m) => { man = m; }).catch(() => {});
     return true;
   }
-  function set(alt, inside, now) {
-    if (!ctx || !on || now - lastSet < 0.2) return;
-    lastSet = now;
-    const t = ctx.currentTime, low = clamp(1 - alt / 160, 0, 1);
-    rainG.gain.setTargetAtTime(0.6 * low, t, 0.4);
-    windG.gain.setTargetAtTime(0.55 * clamp(alt / 650, 0, 1), t, 0.6);
-    padG.gain.setTargetAtTime(0.32 + 0.22 * low, t, 0.8);
-    muffle.frequency.setTargetAtTime(inside ? 900 : 18000, t, 0.25);
+  // iOS unlocks audio only inside a user gesture: resume and play one silent sample right here.
+  function unlock() {
+    if (!ctx) return;
+    if (ctx.state !== 'running' && !document.hidden) ctx.resume().catch(() => {});
+    try {
+      const b = ctx.createBuffer(1, 1, 22050), s = ctx.createBufferSource();
+      s.buffer = b; s.connect(ctx.destination); s.start(0);
+    } catch (e) { /* ignore */ }
   }
-  // A short burst of filtered noise and two square chirps for the jack-in glitch.
-  function blip() {
-    if (!ctx || !on) return;
-    const t = ctx.currentTime;
-    const s = ctx.createBufferSource(); s.buffer = noiseBuf;
-    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2400; f.Q.value = 3;
-    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
-    s.connect(f).connect(g).connect(master); s.start(t); s.stop(t + 0.32);
-    [880, 1320].forEach((hz, i) => {
-      const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = hz;
-      const og = ctx.createGain(); og.gain.setValueAtTime(0.0001, t + i * 0.07); og.gain.exponentialRampToValueAtTime(0.08, t + i * 0.07 + 0.01); og.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.07 + 0.06);
-      o.connect(og).connect(master); o.start(t + i * 0.07); o.stop(t + i * 0.07 + 0.08);
-    });
-  }
-  function toggle() {
-    if (!ctx && !build()) return false;
-    on = !on;
-    if (ctx.state === 'suspended') ctx.resume();
-    master.gain.setTargetAtTime(on ? 0.8 : 0, ctx.currentTime, 0.3);
-    lastSet = 0;
+
+  function enable(v) {
+    if (v && !ctx && !build()) return false;
+    on = v;
+    if (ctx) {
+      const t = ctx.currentTime;
+      master.gain.cancelScheduledValues(t);
+      master.gain.setValueAtTime(master.gain.value, t);
+      master.gain.linearRampToValueAtTime(on ? MASTER : 0, t + (on ? 0.8 : 0.3));
+      if (on) unlock();
+      else setTimeout(() => { if (!on && ctx) ctx.suspend().catch(() => {}); }, 400);
+    }
     return on;
   }
-  return { toggle, set, blip, get on() { return on; } };
+
+  function toggle() {
+    wanted = !on;
+    writePref(wanted);
+    return enable(wanted);
+  }
+
+  // A remembered "on" can only start at the visitor's first tap, click or key press.
+  function arm() {
+    const go = () => {
+      if (wanted && !on) { enable(true); HUD.setSound(true); }
+      ['pointerdown', 'touchend', 'keydown'].forEach((ev) => window.removeEventListener(ev, go, true));
+    };
+    ['pointerdown', 'touchend', 'keydown'].forEach((ev) => window.addEventListener(ev, go, true));
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (!ctx) return;
+    if (document.hidden) ctx.suspend().catch(() => {});
+    else if (on) ctx.resume().catch(() => {});
+  });
+
+  const eqp = (w) => Math.sin(clamp(w, 0, 1) * Math.PI / 2); // equal-power fade curve
+
+  // Called every frame by the renderer. alt in metres, insideId/nearId are place ids or null.
+  function set(alt, insideId, now, nearId) {
+    const dt = lastT < 0 ? 0 : clamp(now - lastT, 0, 0.25);
+    lastT = now;
+    if (!ctx || !on || ctx.state !== 'running') return;
+    const host = (id) => (id && PLACE[id] && PLACE[id].parent) || id;
+    const inside = host(insideId), near = host(nearId);
+    const atLot = !inside && near === 'lot';
+    // which voices should be heard, and which only need to be loaded
+    const want = { 'rain-sky': !inside, 'rain-street': !inside, 'music-street': !inside && !atLot };
+    if (near || inside) want['rain-indoor'] = !!inside; // preload by the door, play inside
+    for (const id of [near, inside]) if (id && TRACK[id]) want[TRACK[id]] = !!want[TRACK[id]] || id === inside || (id === 'lot' && atLot);
+    for (const name of Object.keys(want)) voice(name).target = want[name] ? 1 : 0;
+    for (const name of Object.keys(voices)) if (!(name in want)) voices[name].target = 0;
+
+    // rain-sky ↔ rain-street follows altitude (log scale, 15 m … 500 m)
+    const hi = clamp((Math.log10(alt + 1) - Math.log10(16)) / (Math.log10(501) - Math.log10(16)), 0, 1);
+    const split = { 'rain-sky': eqp(hi), 'rain-street': eqp(1 - hi) };
+
+    const t = ctx.currentTime, apply = now - lastApply > 0.05;
+    if (apply) lastApply = now;
+    for (const v of Object.values(voices)) {
+      v.w = v.target > v.w ? Math.min(v.target, v.w + dt / FADE) : Math.max(v.target, v.w - dt / FADE);
+      const lvl = LEVEL[v.name] != null ? LEVEL[v.name] : LEVEL.building;
+      const g = lvl * eqp(v.w) * (split[v.name] != null ? split[v.name] : 1);
+      if (apply && Math.abs(g - v.gain.gain.value) > 1e-4) v.gain.gain.setTargetAtTime(g, t, 0.06);
+      // free decoded music that has been silent for a while (a 90 s track is ~30 MB decoded)
+      if (v.w === 0 && v.target === 0) { if (!v.idleAt) v.idleAt = now; else if (now - v.idleAt > 30 && v.name.startsWith('music-') && v.name !== 'music-street') drop(v); }
+      else v.idleAt = 0;
+    }
+  }
+
+  function info() {
+    return {
+      on, wanted, state: ctx ? ctx.state : 'none', errors,
+      voices: Object.fromEntries(Object.values(voices).map((v) => [v.name, { state: v.state, w: +v.w.toFixed(3), gain: +v.gain.gain.value.toFixed(3) }])),
+    };
+  }
+
+  if (wanted) arm();
+  return { toggle, set, info, get on() { return on; }, get wanted() { return wanted; } };
 })();

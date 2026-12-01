@@ -11,6 +11,7 @@ function initUI(h) {
   Interior.init({ exit: () => APP.exit(), hop: (id) => APP.hop(id) });
 }
 document.getElementById('soundBtn').addEventListener('click', () => HUD.setSound(Sound.toggle()));
+HUD.setSound(Sound.wanted); // a remembered "on" starts at the first tap (browsers need a gesture)
 document.getElementById('brand').addEventListener('click', (e) => { e.preventDefault(); if (APP.travel) APP.travel(0); });
 
 const THREE_URL = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
@@ -22,3 +23,4 @@ if (MODE === '3d') {
   s.onerror = () => bootFilm(); // no CDN: the footage player has no dependencies
   document.head.appendChild(s);
 } else bootFilm();
+window.__vcSound = () => Sound.info(); // read-only mixer state, for tools/functional.py

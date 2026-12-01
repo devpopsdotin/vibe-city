@@ -132,7 +132,6 @@ function hop(id) {
   Object.assign(state.ov, { place }, doorPoses(place));
   state.inside = place;
   Interior.open(place);
-  Sound.blip();
   try { history.replaceState(null, '', '#' + place.id); } catch (e) { /* ignore */ }
 }
 
@@ -238,7 +237,6 @@ function frame(now) {
       if (k >= 1) {
         ov.mode = 'held'; ov.heldAt = T; state.inside = ov.place;
         Interior.open(ov.place);
-        Sound.blip();
         flashEl.style.transition = 'opacity .5s ease';
         requestAnimationFrame(() => { flashEl.style.opacity = '0'; });
       }
@@ -303,7 +301,7 @@ function frame(now) {
     labelsVis: (1 - smooth(0.52, 0.58, pS)) * (state.ov ? 0 : 1),
     project, door, scan, haze: 0.42 * smooth(410, 365, alt) * smooth(280, 325, alt),
   });
-  Sound.set(alt, !!state.inside, T);
+  Sound.set(alt, state.inside ? state.inside.id : state.ov && state.ov.mode === 'in' ? state.ov.place.id : null, T, act ? act.id : null);
 
   fAcc += dt; fN++;
   if (!TEST && T - adaptAt > 3) {

@@ -157,6 +157,56 @@ with sync_playwright() as pw:
         pr.wait_for_timeout(300)
         ok(abs(info(pr)["p"] - S["knights"]) < 0.002, "reduced motion travels without animating")
         pr.context.close()
+    # 13. sound: off until asked, lazy-loads, crossfades indoors and back, remembered, pauses when hidden
+    sctx = b.new_context(viewport={"width": 1280, "height": 800})
+    ps = sctx.new_page()
+    route(ps, logs)
+    audio_reqs = []
+    ps.on("request", lambda r: audio_reqs.append(r.url.rsplit("/", 1)[-1]) if "/audio/" in r.url else None)
+    boot(ps)
+    snd = lambda: ps.evaluate("window.__vcSound()")
+    ps.wait_for_timeout(800)
+    ok(not audio_reqs and snd()["state"] == "none" and ps.locator("#soundBtn").get_attribute("aria-pressed") == "false",
+       "sound is off by default and no audio is fetched")
+    ps.click("#soundBtn")
+    ps.wait_for_function("(s => s.state === 'running' && s.voices['rain-sky'] && s.voices['rain-sky'].state === 'ready')(window.__vcSound())", timeout=30000)
+    ok(ps.locator("#soundBtn").get_attribute("aria-pressed") == "true" and ps.evaluate("localStorage.getItem('vc-sound')") == "1",
+       "sound toggle turns the mix on and remembers it")
+    ok(sorted(audio_reqs) == ["music-street.m4a", "rain-sky.m4a", "rain-street.m4a"], f"only the outdoor beds load first {sorted(audio_reqs)}")
+    ps.click(f'.rail button[data-i="{idx.index("devpops")}"]')
+    at(ps, "devpops")
+    ps.wait_for_function("(s => s.voices['music-devpops'] && s.voices['music-devpops'].state === 'ready')(window.__vcSound())", timeout=30000)
+    ok("music-devpops.m4a" in audio_reqs and not any(x.startswith(("music-knight", "music-sergiu", "music-agile")) for x in audio_reqs),
+       "a building's track loads when it is approached, the others don't")
+    v = snd()["voices"]
+    ok(v["rain-street"]["gain"] > 0.5 and v["rain-sky"]["gain"] < 0.05, "at street level the street rain has replaced the sky wind")
+    ps.click('#sheet [data-enter="devpops"]')
+    ps.wait_for_function("window.__vc.info().inside === 'devpops'", timeout=T)
+    ps.wait_for_timeout(1700)
+    v = snd()["voices"]
+    ok(v["music-devpops"]["w"] == 1 and v["music-street"]["w"] == 0 and v["rain-indoor"]["w"] == 1, f"inside: DevPops track + indoor rain, street mix faded out")
+    ps.click("#exitBtn")
+    ps.wait_for_function("window.__vc.info().ov === null", timeout=T)
+    ps.wait_for_timeout(1700)
+    v = snd()["voices"]
+    ok(v["music-devpops"]["w"] == 0 and v["music-street"]["w"] == 1, "leaving crossfades back to the street")
+    ps.evaluate("Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange'))")
+    ps.wait_for_function("window.__vcSound().state === 'suspended'", timeout=5000)
+    ps.evaluate("Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }); document.dispatchEvent(new Event('visibilitychange'))")
+    ps.wait_for_function("window.__vcSound().state === 'running'", timeout=5000)
+    ok(True, "audio pauses while the tab is hidden and resumes after")
+    ok(snd()["errors"] == 0, "every audio file decoded")
+    # remembered across visits: shows on, starts at the first tap
+    ps.reload()
+    ps.wait_for_function("window.__vc && window.__vc.ready", timeout=60000)
+    ok(ps.locator("#soundBtn").inner_text().strip().lower() == "sound on" and snd()["state"] == "none", "the remembered choice shows before any tap")
+    ps.mouse.click(640, 300)
+    ps.wait_for_function("window.__vcSound().state === 'running'", timeout=10000)
+    ok(True, "the first tap starts the remembered sound")
+    ps.click("#soundBtn")
+    ps.wait_for_timeout(600)
+    ok(not snd()["on"] and ps.evaluate("localStorage.getItem('vc-sound')") == "0", "turning sound off is remembered too")
+    sctx.close()
     b.close()
     if MODE == "film":
         # 12. no WebGL: ?mode=3d falls back to the footage player

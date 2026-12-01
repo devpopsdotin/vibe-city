@@ -32,6 +32,11 @@ with sync_playwright() as pw:
     for p, name in ((ps[20], "wk-clip-b"), (ps[46], "wk-clip-d"), (ps[61], "wk-clip-e"), (S["sergiu"], "wk-sergiu")):
         page.evaluate(f"window.__vc.setP({p})"); page.evaluate("window.__vc.settle(10000)"); page.wait_for_timeout(700)
         page.screenshot(path=str(OUT / f"{name}.png"))
+    # sound in WebKit: the tap unlocks the context and the AAC files decode
+    page.click("#soundBtn")
+    page.wait_for_function("(s => s.state === 'running' && Object.values(s.voices).length >= 3 && Object.values(s.voices).every(v => v.state !== 'loading'))(window.__vcSound())", timeout=30000)
+    snd = page.evaluate("window.__vcSound()")
+    print("sound:", snd["state"], "errors", snd["errors"], {k: v["state"] for k, v in snd["voices"].items()})
     times.sort()
     print("webkit", page.evaluate("navigator.userAgent")[:90])
     print(f"seek+draw round trip over {len(times)} steps (ms, includes Playwright IPC): median {times[len(times)//2]:.0f}, p90 {times[int(len(times)*0.9)]:.0f}, max {times[-1]:.0f}")

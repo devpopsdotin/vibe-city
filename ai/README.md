@@ -26,6 +26,28 @@ drafts can be finalized at 1080p within seven days of generation).
 | clips/f-knightsquest-to-sergiupopa.mp4 | 05 → 06 | cd8490d8-b9f3-473b-ad8a-70651c9fa907 |
 | clips/g-sergiupopa-to-nextapp.mp4 | 06 → 07 | e3e4180a-5969-4a56-90aa-142ef320f825 |
 
+## Audio
+
+Made with Higgsfield (generated audio, MP3 sources, 90 s music / 28 s rain beds). `tools/film_assets.py`
+normalises and loops them (see the main README, "Sound").
+
+| File | Used for | Higgsfield job |
+|---|---|---|
+| audio/rain-sky.mp3 | rain high above the city (start of the ride) | 58ecdc6e |
+| audio/rain-street.mp3 | rain at street level | 4dcd65fe |
+| audio/rain-indoor.mp3 | rain on the windows, inside any building | e00a2853 |
+| audio/music-street.mp3 | low music on the street | d099151c |
+| audio/music-devpops.mp3 | inside DevPops HQ | 5ac7c539 |
+| audio/music-agilestate.mp3 | inside Agile State | f1c320e1 |
+| audio/music-knightsquest.mp3 | inside Knights Quest | 1ed2b8c4 |
+| audio/music-sergiupopa.mp3 | inside the Sergiu Popa tower | 9632ec41 |
+| audio/music-nextapp.mp3 | at and inside the reserved lot | 74e894b2 |
+
+Known audio issues (from levels and waveforms): music-nextapp opens with ~30 s of quiet intro and then jumps
+~8 dB (the loop uses only the part after it, 54 s); music-devpops and music-sergiupopa end on fade-outs (cut);
+music-knightsquest builds from about -21 to -14 dB over the track; rain-indoor steps up ~8 dB at 15 s;
+rain-sky is gusty; rain-street has sharp drip transients (true peak -1.7 dBTP after normalising).
+
 ## Web assets
 
 `tools/film_assets.py` turns these into `dist/film/` (all-intra H.264 clips, WebP stills, manifest.json) for
