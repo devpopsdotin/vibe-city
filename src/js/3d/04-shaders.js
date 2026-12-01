@@ -639,6 +639,7 @@ uniform float uBloom;
 uniform float uPx;
 uniform float uAberr;
 uniform float uTone;
+uniform float uClean; // 1 = capture: bloom only, no aberration/screentone/scanlines/grain/vignette
 varying vec2 vUv;
 float hh(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 void main(){
@@ -652,7 +653,7 @@ void main(){
     uv.y += (hh(vec2(tk, 9.0)) - 0.5) * 0.008 * g;
   }
   vec2 dc = uv - 0.5;
-  vec2 ab = dc * (uAberr + 0.024 * g) * (0.35 + dot(dc, dc) * 2.6);
+  vec2 ab = dc * (uAberr + 0.024 * g) * (0.35 + dot(dc, dc) * 2.6) * (1.0 - uClean);
   vec3 col;
   col.r = texture2D(tScene, uv + ab).r;
   col.g = texture2D(tScene, uv).g;
@@ -665,11 +666,12 @@ void main(){
   vec2 q = mat2(0.7071, -0.7071, 0.7071, 0.7071) * (gl_FragCoord.xy / uPx) / 3.6;
   float dotd = length(fract(q) - 0.5);
   float tone = smoothstep(0.03, 0.08, l) * (1.0 - smoothstep(0.16, 0.34, l));
-  col *= 1.0 - uTone * tone * (1.0 - smoothstep(0.2, 0.3, dotd)) * 0.32;
-  col *= 0.975 + 0.025 * sin(gl_FragCoord.y / uPx * 3.14159);
-  col += (hh(gl_FragCoord.xy + fract(uTime * 7.3) * 431.0) - 0.5) * 0.028;
+  float fx = 1.0 - uClean;
+  col *= 1.0 - uTone * tone * (1.0 - smoothstep(0.2, 0.3, dotd)) * 0.32 * fx;
+  col *= 1.0 - fx * (0.025 - 0.025 * sin(gl_FragCoord.y / uPx * 3.14159));
+  col += (hh(gl_FragCoord.xy + fract(uTime * 7.3) * 431.0) - 0.5) * 0.028 * fx;
   vec2 vv = dc * vec2(1.0, 1.15);
-  col *= 1.0 - smoothstep(0.2, 0.75, dot(vv, vv) * 1.7) * 0.5;
+  col *= 1.0 - smoothstep(0.2, 0.75, dot(vv, vv) * 1.7) * 0.5 * fx;
   if (g > 0.001) {
     float bar = step(0.985 - g * 0.05, hh(vec2(floor(uv.y * 90.0), tk)));
     vec3 bc = mix(vec3(0.2, 0.95, 1.0), vec3(1.0, 0.16, 0.42), step(0.5, hh(vec2(tk, 2.0))));

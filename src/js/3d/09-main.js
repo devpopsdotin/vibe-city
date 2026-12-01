@@ -7,6 +7,9 @@ const canvas = document.getElementById('city');
 const flashEl = document.getElementById('flash');
 const state = { inside: null, ov: null, travel: null };
 const TEST = !!window.__vcTest;
+// ?mode=3d&capture=1 (tools/capture_flythrough.py): no render loop; the tool renders exact frames with
+// __vc.renderAt(p, t) on a fixed timestep, with no rain streaks and a clean composite (bloom only).
+const CAPTURE = new URLSearchParams(location.search).get('capture') === '1';
 
 
 function webglOK() {
@@ -211,10 +214,15 @@ function scanRect(place) {
 let T = 0, last = performance.now(), fAcc = 0, fN = 0, adaptAt = 0;
 const G = { next: 7 + Math.random() * 8, end: 0 };
 function frame(now) {
+  if (CAPTURE) return;
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
-  last = now; T += dt;
-
+  last = now;
+  step(dt, now);
+}
+function step(dt, now) {
+  T += dt;
+  if (CAPTURE) { /* pS was set by renderAt */ } else {
   if (state.travel) {
     const tr = state.travel, k = clamp((now - tr.t0) / tr.dur, 0, 1);
     window.scrollTo(0, tr.from + (tr.to - tr.from) * easeInOut(k));
@@ -222,6 +230,7 @@ function frame(now) {
   }
   const pT = readP();
   if (first || TEST) { pS = pT; first = false; } else if (!state.ov) pS = damp(pS, pT, state.travel ? 9 : 5, dt);
+  }
 
   let pose = poseAt(pS);
   let glitch = 0;
@@ -249,7 +258,7 @@ function frame(now) {
       if (k >= 1) { state.ov = null; html.classList.remove('locked'); }
     }
   }
-  if (!reduceMotion && !TEST && T > G.next) { G.end = T + 0.08 + Math.random() * 0.12; G.next = T + 9 + Math.random() * 13; }
+  if (!reduceMotion && !TEST && !CAPTURE && T > G.next) { G.end = T + 0.08 + Math.random() * 0.12; G.next = T + 9 + Math.random() * 13; }
   if (T < G.end) glitch = Math.max(glitch, 0.3);
 
   camera.position.set(pose.x, pose.y, pose.z);
@@ -268,7 +277,7 @@ function frame(now) {
   U.uCam.value.copy(camera.position);
   U.uStreet.value = street;
   U.uAerial.value = smooth(25, 90, alt);
-  U.uRain.value = smooth(170, 25, alt) * (reduceMotion ? 0.35 : 1);
+  U.uRain.value = CAPTURE ? 0 : smooth(170, 25, alt) * (reduceMotion ? 0.35 : 1);
   U.uFogD.value = lerp(0.0019, 0.00042, air);
   U.uHazeLo.value.setRGB(lerp(0.1, 0.05, air), lerp(0.045, 0.026, air), lerp(0.17, 0.11, air));
   scene.fog.density = U.uFogD.value * 0.8;
@@ -278,7 +287,8 @@ function frame(now) {
   world.update(T, reduceMotion ? dt * 0.3 : dt, alt);
 
   post.uniforms.uTime.value = T;
-  post.uniforms.uGlitch.value = reduceMotion ? glitch * 0.25 : glitch;
+  post.uniforms.uGlitch.value = CAPTURE ? 0 : reduceMotion ? glitch * 0.25 : glitch;
+  post.uniforms.uClean.value = CAPTURE ? 1 : 0;
   post.uniforms.uBloom.value = lerp(0.85, 1.05, street);
   post.threshold = lerp(0.66, 0.58, street);
   const covered = state.inside && state.ov && state.ov.mode === 'held' && T - state.ov.heldAt > 0.6;
@@ -304,7 +314,7 @@ function frame(now) {
   Sound.set(alt, state.inside ? state.inside.id : state.ov && state.ov.mode === 'in' ? state.ov.place.id : null, T, act ? act.id : null);
 
   fAcc += dt; fN++;
-  if (!TEST && T - adaptAt > 3) {
+  if (!TEST && !CAPTURE && T - adaptAt > 3) {
     const avg = fAcc / fN; fAcc = 0; fN = 0; adaptAt = T;
     if (avg > 0.034 && dpr > 1) { dpr = Math.max(1, dpr - 0.25); applyDpr(); }
   }
@@ -319,6 +329,12 @@ window.__vc = {
   exit() { exitInterior(); },
   finish() { if (state.ov) state.ov.t = state.ov.dur; },
   glitch(v) { G.end = v ? T + 99 : 0; },
+  // capture mode only: camera pose of the guided path at p, and one exact frame at playhead p, time t (s)
+  pose: (p) => { const q = poseAt(p); return [q.x, q.y, q.z, q.yaw, q.pitch, q.roll]; },
+  renderAt(p, t) {
+    if (!CAPTURE || !Number.isFinite(p) || !Number.isFinite(t)) return false;
+    pS = p; step(Math.max(0, t - T), performance.now()); return true;
+  },
   info() {
     return {
       p: pS, alt: camera.position.y, inside: state.inside && state.inside.id, ov: state.ov && state.ov.mode,

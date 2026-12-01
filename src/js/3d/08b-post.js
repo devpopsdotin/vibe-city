@@ -21,7 +21,7 @@ function createPost(renderer) {
   const blur = mat(BLUR_FS, { tDiffuse: { value: null }, uDir: { value: new THREE.Vector2() } });
   const comp = mat(COMP_FS, {
     tScene: { value: main.texture }, tB1: { value: a1.texture }, tB2: { value: a2.texture },
-    uTime: { value: 0 }, uGlitch: { value: 0 }, uBloom: { value: 0.9 }, uPx: { value: 1 }, uAberr: { value: 0.006 }, uTone: { value: 0.7 },
+    uTime: { value: 0 }, uGlitch: { value: 0 }, uBloom: { value: 0.9 }, uPx: { value: 1 }, uAberr: { value: 0.006 }, uTone: { value: 0.7 }, uClean: { value: 0 },
   });
   let W = 4, H = 4;
   const P = { uniforms: comp.uniforms, threshold: 0.62 };
