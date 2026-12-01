@@ -21,13 +21,48 @@ drafts can be finalized at 1080p within seven days of generation).
 | clips/a-sky-to-smog.mp4 | 00 → 01 | 380eb6a8-fd69-413c-aac6-1a8ce6a3dd29 |
 | clips/b-smog-to-street.mp4 | 01 → 02 | 2444bf66-24e9-468b-8c3c-1d0c2f58457a |
 | clips/c-street-to-devpops.mp4 | 02 → 03 | 96279ff0-9829-48be-a3ad-dd12103dd607 |
+| clips/d-devpops-to-agilestate.mp4 | 03 → 04 | b5c07f67-3883-4185-a8d8-266725998d2b |
+| clips/e-agilestate-to-knightsquest.mp4 | 04 → 05 | e9251ecf-de7c-45f0-8da7-ad9d036ed677 |
+| clips/f-knightsquest-to-sergiupopa.mp4 | 05 → 06 | cd8490d8-b9f3-473b-ad8a-70651c9fa907 |
+| clips/g-sergiupopa-to-nextapp.mp4 | 06 → 07 | e3e4180a-5969-4a56-90aa-142ef320f825 |
+| clips/idle-sky-loop.mp4 | idle loop at 00 (10 s, 1280x720, locked off: traffic, rain, smog, screens) | 6d760e53-9b23-4d0e-97cf-0d223715a82c |
+
+## Audio
+
+Made with Higgsfield (generated audio, MP3 sources, 90 s music / 28–30 s rain and wind beds). `tools/film_assets.py`
+normalises and loops them (see the main README, "Sound").
+
+| File | Used for | Higgsfield job |
+|---|---|---|
+| audio/wind-sky-b.mp3 | sky bed: deep smooth wind inside a cloud, no rain (Mirelo) | 98f78d1d |
+| audio/rain-street.mp3 | rain at street level | 4dcd65fe |
+| audio/rain-indoor.mp3 | rain on the windows, inside any building | e00a2853 |
+| audio/music-street.mp3 | low music on the street | d099151c |
+| audio/music-devpops.mp3 | inside DevPops HQ | 5ac7c539 |
+| audio/music-agilestate.mp3 | inside Agile State | f1c320e1 |
+| audio/music-knightsquest.mp3 | inside Knights Quest | 1ed2b8c4 |
+| audio/music-sergiupopa.mp3 | inside the Sergiu Popa tower | 9632ec41 |
+| audio/music-nextapp.mp3 | at and inside the reserved lot | 74e894b2 |
+
+Known audio issues (from levels and waveforms): music-nextapp opens with ~30 s of quiet intro and then jumps
+~8 dB (the loop uses only the part after it, 54 s); music-devpops and music-sergiupopa end on fade-outs (cut);
+music-knightsquest builds from about -21 to -14 dB over the track; rain-indoor steps up ~8 dB at 15 s;
+wind-sky-b measured clean; rain-street has sharp drip transients (true peak -1.7 dBTP after normalising).
+
+The first sky bed, `rain-sky.mp3` (job 58ecdc6e), was removed after the owner heard people in it: it has
+sustained tonal peaks at 230–590 Hz (16–24 s and around 2 s), the pitch range of voices. Its candidate
+replacement `wind-sky-a` (job ac521a0b) was dropped too, after the owner picked wind-sky-b by ear.
 
 ## Web assets
 
 `tools/film_assets.py` turns these into `dist/film/` (all-intra H.264 clips, WebP stills, manifest.json) for
 the footage player; see the main README. The output stays out of git.
 
-Known footage issues (drafts): clip c morphs/snaps into the DevPops facade around 6.5–7.5 s; in the footage
+Known footage issues (drafts): clip d does not start on keyframe 03 but on a close-up of a misspelled
+"DEVPOS" sign and dollies back out, with the misspelled sign readable until ~4.5 s (the player starts it at
+4.75 s, `trim` in FILM.segments, crossfading in from the still over the first 20% of the segment); clip g starts lower and
+closer than the end of f (started at 1.5 s); clip f shows garbled blade-sign text as it turns past Knights Quest;
+clip c morphs/snaps into the DevPops facade around 6.5–7.5 s; in the footage
 DevPops and the reserved lot are on the right of the street (the 3D city has them on the left, so
 `FILM.stops.*.side` overrides it); the Agile State sign reads "Tech co-working"; the reflected sign text at
 Knights Quest is garbled ("KNIGHJS QUEST").

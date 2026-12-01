@@ -19,7 +19,7 @@ the HUD shows the directory as a plain list.
 ```
 python3 -m venv tools/.venv
 tools/.venv/bin/pip install imageio-ffmpeg playwright     # ffmpeg binary + test browser
-tools/.venv/bin/python tools/film_assets.py              # ai/ → dist/film/ (≈15 s)
+tools/.venv/bin/python tools/film_assets.py              # ai/ → dist/film/ (clips, stills, audio)
 node build.js                                            # src/ → dist/*.html
 python3 -m http.server -d dist 8000                      # then open http://localhost:8000/vibe-city-standalone.html
 ```
@@ -39,19 +39,28 @@ them, which seeks worse) and the manifest can't be read.
 `src/js/10-film.js`, configured by `FILM` in `src/js/01-config.js`. The ride is a chain of stops (sky, smog,
 street, DevPops, Agile State, Knights Quest, Sergiu Popa, the reserved lot). Each stop has a hold, where the
 page dwells on that stop's keyframe still and the building card, door marker and scanner show. Between two
-stops runs a segment: a clip, scrubbed frame by frame, or, while no clip exists yet, a crossfade from one still
+stops runs a segment: a clip, scrubbed frame by frame, or, if its clip is missing, a crossfade from one still
 to the next with a slow push-in. The scroll page height, the stops bar, the building ranges and every stop's
 scroll position (`STOPS[].p`, `PLACES[].stop/range`) are derived from that list at boot, so deep links
 (`#devpops`, `#knights`, `#artisan-crafts`, ...) and the rail follow the timeline automatically.
 
 ### Drop in a new clip
 
-1. Save it as `ai/clips/d-devpops-to-agilestate.mp4` (starts on keyframe 03, ends on keyframe 04).
-2. `tools/.venv/bin/python tools/film_assets.py`
-3. In `FILM.segments`, give the DevPops → Agile State entry `clip: 'd-devpops-to-agilestate'` (and a `len`
-   of about 1.5 screens, like the other clips). No code changes.
+All seven segments (sky → … → reserved lot) now have clips (a–g). To replace one, or to add a stop:
 
-If a clip file is missing or fails to load, that segment silently uses the stills crossfade instead.
+1. Save the clip as `ai/clips/<name>.mp4` (starts on keyframe N, ends on keyframe N+1).
+2. `tools/.venv/bin/python tools/film_assets.py`
+3. In `FILM.segments`, set `clip: '<name>'` on that segment, with a `len` of about 1.5 screens per 10 s.
+   No code changes.
+
+If a clip does not start or end on its keyframe, `trim: [inSec, outSec]` plays only that window of it and
+`blend: [start, end]` (fraction of the segment, default 0.035) sets how long it crossfades with the stops'
+stills. Clip d uses both (`trim: [4.75]`, `blend: [0.2, 0.035]`): it opens on a close-up of a misspelled
+"DEVPOS" sign instead of keyframe 03, so the player skips that and dissolves from the DevPops still into the
+street. Clip g starts at 1.5 s, where it lines up with the end of f.
+
+If a clip file is missing or fails to load, that segment silently uses a crossfade with a slow push-in
+between the two stills instead.
 
 ### Why all-intra H.264 (and not plain video seeking or an image sequence)
 
@@ -89,16 +98,102 @@ How it is played (`10-film.js`):
 - On tall screens the picture fills the top 78% (the HUD sheet covers the rest) with a wet-street reflection
   below; `focus` per stop chooses which part of the 16:9 frame stays in view.
 
-### Asset sizes (`tools/film_assets.py`, output in `dist/film/`, not in git)
+### Asset sizes (`tools/film_assets.py`, output in `dist/film/`, not in git; audio: see Sound)
 
 | Asset | Size |
 |---|---|
-| 3 clips, all-intra CRF 23, 854x480, 241 frames each | 6.8 + 7.0 + 6.8 = 20.6 MB (sources: 13.1 MB) |
+| 7 clips, all-intra CRF 23, 854x480, 241 frames each | 6.5–7.0 MB each, 48.0 MB (sources: 35.0 MB) |
+| sky idle loop, H.264 GOP 2 s CRF 23, 1280x720, 9.3 s | 2.0 MB |
 | 8 stills, WebP 1920x1086 q80 | 0.5–0.7 MB each, 4.7 MB |
 | 8 stills, WebP 960x543 q70 (first paint) | ~0.1 MB each, 0.9 MB |
-| total | 26.3 MB |
+| total | 55.6 MB |
 
-`--crf 26` brings the clips to ~15 MB (SSIM 0.93 vs 0.95). Each new 10 s clip adds about 7 MB.
+Clips load nearest-first and each segment shows the stills crossfade until its clip is in, so the page is
+usable long before everything has arrived; on a phone connection the full ride is still a lot of data.
+`--crf 26` cuts the clips by about a quarter (SSIM 0.93 vs 0.95). Each new 10 s clip adds about 7 MB.
+
+## Sound
+
+Recorded rain and music (`ai/audio/`), mixed with Web Audio in `src/js/08-audio.js`. Both renderers drive
+it with `Sound.set(altitude, insideId, time, nearId)` every frame.
+
+- **Off until the visitor turns it on** (the speaker button). The choice is kept in `localStorage`
+  (`vc-sound`); a remembered "on" starts at the first tap, click or key press, because browsers (iOS Safari
+  above all) only start audio inside a user gesture. The tap resumes the AudioContext and plays one silent
+  sample (iOS unlock) and sets `navigator.audioSession.type = 'playback'` where supported, so it plays with
+  the ring switch on silent once asked for.
+- **Nothing is downloaded before that.** Turning sound on fetches the sky bed, rain-street and music-street;
+  a building's track is fetched when its stop is the active one (approached) or it is entered; rain-indoor
+  when any building is near. Decoded building music that has been silent for 30 s is released.
+- **Outside:** a quiet wind bed in the sky (full above 300 m, silent below 30 m, so it is gone well before
+  the street at 1.7 m) while rain-street comes in from 500 m down to 15 m (log altitude), with music-street
+  low underneath (the reserved lot plays its own track instead).
+- **Sky bed:** `wind-sky-b` (deep smooth wind inside a cloud), band-limited (80 Hz – 4.5 kHz), mastered
+  at -30 LUFS (4 dB under the rain) and played at 0.6. The first sky bed (rain-sky) was dropped: it had
+  sustained tones at 230–590 Hz (voice pitch) that read as people talking.
+- **Inside:** a 1.5 s crossfade to the building's track plus quiet rain-indoor; leaving fades back.
+- Every change is an equal-power fade (sin curve) applied with `setTargetAtTime`, so there are no hard
+  cuts. Master volume 0.5 into a soft limiter (DynamicsCompressor, -6 dB threshold) that normal levels
+  never reach. Sound pauses (`ctx.suspend()`) while the tab is hidden.
+- Relative levels are in `LEVEL` in `08-audio.js` (music-street 0.3, building 0.7, rain-indoor 0.42).
+
+Pipeline (`film_assets.py`, audio step):
+
+1. Music: cut fade-outs and quiet intros (keep where the 0.5 s RMS is within 6 dB of the median). Rain: whole file.
+2. Sky bed only: high-pass 80 Hz and low-pass 4.5 kHz (12 dB/oct) (`AUDIO_FILTER`).
+3. Two-pass EBU R128 `loudnorm` (linear): music -20 LUFS, rain -26 LUFS (so a bed sits under the music), sky wind -30 LUFS.
+4. Seamless loop: the last 5 s (music) / 3 s (rain) crossfade into the first ones, equal power.
+5. AAC .m4a (112k music, 64k rain and wind) and an .mp3 fallback. Both formats add encoder delay and end padding
+   that not every decoder trims, which clicks at the loop point; so each file holds the loop plus its first
+   0.5 s again, and the player finds the exact loop by matching that repeat (`loopStart`/`loopEnd`).
+   The manifest's `join` column checks it: the jump at the loop point relative to the track's 99th-percentile
+   sample step (≤ 1 means smoother than the audio itself; all are 0.0–0.44).
+
+| Asset | Loop | Loudness | m4a | mp3 |
+|---|---|---|---|---|
+| music-devpops | 83.0 s | -20.0 LUFS | 1.20 MB | 1.17 MB |
+| music-agilestate | 85.9 s | -20.0 LUFS | 1.24 MB | 1.21 MB |
+| music-knightsquest | 85.9 s | -20.4 LUFS | 1.23 MB | 1.21 MB |
+| music-sergiupopa | 80.0 s | -19.9 LUFS | 1.15 MB | 1.13 MB |
+| music-nextapp | 54.4 s | -19.9 LUFS | 0.79 MB | 0.77 MB |
+| music-street | 85.9 s | -20.1 LUFS | 1.23 MB | 1.21 MB |
+| rain-street / rain-indoor | 26.9 s | -26 LUFS | 0.23 MB each | 0.22 MB each |
+| wind-sky-b | 26.9 s | -30 LUFS | 0.23 MB | 0.22 MB |
+| total | | | 7.5 MB | 7.4 MB |
+
+A visitor who turns sound on and rides to the end downloads about 7.5 MB (m4a); turning it on at the sky
+costs 1.7 MB (the sky bed, the street rain and the street music).
+
+## Living sky and weather
+
+**Idle loops.** A stop can have `idle: { clip, after, fadeIn, fadeOut }` in `FILM.stops` (01-config.js).
+Once the scroll has rested on that stop for `after` seconds (no scroll, wheel, touch or key, no travel, not
+walking in), the player plays the loop (`ai/clips/idle-*.mp4`, a plain muted, inline, looping `<video>`)
+and crossfades it in over the still in `fadeIn` s; the first scroll fades it back out in `fadeOut` s. The
+sky stop has one (`idle-sky-loop`: traffic, rain, drifting smog, flickering screens, camera locked off).
+`film_assets.py` encodes idle clips with a normal 2 s GOP (they are played, not scrubbed) and makes the
+loop seamless by dissolving its last 0.75 s into its first. The loop is a separate render of keyframe 00,
+so it is not pixel-identical to the still (≈1.5% vertical offset and small detail differences); the 1.2 s
+dissolve covers that. Not loaded under reduced motion or in `?mode=stills`.
+
+**Rain and drops** (`src/js/09-fx.js`, a WebGL canvas `#weather` over the footage, under the vignette):
+
+- Rain: 520 thin diagonal streaks in three depths (near ones longer, faster and brighter), each a bright
+  head fading into its tail, which reads as motion blur. All of them in the cloud, about 30% at street level.
+- Drops on the glass: they land, sit, grow, merge when they touch (areas add up), slide down once heavy,
+  stick for a moment, and leave a trail of small beads. Each drop is a point sprite that samples a low-res
+  copy of the frame (⅓–¼ size, refreshed at most 30 times a second when the frame changes) flipped and
+  shrunk like a real lens drop, with a dark rim, a caustic and a highlight.
+- Most drops in the cloud and while descending, few at street level, none inside a building (they evaporate
+  on the walk-in, and the rain stops).
+- Phones: at most 42 drops (desktop 80), the layer at 2x at most (not 3x) and never above 1.6 MP.
+- Off under `prefers-reduced-motion`, without WebGL, and with `?fx=off` (to compare). The 3D city never
+  creates this context.
+
+Frame times, WebKit at 412x915 @3x on an M-series Mac (`webkit_check.py`; a phone GPU is slower):
+median 17 ms (60 fps), p95 17–18 ms, max 26 ms with rain and drops, the same as `?fx=off`.
+
+![phone: cloud, descent, street](docs/screens/fx-phone.jpg)
 
 ## Three.js city (`?mode=3d`)
 
@@ -137,10 +232,10 @@ cd tools && npm install --no-save three@0.128.0 @fontsource/teko @fontsource/cha
 .venv/bin/python shoot.py out/desk 1440x900 1
 .venv/bin/python shoot.py out/3d 412x915 1 --mode 3d
 .venv/bin/python functional.py out/                # footage player: travel, enter/exit, directory, hops,
-                                                   # door marker, scrubbing, deep links, fallbacks
+                                                   # door marker, scrubbing, deep links, fallbacks, sound
 .venv/bin/python functional.py out/ --mode 3d      # the same paths in the Three.js city
 .venv/bin/python functional.py out/ --mode stills
-.venv/bin/playwright install webkit && .venv/bin/python webkit_check.py out/webkit   # scrub in Safari's engine
+.venv/bin/playwright install webkit && .venv/bin/python webkit_check.py out/webkit   # scrub + frame times in Safari's engine
 ```
 
 Both scripts serve `dist/` on a local port themselves. `window.__vc.settle()` resolves once the frame for

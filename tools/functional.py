@@ -121,23 +121,20 @@ with sync_playwright() as pw:
         pd.wait_for_function("window.__vc.info().ov === null", timeout=T)
         pd.context.close()
     if MODE == "film":
-        # 8. scrubbing: scrolling into a clip seeks the matching frame
-        segs = page.evaluate("""() => { const s = window.__vc.stops(); return [s.sky, s.smog, s.street, s.devpops]; }""")
-        seen = []
-        for k, (a, z) in enumerate(zip(segs, segs[1:])):
+        # 8. scrubbing: every segment of the ride is a clip, sought frame by frame
+        names = ["sky", "smog", "street", "devpops", "agilestate", "knights", "sergiu", "lot"]
+        segs = [S[n] for n in names]
+        seen = {}
+        for a, z in zip(segs, segs[1:]):
             for t in (0.4, 0.6, 0.8):
-                p = a + (z - a) * t
-                page.evaluate(f"window.__vc.setP({p})")
+                page.evaluate(f"window.__vc.setP({a + (z - a) * t})")
                 page.evaluate("window.__vc.settle(30000)")
                 i = info(page)
-                seen.append((i["clip"], i["frame"]))
-        ok(all(c and f > 0 for c, f in seen), f"clips a, b, c are scrubbed frame by frame {seen}")
-        frames_c = [f for c, f in seen if c and c.startswith("c-")]
-        ok(frames_c == sorted(frames_c) and len(set(frames_c)) == 3, "frames advance with scroll in clip c")
-        # 9. past the clips the ride continues on stills
-        page.evaluate(f"window.__vc.setP({(S['devpops'] + S['agilestate']) / 2})")
-        page.evaluate("window.__vc.settle(30000)")
-        ok(info(page)["item"] == "seg:devpops>agilestate" and info(page)["clip"] is None, "DevPops → Agile State runs on the stills crossfade")
+                seen.setdefault(i["clip"], []).append(i["frame"])
+        clips = [c for c in seen if c]
+        ok(None not in seen and len(clips) == 7, f"all 7 segments play footage {sorted(clips)}")
+        ok(all(fr == sorted(fr) and len(set(fr)) == 3 and fr[0] > 0 for fr in seen.values()), f"frames advance with scroll in every clip {seen}")
+        ok(min(seen.get("d-devpops-to-agilestate", [0])) >= 114, "clip d starts after its trimmed opening (frame 114+)")
         px = page.evaluate("""() => { const c = document.getElementById('city'), x = c.getContext('2d').getImageData(c.width / 2, c.height / 3, 1, 1).data; return x[0] + x[1] + x[2]; }""")
         ok(px > 40, f"the canvas shows footage (centre pixel sum {px})")
 
@@ -159,7 +156,92 @@ with sync_playwright() as pw:
         pr.click(f'.rail button[data-i="{idx.index("knights")}"]')
         pr.wait_for_timeout(300)
         ok(abs(info(pr)["p"] - S["knights"]) < 0.002, "reduced motion travels without animating")
+        ok(not info(pr)["fx"]["on"] and "sky" not in info(pr)["idle"], "reduced motion: no rain/drops layer and no idle loop")
         pr.context.close()
+    if MODE != "3d":
+        # 14. living sky (idle loop) and weather in front of the footage, at phone size
+        pw_ = b.new_context(viewport={"width": 412, "height": 915}, is_mobile=True, has_touch=True, device_scale_factor=2).new_page()
+        route(pw_, logs)
+        boot(pw_)
+        fxi = lambda: info(pw_)["fx"]
+        pw_.wait_for_function("(f => f.on && f.rain > 0.8 && f.drops > 0)(window.__vc.info().fx)", timeout=15000)
+        f0 = fxi()
+        ok(f0["cap"] <= 42 and f0["w"] <= 412 * 2.01, f"phone: drops capped and layer at most 2x ({f0})")
+        if MODE == "film":
+            pw_.wait_for_function("window.__vc.info().idle.sky.w === 1", timeout=30000)
+            t0 = info(pw_)["idle"]["sky"]["t"]; pw_.wait_for_timeout(600); t1 = info(pw_)["idle"]["sky"]["t"]
+            ok(t1 != t0, f"resting at the sky crossfades into the living loop and plays it ({t0} → {t1})")
+            pw_.evaluate("window.scrollBy(0, 120)")
+            pw_.wait_for_function("window.__vc.info().idle.sky.w < 0.02", timeout=1000)
+            ok(True, "scrolling crossfades straight back to the scrubbed footage")
+        else:
+            ok("sky" not in info(pw_)["idle"], "stills mode does not load the idle loop")
+        pw_.evaluate("window.__vc.setP(window.__vc.stops().devpops)")
+        pw_.wait_for_timeout(3500)
+        f1 = fxi()
+        ok(f1["rain"] < 0.45 and f1["dropK"] < 0.35, f"street level: lighter rain and fewer drops ({f1})")
+        pw_.evaluate("window.__vc.enter('devpops')"); pw_.evaluate("window.__vc.finish()")
+        pw_.wait_for_function("(f => f.rain < 0.02 && f.drops === 0)(window.__vc.info().fx)", timeout=5000)
+        ok(True, "no rain or drops inside a building")
+        pw_.evaluate("window.__vc.exit()")
+        pw_.wait_for_function("window.__vc.info().fx.rain > 0.2", timeout=8000)
+        ok(True, "rain comes back outside")
+        pw_.context.close()
+        po = b.new_context(viewport={"width": 412, "height": 915}).new_page()
+        route(po, logs)
+        boot(po, ("&" if QS else "?") + "fx=off")
+        ok(not info(po)["fx"]["on"] and po.evaluate("getComputedStyle(document.getElementById('weather')).display") == "none", "?fx=off turns rain and drops off")
+        po.context.close()
+    # 13. sound: off until asked, lazy-loads, crossfades indoors and back, remembered, pauses when hidden
+    sctx = b.new_context(viewport={"width": 1280, "height": 800})
+    ps = sctx.new_page()
+    route(ps, logs)
+    audio_reqs = []
+    ps.on("request", lambda r: audio_reqs.append(r.url.rsplit("/", 1)[-1]) if "/audio/" in r.url else None)
+    boot(ps)
+    snd = lambda: ps.evaluate("window.__vcSound()")
+    ps.wait_for_timeout(800)
+    ok(not audio_reqs and snd()["state"] == "none" and ps.locator("#soundBtn").get_attribute("aria-pressed") == "false",
+       "sound is off by default and no audio is fetched")
+    ps.click("#soundBtn")
+    ps.wait_for_function("(s => s.state === 'running' && s.voices['wind-sky-b'] && s.voices['wind-sky-b'].state === 'ready')(window.__vcSound())", timeout=30000)
+    ok(ps.locator("#soundBtn").get_attribute("aria-pressed") == "true" and ps.evaluate("localStorage.getItem('vc-sound')") == "1",
+       "sound toggle turns the mix on and remembers it")
+    ok(sorted(audio_reqs) == ["music-street.m4a", "rain-street.m4a", "wind-sky-b.m4a"], f"only the outdoor beds load first {sorted(audio_reqs)}")
+    ps.click(f'.rail button[data-i="{idx.index("devpops")}"]')
+    at(ps, "devpops")
+    ps.wait_for_function("(s => s.voices['music-devpops'] && s.voices['music-devpops'].state === 'ready')(window.__vcSound())", timeout=30000)
+    ok("music-devpops.m4a" in audio_reqs and not any(x.startswith(("music-knight", "music-sergiu", "music-agile")) for x in audio_reqs),
+       "a building's track loads when it is approached, the others don't")
+    v = snd()["voices"]
+    ok(v["rain-street"]["gain"] > 0.5 and v["wind-sky-b"]["gain"] < 0.005, "at street level the street rain has replaced the sky wind")
+    ps.click('#sheet [data-enter="devpops"]')
+    ps.wait_for_function("window.__vc.info().inside === 'devpops'", timeout=T)
+    ps.wait_for_timeout(1700)
+    v = snd()["voices"]
+    ok(v["music-devpops"]["w"] == 1 and v["music-street"]["w"] == 0 and v["rain-indoor"]["w"] == 1, f"inside: DevPops track + indoor rain, street mix faded out")
+    ps.click("#exitBtn")
+    ps.wait_for_function("window.__vc.info().ov === null", timeout=T)
+    ps.wait_for_timeout(1700)
+    v = snd()["voices"]
+    ok(v["music-devpops"]["w"] == 0 and v["music-street"]["w"] == 1, "leaving crossfades back to the street")
+    ps.evaluate("Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange'))")
+    ps.wait_for_function("window.__vcSound().state === 'suspended'", timeout=5000)
+    ps.evaluate("Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }); document.dispatchEvent(new Event('visibilitychange'))")
+    ps.wait_for_function("window.__vcSound().state === 'running'", timeout=5000)
+    ok(True, "audio pauses while the tab is hidden and resumes after")
+    ok(snd()["errors"] == 0, "every audio file decoded")
+    # remembered across visits: shows on, starts at the first tap
+    ps.reload()
+    ps.wait_for_function("window.__vc && window.__vc.ready", timeout=60000)
+    ok(ps.locator("#soundBtn").inner_text().strip().lower() == "sound on" and snd()["state"] == "none", "the remembered choice shows before any tap")
+    ps.mouse.click(640, 300)
+    ps.wait_for_function("window.__vcSound().state === 'running'", timeout=10000)
+    ok(True, "the first tap starts the remembered sound")
+    ps.click("#soundBtn")
+    ps.wait_for_timeout(600)
+    ok(not snd()["on"] and ps.evaluate("localStorage.getItem('vc-sound')") == "0", "turning sound off is remembered too")
+    sctx.close()
     b.close()
     if MODE == "film":
         # 12. no WebGL: ?mode=3d falls back to the footage player

@@ -172,15 +172,20 @@ const MEGAS = [
 //            door    [u, v] entrance (door marker, walk-in zoom target)
 //            scan    [u0, v0, u1, v1] entrance + sign, for the scanner brackets
 //            side    -1 left / 1 right, where the footage shows it (overrides PLACES)
+//            idle    { clip, after, fadeIn, fadeOut }: a locked-off loop of this stop (ai/clips/idle-*.mp4)
+//                    that plays once the scroll has rested `after` s on the stop, crossfading in over
+//                    fadeIn s and back out over fadeOut s as soon as the visitor scrolls
 // segments:  from/to stop ids, len (screen heights), clip (ai/clips/<clip>.mp4),
-//            dist (m walked, for "120 m ahead"), push [u, v] where stills zoom to.
+//            dist (m walked, for "120 m ahead"), push [u, v] where stills zoom to
+//            when there is no clip, trim [in, out] seconds of the clip to use (out
+//            optional), blend fraction (or [start, end]) crossfaded with the stills.
 // labels[id]: [u, v] on the first stop's still where the fly-to label sits (labelsTall: portrait).
 // (u, v) run 0 → 1 across the still, left → right and top → bottom.
 // ============================================================================
 const FILM = {
   assets: 'film/',
   stops: {
-    sky: { still: '00-sky', alt: 950, hold: 0.55, focus: [0.55, 0.6] },
+    sky: { still: '00-sky', alt: 950, hold: 0.55, focus: [0.55, 0.6], idle: { clip: 'idle-sky-loop', after: 0.7, fadeIn: 1.2, fadeOut: 0.25 } },
     smog: { still: '01-smog', alt: 300, hold: 0.45, focus: [0.62, 0.62] },
     street: { still: '02-street', alt: 1.7, hold: 0.45, focus: [0.5, 0.6] },
     devpops: { still: '03-devpops', alt: 1.7, hold: 0.7, side: 1, focus: [0.6, 0.62], door: [0.565, 0.75], scan: [0.4, 0.6, 0.73, 0.87] },
@@ -193,10 +198,14 @@ const FILM = {
     { from: 'sky', to: 'smog', clip: 'a-sky-to-smog', len: 1.5 },
     { from: 'smog', to: 'street', clip: 'b-smog-to-street', len: 1.5 },
     { from: 'street', to: 'devpops', clip: 'c-street-to-devpops', len: 1.5, dist: 140 },
-    { from: 'devpops', to: 'agilestate', len: 0.9, dist: 90, push: [0.3, 0.62] },
-    { from: 'agilestate', to: 'knights', len: 0.9, dist: 90, push: [0.2, 0.7] },
-    { from: 'knights', to: 'sergiu', len: 0.9, dist: 90, push: [0.5, 0.6] },
-    { from: 'sergiu', to: 'lot', len: 0.9, dist: 90, push: [0.45, 0.75] },
+    // d opens on a close-up of a misspelled "DEVPOS" sign and dollies back out; the sign stays
+    // readable until ~4.5 s. Start at 4.75 s (sign cut off by the frame edge, facade still on the
+    // right as in the DevPops still) and crossfade in from the still over the first 20%.
+    { from: 'devpops', to: 'agilestate', clip: 'd-devpops-to-agilestate', trim: [4.75], blend: [0.2, 0.035], len: 1.0, dist: 90, push: [0.3, 0.62] },
+    { from: 'agilestate', to: 'knights', clip: 'e-agilestate-to-knightsquest', len: 1.5, dist: 90, push: [0.2, 0.7] },
+    { from: 'knights', to: 'sergiu', clip: 'f-knightsquest-to-sergiupopa', len: 1.5, dist: 90, push: [0.5, 0.6] },
+    // g starts lower and closer than the end of f; its frame at 1.5 s lines up best
+    { from: 'sergiu', to: 'lot', clip: 'g-sergiupopa-to-nextapp', trim: [1.5], blend: [0.08, 0.035], len: 1.35, dist: 90, push: [0.45, 0.75] },
   ],
   labels: {
     devpops: [0.47, 0.74], agilestate: [0.62, 0.62], knights: [0.8, 0.5], sergiu: [0.66, 0.4], lot: [0.555, 0.31],
