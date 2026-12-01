@@ -121,11 +121,16 @@ it with `Sound.set(altitude, insideId, time, nearId)` every frame.
   above all) only start audio inside a user gesture. The tap resumes the AudioContext and plays one silent
   sample (iOS unlock) and sets `navigator.audioSession.type = 'playback'` where supported, so it plays with
   the ring switch on silent once asked for.
-- **Nothing is downloaded before that.** Turning sound on fetches rain-sky, rain-street and music-street;
+- **Nothing is downloaded before that.** Turning sound on fetches the sky bed, rain-street and music-street;
   a building's track is fetched when its stop is the active one (approached) or it is entered; rain-indoor
   when any building is near. Decoded building music that has been silent for 30 s is released.
-- **Outside:** rain-sky crossfades into rain-street as the camera comes down (log altitude, 500 m → 15 m),
-  with music-street low underneath (the reserved lot plays its own track instead).
+- **Outside:** a quiet wind bed in the sky (full above 300 m, silent below 30 m, so it is gone well before
+  the street at 1.7 m) while rain-street comes in from 500 m down to 15 m (log altitude), with music-street
+  low underneath (the reserved lot plays its own track instead).
+- **Sky bed:** `wind-sky-b` (deep smooth wind inside a cloud) by default; `?sky=a` plays `wind-sky-a`
+  (high wind with fine rain hiss) instead, to compare by ear. Both are band-limited (80 Hz – 4.5 kHz),
+  mastered at -30 LUFS (4 dB under the rain) and played at 0.6. The first sky bed (rain-sky) was dropped:
+  it had sustained tones at 230–590 Hz (voice pitch) that read as people talking.
 - **Inside:** a 1.5 s crossfade to the building's track plus quiet rain-indoor; leaving fades back.
 - Every change is an equal-power fade (sin curve) applied with `setTargetAtTime`, so there are no hard
   cuts. Master volume 0.5 into a soft limiter (DynamicsCompressor, -6 dB threshold) that normal levels
@@ -135,9 +140,10 @@ it with `Sound.set(altitude, insideId, time, nearId)` every frame.
 Pipeline (`film_assets.py`, audio step):
 
 1. Music: cut fade-outs and quiet intros (keep where the 0.5 s RMS is within 6 dB of the median). Rain: whole file.
-2. Two-pass EBU R128 `loudnorm` (linear): music -20 LUFS, rain -26 LUFS (so a bed sits under the music).
-3. Seamless loop: the last 5 s (music) / 3 s (rain) crossfade into the first ones, equal power.
-4. AAC .m4a (112k music, 64k rain) and an .mp3 fallback. Both formats add encoder delay and end padding
+2. Sky bed only: high-pass 80 Hz and low-pass 4.5 kHz (12 dB/oct), plus a notch on wind-sky-a's whistle (`AUDIO_FILTER`).
+3. Two-pass EBU R128 `loudnorm` (linear): music -20 LUFS, rain -26 LUFS (so a bed sits under the music), sky wind -30 LUFS.
+4. Seamless loop: the last 5 s (music) / 3 s (rain) crossfade into the first ones, equal power.
+5. AAC .m4a (112k music, 64k rain and wind) and an .mp3 fallback. Both formats add encoder delay and end padding
    that not every decoder trims, which clicks at the loop point; so each file holds the loop plus its first
    0.5 s again, and the player finds the exact loop by matching that repeat (`loopStart`/`loopEnd`).
    The manifest's `join` column checks it: the jump at the loop point relative to the track's 99th-percentile
@@ -151,11 +157,12 @@ Pipeline (`film_assets.py`, audio step):
 | music-sergiupopa | 80.0 s | -19.9 LUFS | 1.15 MB | 1.13 MB |
 | music-nextapp | 54.4 s | -19.9 LUFS | 0.79 MB | 0.77 MB |
 | music-street | 85.9 s | -20.1 LUFS | 1.23 MB | 1.21 MB |
-| rain-sky / rain-street / rain-indoor | 26.9 s | -26 LUFS | 0.23 MB each | 0.22 MB each |
-| total | | | 7.5 MB | 7.3 MB |
+| rain-street / rain-indoor | 26.9 s | -26 LUFS | 0.23 MB each | 0.22 MB each |
+| wind-sky-a / wind-sky-b | 26.9 s | -30 LUFS | 0.23 MB each | 0.22 MB each |
+| total | | | 7.8 MB (7.5 MB per visitor: one sky bed) | 7.6 MB |
 
 A visitor who turns sound on and rides to the end downloads about 7.5 MB (m4a); turning it on at the sky
-costs 1.7 MB (two rain beds and the street music).
+costs 1.7 MB (the sky bed, the street rain and the street music).
 
 ## Three.js city (`?mode=3d`)
 

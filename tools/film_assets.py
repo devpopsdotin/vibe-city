@@ -69,6 +69,15 @@ def probe(ff, path):
 AUDIO_KIND = {
     "music": (-20.0, -2.0, 5.0, 4.0, "112k"),
     "rain": (-26.0, -3.0, 5.0, 3.0, "64k"),
+    "wind": (-30.0, -4.0, 5.0, 3.0, "64k"),  # the sky bed sits under the street rain
+}
+# Extra filtering before normalising. The sky bed is band-limited (gentle 12 dB/oct high-pass at 80 Hz and
+# low-pass at 4.5 kHz): wind needs neither the sub rumble nor the hiss, and it narrows what can read as
+# voices. wind-sky-a also has a gusty whistle at 11-14 s gliding ~740-1480 Hz; its loudest partial (1476 Hz,
+# 22 dB above the noise) is notched, the gliding part stays (that is the one to judge by ear).
+AUDIO_FILTER = {
+    "wind": "highpass=f=80,lowpass=f=4500",
+    "wind-sky-a": "equalizer=f=1476:t=q:w=6:g=-15",
 }
 
 
@@ -94,7 +103,7 @@ def loudness(ff, path, pre=""):
 
 
 def build_audio(ff, src, out_dir, force):
-    kind = "music" if src.stem.startswith("music") else "rain"
+    kind = next((k for k in AUDIO_KIND if src.stem.startswith(k)), "rain")
     lufs, tp, lra, xf, br = AUDIO_KIND[kind]
     m4a, mp3 = out_dir / f"{src.stem}.m4a", out_dir / f"{src.stem}.mp3"
     lv, dur = rms_profile(ff, src)
@@ -109,6 +118,7 @@ def build_audio(ff, src, out_dir, force):
         end = min(end, (keep[-1] + 1) * win)
     if stale(src, m4a, force) or stale(src, mp3, force):
         trim = f"atrim=start={start:.3f}:end={end:.3f},asetpts=PTS-STARTPTS"
+        trim += "".join("," + AUDIO_FILTER[k] for k in (kind, src.stem) if k in AUDIO_FILTER)
         m = loudness(ff, src, trim)
         norm = (f"loudnorm=I={lufs}:TP={tp}:LRA={lra}:measured_I={m['input_i']}:measured_TP={m['input_tp']}:"
                 f"measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true")

@@ -169,17 +169,17 @@ with sync_playwright() as pw:
     ok(not audio_reqs and snd()["state"] == "none" and ps.locator("#soundBtn").get_attribute("aria-pressed") == "false",
        "sound is off by default and no audio is fetched")
     ps.click("#soundBtn")
-    ps.wait_for_function("(s => s.state === 'running' && s.voices['rain-sky'] && s.voices['rain-sky'].state === 'ready')(window.__vcSound())", timeout=30000)
+    ps.wait_for_function("(s => s.state === 'running' && s.voices['wind-sky-b'] && s.voices['wind-sky-b'].state === 'ready')(window.__vcSound())", timeout=30000)
     ok(ps.locator("#soundBtn").get_attribute("aria-pressed") == "true" and ps.evaluate("localStorage.getItem('vc-sound')") == "1",
        "sound toggle turns the mix on and remembers it")
-    ok(sorted(audio_reqs) == ["music-street.m4a", "rain-sky.m4a", "rain-street.m4a"], f"only the outdoor beds load first {sorted(audio_reqs)}")
+    ok(sorted(audio_reqs) == ["music-street.m4a", "rain-street.m4a", "wind-sky-b.m4a"], f"only the outdoor beds load first {sorted(audio_reqs)}")
     ps.click(f'.rail button[data-i="{idx.index("devpops")}"]')
     at(ps, "devpops")
     ps.wait_for_function("(s => s.voices['music-devpops'] && s.voices['music-devpops'].state === 'ready')(window.__vcSound())", timeout=30000)
     ok("music-devpops.m4a" in audio_reqs and not any(x.startswith(("music-knight", "music-sergiu", "music-agile")) for x in audio_reqs),
        "a building's track loads when it is approached, the others don't")
     v = snd()["voices"]
-    ok(v["rain-street"]["gain"] > 0.5 and v["rain-sky"]["gain"] < 0.05, "at street level the street rain has replaced the sky wind")
+    ok(v["rain-street"]["gain"] > 0.5 and v["wind-sky-b"]["gain"] < 0.005, "at street level the street rain has replaced the sky wind")
     ps.click('#sheet [data-enter="devpops"]')
     ps.wait_for_function("window.__vc.info().inside === 'devpops'", timeout=T)
     ps.wait_for_timeout(1700)
@@ -206,6 +206,12 @@ with sync_playwright() as pw:
     ps.click("#soundBtn")
     ps.wait_for_timeout(600)
     ok(not snd()["on"] and ps.evaluate("localStorage.getItem('vc-sound')") == "0", "turning sound off is remembered too")
+    # ?sky=a swaps the sky bed for the other candidate
+    audio_reqs.clear()
+    boot(ps, ("&" if "?" in QS else "?") + "sky=a")
+    ps.click("#soundBtn")
+    ps.wait_for_function("(s => s.voices['wind-sky-a'] && s.voices['wind-sky-a'].state === 'ready')(window.__vcSound())", timeout=30000)
+    ok("wind-sky-a.m4a" in audio_reqs and "wind-sky-b.m4a" not in audio_reqs and snd()["errors"] == 0, "?sky=a plays the other sky bed")
     sctx.close()
     b.close()
     if MODE == "film":

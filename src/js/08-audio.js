@@ -1,8 +1,9 @@
 // ============================================================================
 // Sound: recorded rain and music (ai/audio → film/audio via tools/film_assets.py),
 // mixed with Web Audio.
-//   outside   rain-sky crossfades into rain-street as the camera comes down, with
-//             music-street low underneath (the reserved lot has its own track)
+//   outside   a quiet wind bed high up, gone by 30 m, while rain-street rises as the camera comes
+//             down, with music-street low underneath (the reserved lot has its own track)
+//             ?sky=a picks the other sky bed (wind with fine rain) instead of wind-sky-b
 //   inside    the building's own track plus rain on the windows, 1.5 s equal-power
 //             crossfade in and out
 // Off until the visitor turns it on (the choice is remembered). Nothing is fetched
@@ -11,7 +12,10 @@
 const Sound = (() => {
   const KEY = 'vc-sound';
   const MASTER = 0.5; // gentle default; the files are normalised to -20 LUFS (music) and -26 LUFS (rain)
-  const LEVEL = { 'rain-sky': 0.85, 'rain-street': 1, 'rain-indoor': 0.42, 'music-street': 0.3, building: 0.7, 'music-nextapp': 0.34 };
+  let SKY = 'wind-sky-b';
+  try { if (new URLSearchParams(location.search).get('sky') === 'a') SKY = 'wind-sky-a'; } catch (e) { /* no URL API */ }
+  // the sky bed is mastered 4 dB under the rain (-30 LUFS) and played lower again
+  const LEVEL = { 'wind-sky-a': 0.6, 'wind-sky-b': 0.6, 'rain-street': 1, 'rain-indoor': 0.42, 'music-street': 0.3, building: 0.7, 'music-nextapp': 0.34 };
   const TRACK = { devpops: 'music-devpops', agilestate: 'music-agilestate', knights: 'music-knightsquest', sergiu: 'music-sergiupopa', lot: 'music-nextapp' };
   const FADE = 1.5; // seconds for every crossfade between tracks
   const AC = window.AudioContext || window.webkitAudioContext;
@@ -153,15 +157,16 @@ const Sound = (() => {
     const inside = host(insideId), near = host(nearId);
     const atLot = !inside && near === 'lot';
     // which voices should be heard, and which only need to be loaded
-    const want = { 'rain-sky': !inside, 'rain-street': !inside, 'music-street': !inside && !atLot };
+    const want = { [SKY]: !inside, 'rain-street': !inside, 'music-street': !inside && !atLot };
     if (near || inside) want['rain-indoor'] = !!inside; // preload by the door, play inside
     for (const id of [near, inside]) if (id && TRACK[id]) want[TRACK[id]] = !!want[TRACK[id]] || id === inside || (id === 'lot' && atLot);
     for (const name of Object.keys(want)) voice(name).target = want[name] ? 1 : 0;
     for (const name of Object.keys(voices)) if (!(name in want)) voices[name].target = 0;
 
-    // rain-sky ↔ rain-street follows altitude (log scale, 15 m … 500 m)
-    const hi = clamp((Math.log10(alt + 1) - Math.log10(16)) / (Math.log10(501) - Math.log10(16)), 0, 1);
-    const split = { 'rain-sky': eqp(hi), 'rain-street': eqp(1 - hi) };
+    // altitude, log scale: the sky bed is full above 300 m and silent below 30 m (street level is 1.7 m),
+    // the street rain comes in from 500 m down to 15 m
+    const up = (lo, hi) => clamp((Math.log10(alt + 1) - Math.log10(lo + 1)) / (Math.log10(hi + 1) - Math.log10(lo + 1)), 0, 1);
+    const split = { [SKY]: eqp(up(30, 300)), 'rain-street': eqp(1 - up(15, 500)) };
 
     const t = ctx.currentTime, apply = now - lastApply > 0.05;
     if (apply) lastApply = now;

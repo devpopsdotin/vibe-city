@@ -28,12 +28,13 @@ drafts can be finalized at 1080p within seven days of generation).
 
 ## Audio
 
-Made with Higgsfield (generated audio, MP3 sources, 90 s music / 28 s rain beds). `tools/film_assets.py`
+Made with Higgsfield (generated audio, MP3 sources, 90 s music / 28–30 s rain and wind beds). `tools/film_assets.py`
 normalises and loops them (see the main README, "Sound").
 
 | File | Used for | Higgsfield job |
 |---|---|---|
-| audio/rain-sky.mp3 | rain high above the city (start of the ride) | 58ecdc6e |
+| audio/wind-sky-b.mp3 | sky bed (default): deep smooth wind inside a cloud, no rain (Mirelo) | 98f78d1d |
+| audio/wind-sky-a.mp3 | sky bed with `?sky=a`: high-altitude wind with fine rain hiss (Mirelo) | ac521a0b |
 | audio/rain-street.mp3 | rain at street level | 4dcd65fe |
 | audio/rain-indoor.mp3 | rain on the windows, inside any building | e00a2853 |
 | audio/music-street.mp3 | low music on the street | d099151c |
@@ -46,7 +47,11 @@ normalises and loops them (see the main README, "Sound").
 Known audio issues (from levels and waveforms): music-nextapp opens with ~30 s of quiet intro and then jumps
 ~8 dB (the loop uses only the part after it, 54 s); music-devpops and music-sergiupopa end on fade-outs (cut);
 music-knightsquest builds from about -21 to -14 dB over the track; rain-indoor steps up ~8 dB at 15 s;
-rain-sky is gusty; rain-street has sharp drip transients (true peak -1.7 dBTP after normalising).
+wind-sky-a is gusty and has a whistle at 11–14 s gliding ~740–1480 Hz (harmonic, so it can read as a voice; the
+1476 Hz partial is notched, the glide stays), wind-sky-b measured clean; rain-street has sharp drip transients (true peak -1.7 dBTP after normalising).
+
+The first sky bed, `rain-sky.mp3` (job 58ecdc6e), was removed after the owner heard people in it: it has
+sustained tonal peaks at 230–590 Hz (16–24 s and around 2 s), the pitch range of voices.
 
 ## Web assets
 
