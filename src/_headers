@@ -1,0 +1,31 @@
+# Cloudflare Pages response headers (copied to dist/_headers by build.js). Pages sends
+# "Cache-Control: public, max-age=0, must-revalidate" plus an ETag by default, which is right for the
+# pages and film/manifest.json (they change on every deploy), so only the media get a rule here.
+# When two rules match, Pages joins their values with a comma: keep the media paths disjoint from the manifest.
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+
+# The page has non-ASCII text (↗ · ș); it declares <meta charset="utf-8"> first, and this says it in the header too.
+/
+  Content-Type: text/html; charset=utf-8
+/index.html
+  Content-Type: text/html; charset=utf-8
+/vibe-city-standalone*
+  Content-Type: text/html; charset=utf-8
+/vibe-city
+  Content-Type: text/html; charset=utf-8
+/vibe-city.html
+  Content-Type: text/html; charset=utf-8
+
+# Clips, stills, audio, share card: 30 days. Names carry no hash, so a clip replaced under the same
+# name reaches returning visitors when their copy expires; rename it to force it sooner.
+/film/clips/*
+  Cache-Control: public, max-age=2592000
+/film/stills/*
+  Cache-Control: public, max-age=2592000
+/film/audio/*
+  Cache-Control: public, max-age=2592000
+/film/share.jpg
+  Cache-Control: public, max-age=2592000

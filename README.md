@@ -3,7 +3,7 @@
 A scroll-driven anime-cyberpunk city. You start above Bucharest, scroll down to Bulevardul Vibe, and walk
 into buildings. Every landmark is one of your apps.
 
-Live at **https://vibecity.run** (see [Hosting](#hosting)).
+Served at **https://vibecity.run** (Cloudflare Pages, see [Hosting](#hosting)).
 
 There are two renderers behind the same HUD (altimeter, stops bar, labels, directory, interiors, sound):
 
@@ -35,8 +35,8 @@ The site's name and address are written once, in `SITE` (`src/js/01-config.js`):
 `SITE.url` (`https://vibecity.run`, no trailing slash), `SITE.description` and `SITE.image` (the share card,
 relative to the site root). `build.js` copies them (and `SITE.owner`) into the static page through
 `{{SITE}}` / `{{OWNER}}` / `{{DESC}}` / `{{URL}}` / `{{IMAGE}}` placeholders in `src/shell.html`: `<title>`,
-meta description, canonical link, Open Graph and Twitter card tags, wordmark, boot screen, noscript. It also
-writes `dist/CNAME` from the host of `SITE.url`, and the scripts read `SITE` at runtime. Renaming the city or
+meta description, canonical link, Open Graph and Twitter card tags, wordmark, boot screen, noscript, and the
+scripts read `SITE` at runtime. Renaming the city or
 moving it to another domain is that one place plus `node build.js`; `tools/site_check.py` then confirms that no
 built page names another address.
 
@@ -48,7 +48,7 @@ opens the live site; "Step inside" opens the in-city preview.
 ## Build
 
 - `dist/vibe-city-standalone.html`: the full page to host (static, one file) next to `dist/film/`.
-- `dist/index.html`: the same page, so `SITE.url` serves it at `/`. `dist/CNAME`: `SITE.url`'s host, for GitHub Pages.
+- `dist/index.html`: the same page, so `SITE.url` serves it at `/`. `dist/_headers`: Cloudflare Pages response headers.
 - `dist/film/share.jpg`: the 1200x630 share card (`og:image`, `twitter:image`), cut from `ai/keyframes/00-sky.png`
   by `tools/film_assets.py`.
 - `dist/vibe-city.html`: the same page without `<html>/<head>/<body>`, for a Claude artifact. Footage is
@@ -248,31 +248,64 @@ cookies set with `SameSite=None; Secure`, or the session won't survive inside th
 
 ## Hosting
 
-GitHub Pages, built and deployed by `.github/workflows/pages.yml`: every pull request builds `dist/` (footage,
-page, `CNAME`) and runs `tools/site_check.py`; a push to `main` also publishes `dist/` (about 113 MB: 94 MB of clips and stills, 16 MB of audio; well under
-Pages' 1 GB site and 100 MB file limits). One-time setup, done by the repository owner:
+**Cloudflare Pages**, connected to this GitHub repository: every push to `main` builds and publishes
+`https://vibecity.run`, and every pull request gets a preview URL.
 
-1. Settings → Pages → Build and deployment → Source: **GitHub Actions**.
-2. At the registrar for `vibecity.run`, add these records for the apex (`@`), and remove any other A/AAAA/ALIAS
-   records on `@` (such as a parking page):
+| Pages setting | Value |
+|---|---|
+| Framework preset | None |
+| Build command | `bash deploy/cloudflare-pages-build.sh` |
+| Build output directory | `dist` |
+| Root directory | (empty) |
 
-   | Type | Name | Value |
-   |---|---|---|
-   | A | @ | 185.199.108.153 |
-   | A | @ | 185.199.109.153 |
-   | A | @ | 185.199.110.153 |
-   | A | @ | 185.199.111.153 |
-   | AAAA | @ | 2606:50c0:8000::153 |
-   | AAAA | @ | 2606:50c0:8001::153 |
-   | AAAA | @ | 2606:50c0:8002::153 |
-   | AAAA | @ | 2606:50c0:8003::153 |
-   | CNAME | www | devpopsdotin.github.io |
+The build command installs the `imageio-ffmpeg` wheel (ffmpeg is not in the build image), turns `ai/` (the
+source clips, keyframes and audio, all in the repo) into `dist/film/` with `tools/film_assets.py`, runs
+`node build.js` and `tools/site_check.py`. It takes about 1.5 minutes on an 8-core laptop; Pages builds time out
+after 20 minutes. `.github/workflows/build.yml` runs the same command on every pull request.
 
-3. Run the Pages workflow on `main` (merge, or Actions → Pages → Run workflow).
-4. Settings → Pages → Custom domain: `vibecity.run` → Save. Wait for the DNS check to pass, then tick
-   **Enforce HTTPS** once the certificate is issued (minutes to an hour).
-5. Optional: verify the domain for the account (profile Settings → Pages → Add a verified domain, a TXT record
-   `_github-pages-challenge-devpopsdotin` at the registrar) so no other repository can claim it.
+`dist/` is about 58 files and 113 MB (94 MB of clips and stills, 16 MB of audio); the largest file is a 13 MiB
+clip, under Pages' 25 MiB per-file limit (`site_check.py` fails the build past it). `dist/_headers` (from
+`src/_headers`) sets the HTML charset and 30-day caching on `film/clips`, `film/stills`, `film/audio` and the
+share card; pages and `film/manifest.json` keep Pages' default `max-age=0, must-revalidate` with an ETag.
+
+Pages answers HTTP Range requests with a full `200`, never `206`. The player never needs ranges: scrubbed
+clips, idle loops and audio are fetched whole into memory and played from a blob or a decoded buffer.
+
+### One-time setup (repository owner)
+
+1. Cloudflare dashboard → Add a domain → `vibecity.run` (Free plan). Let it import any existing records;
+   delete parking-page A/AAAA/CNAME records on `@` and `www`.
+2. At the registrar, replace the nameservers for `vibecity.run` with the two that Cloudflare shows. Wait until
+   Cloudflare reports the domain as Active.
+3. Workers & Pages → Create → Pages → Connect to Git → `devpopsdotin/vibe-city`, production branch `main`,
+   with the build settings in the table above. Save and deploy, and wait for the first build to pass.
+4. The project → Custom domains → Set up a custom domain → `vibecity.run`. Cloudflare adds the DNS record
+   (a proxied CNAME on `@` to `<project>.pages.dev`) and issues the certificate.
+5. `www` → apex: DNS → add record `A`, name `www`, value `192.0.2.1`, Proxied. Then Rules → Bulk Redirects:
+   a list with `www.vibecity.run` → `https://vibecity.run`, 301, with preserve query string, subpath matching,
+   preserve path suffix and include subdomains on, and a Bulk Redirect rule that uses the list.
+   (`_redirects` cannot redirect between host names on Pages.)
+6. Check: `curl -sI https://vibecity.run/` (200, `text/html; charset=utf-8`) and
+   `curl -sI https://www.vibecity.run/x` (301 to `https://vibecity.run/x`).
+
+Choose Git integration, not Direct Upload: a Direct Upload project can never be switched to Git later. If a
+Git build ever exceeds the time limit, build locally and upload to a separate Direct Upload project instead:
+`bash deploy/cloudflare-pages-build.sh && npx wrangler pages deploy dist --project-name <project>`.
+
+### Fallback: your own server
+
+`deploy/nginx/vibecity.run.conf` (or `deploy/Caddyfile`) serves `/var/www/vibecity.run` with UTF-8, gzip,
+byte ranges and the same cache rules; `deploy/deploy.sh` builds and rsyncs `dist/` there, reading
+`VIBECITY_HOST` (required), `VIBECITY_USER`, `VIBECITY_PATH`, `VIBECITY_PORT` from the environment:
+
+```
+VIBECITY_HOST=<server> VIBECITY_USER=<user> deploy/deploy.sh       # DRY_RUN=1 to preview, SKIP_BUILD=1 to reuse dist/
+```
+
+With nginx, get the certificate with `sudo certbot --nginx -d vibecity.run -d www.vibecity.run --redirect`
+after installing the config; Caddy gets it itself. Keep the DNS records for that server **DNS only** (grey cloud)
+in Cloudflare: Cloudflare's CDN terms for Free/Pro/Business let it "disable or limit your access to or use of the
+CDN" if you use it "without such Paid Services to serve video" (Service-Specific Terms, CDN section).
 
 ## Test
 
@@ -287,7 +320,7 @@ cd tools && npm install --no-save three@0.128.0 @fontsource/teko @fontsource/cha
 .venv/bin/python functional.py out/ --mode 3d      # the same paths in the Three.js city
 .venv/bin/python functional.py out/ --mode stills
 .venv/bin/python charset_check.py                     # built pages declare UTF-8; ↗ · ș survive a charset-less server
-.venv/bin/python site_check.py                        # canonical / og / twitter / CNAME use SITE.url; no stray addresses
+.venv/bin/python site_check.py                        # canonical / og / twitter use SITE.url; no stray addresses; no file over 25 MiB
 .venv/bin/playwright install webkit && .venv/bin/python webkit_check.py out/webkit   # scrub + frame times in Safari's engine
 ```
 

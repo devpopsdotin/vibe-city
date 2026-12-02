@@ -1,0 +1,26 @@
+# Build check on every pull request and push to main: runs the Cloudflare Pages build command
+# (footage, page, site-address check). Cloudflare Pages builds and deploys on its own; see README, "Hosting".
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Build (same command as Cloudflare Pages)
+        run: bash deploy/cloudflare-pages-build.sh

@@ -2,7 +2,7 @@
 //   dist/vibe-city.html             page content for the artifact (doctype + charset, the host adds head/body)
 //   dist/vibe-city-standalone.html  full HTML document for self-hosting
 //   dist/index.html                 the same document, served at SITE.url
-//   dist/CNAME                      SITE.url's host name, for GitHub Pages
+//   dist/_headers                   Cloudflare Pages response headers (from src/_headers)
 // src/js/*.js run at load. src/js/3d/*.js (the Three.js city) are wrapped in
 // bootCity3D(), which 11-boot.js calls only in ?mode=3d once three.min.js has loaded.
 // The film assets (dist/film/) come from tools/film_assets.py, not from this script.
@@ -34,8 +34,9 @@ fs.mkdirSync(path.join(__dirname, 'dist'), { recursive: true });
 // text/html without a charset (python -m http.server does) would otherwise decode ↗ · ș as Windows-1252.
 fs.writeFileSync(path.join(__dirname, 'dist', 'vibe-city.html'), `<!doctype html>\n${page.replace('<!--@BODY-->', '')}`);
 fs.writeFileSync(path.join(__dirname, 'dist', 'vibe-city-standalone.html'), standalone);
-// SITE.url serves the standalone page at its root, and GitHub Pages reads the custom domain from dist/CNAME.
+// SITE.url serves the standalone page at its root.
 fs.writeFileSync(path.join(__dirname, 'dist', 'index.html'), standalone);
-fs.writeFileSync(path.join(__dirname, 'dist', 'CNAME'), `${siteUrl.hostname}\n`);
+// Response headers for Cloudflare Pages (charset, media caching); deploy/deploy.sh leaves it off the droplet.
+fs.copyFileSync(path.join(__dirname, 'src', '_headers'), path.join(__dirname, 'dist', '_headers'));
 fs.writeFileSync(path.join(__dirname, 'dist', '_bundle_check.js'), bundle);
 console.log('built', (page.length / 1024).toFixed(1) + ' KB');

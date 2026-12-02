@@ -4,7 +4,7 @@
 
 No browser needed. For every dist/*.html page: canonical, og:url, og:image and twitter:image point at
 SITE.url, the share image exists in dist/, and no shipped file names another address of this site
-(localhost, 127.0.0.1, *.github.io, or a <your-...> placeholder). dist/CNAME must be SITE.url's host.
+(localhost, 127.0.0.1, *.github.io, or a <your-...> placeholder).
 """
 import pathlib
 import re
@@ -16,7 +16,6 @@ cfg = (ROOT / "src" / "js" / "01-config.js").read_text(encoding="utf-8")
 site = re.search(r"const SITE = \{[\s\S]*?\n\};", cfg).group(0)
 field = lambda k: re.search(rf"\b{k}: '([^']+)'", site).group(1)
 URL, IMAGE = field("url"), field("image")
-HOST = re.sub(r"^https://", "", URL)
 STRAY = re.compile(r"localhost|127\.0\.0\.1|[\w.-]+\.github\.io|<your-[\w-]*>|vibe-city\.(?:run|com|app|dev)", re.I)
 fails = 0
 
@@ -47,8 +46,9 @@ for p in pages:
     stray = sorted(set(STRAY.findall(html)))
     ok(not stray, f"{p.name} names no other address of the site" + (f" (found {stray})" if stray else ""))
 
-cname = DIST / "CNAME"
-ok(cname.exists() and cname.read_text().strip() == HOST, f"dist/CNAME is {HOST}")
 ok((DIST / IMAGE).exists(), f"dist/{IMAGE} exists (run tools/film_assets.py)")
+ok((DIST / "_headers").exists(), "dist/_headers exists (Cloudflare Pages headers)")
+big = [f"{f.relative_to(DIST)} ({f.stat().st_size / 2**20:.1f} MiB)" for f in DIST.rglob("*") if f.is_file() and f.stat().st_size > 25 * 2**20]
+ok(not big, "no file over Cloudflare Pages' 25 MiB limit" + (f" ({big})" if big else ""))
 print(f"\n{fails} failure(s)" if fails else "\nall passed")
 sys.exit(1 if fails else 0)

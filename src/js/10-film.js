@@ -170,13 +170,22 @@ function bootFilm() {
     const cfg = it.stop.idle;
     return (it.idle = it.idle || { cfg, name: cfg.clip, url: `${FILM.assets}clips/${cfg.clip}.mp4`, v: null, state: 'idle', w: 0, playing: false });
   }
-  function loadIdle(r) {
+  // Into memory first, like the scrubbed clips: hosts that answer Range requests with a plain 200
+  // (Cloudflare Pages, python -m http.server) are enough for a blob, while Safari won't stream a
+  // <video> from them.
+  async function loadIdle(r) {
     r.state = 'loading';
+    let src = r.url;
+    try {
+      const resp = await fetch(r.url);
+      if (!resp.ok) throw new Error(resp.status);
+      src = URL.createObjectURL(await resp.blob());
+    } catch (e) { /* file:// or no fetch: let the element stream it */ }
     const v = document.createElement('video');
     v.muted = true; v.defaultMuted = true; v.playsInline = true; v.loop = true; v.preload = 'auto';
     v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', ''); v.setAttribute('loop', '');
     v.disablePictureInPicture = true;
-    v.src = r.url;
+    v.src = src;
     return new Promise((res, rej) => {
       v.addEventListener('canplay', () => { r.v = v; r.state = 'ready'; res(); }, { once: true });
       v.addEventListener('error', () => { r.state = 'error'; rej(new Error('idle ' + r.url)); }, { once: true });
