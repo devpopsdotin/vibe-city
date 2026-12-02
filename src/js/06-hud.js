@@ -76,7 +76,10 @@ const HUD = (() => {
   }
   const glitchTitle = (tag, cls, text) =>
     `<${tag} class="${cls} glitch"><span class="g-txt" data-decode="${esc(text)}">${esc(text)}</span><span class="g-r" aria-hidden="true">${esc(text)}</span><span class="g-c" aria-hidden="true">${esc(text)}</span></${tag}>`;
-  const tab = (a, b) => `<p class="tab"><span class="tab-k">${esc(a)}</span><span>${esc(b)}</span></p><span class="barcode" aria-hidden="true"></span>`;
+  const tab = (a, b) => `<p class="tab"><span>${esc(a)}</span>${b ? `<span class="tab-b">${esc(b)}</span>` : ''}</p><span class="barcode" aria-hidden="true"></span>`;
+  const APPS = STREET_PLACES.filter((p) => p.kind === 'app');
+  const contactLinks = (cls) => SITE.contact.map((c) =>
+    `<a class="${c.primary ? 'btn' : 'btn-ghost'} ${cls || ''}" href="${c.href}" target="_blank" rel="noopener">${esc(c.label)}${c.primary ? '' : ' ↗'}</a>`).join('');
 
   function buildDirectory() {
     el.dirList.innerHTML = PLACES.filter((p) => p.kind !== 'shop').map((p) => {
@@ -90,6 +93,8 @@ const HUD = (() => {
         <span class="mono">${esc(p.addr)}${p.domain ? ' · ' + esc(p.domain) : ''}</span><p>${esc(p.tagline)}</p></div></div>
         <div class="dir-actions"><button class="btn sm" data-go="${p.id}" type="button">Go there</button>${open}</div>${shops}</li>`;
     }).join('');
+    const foot = $('dirFoot');
+    if (foot) foot.innerHTML = `<p>Built and run by ${esc(SITE.owner)}, ${esc(SITE.role)} in ${esc(SITE.city)}.</p><div class="dir-actions">${contactLinks('sm')}</div>`;
   }
   function openDir() {
     lastFocus = document.activeElement;
@@ -104,40 +109,46 @@ const HUD = (() => {
 
   // --- sheet content ---
   function skySheet() {
-    return `${tab('Sector 7', 'București · ' + bucharestTime())}
-      ${glitchTitle('h1', 'hero', 'Vibe City')}
-      <p class="jp" lang="ja">ブカレスト・セクター7</p>
-      <p class="lede">Every neon sign here is an app I built. Scroll down to descend, then walk in.</p>
-      <p class="hint"><span class="hint-ico" aria-hidden="true"></span>Scroll to descend</p>`;
+    return `${tab('Interactive portfolio', SITE.city)}
+      ${glitchTitle('h1', 'hero', SITE.name)}
+      <p class="lede">A neon city by <b>${esc(SITE.owner)}</b>, ${esc(SITE.role)}. Every lit building is one of his real apps: fly down, walk the street, step inside or open the live site.</p>
+      <div class="hint-row"><p class="hint"><span class="hint-ico" aria-hidden="true"></span>Scroll to fly down</p>
+        <button class="link-btn" data-dir type="button">Skip to the list</button></div>`;
   }
   function descentSheet(stage) {
+    const names = APPS.map((p) => p.short || p.name);
     const S = {
-      high: ['Sector 7 from above', 'Light beams mark the buildings you can enter. Tap a name to land beside it.'],
-      smog: ['Cloud deck', 'Dropping through the clouds. The street lights come back below 300 m.'],
-      final: ['Final approach', 'Landing on Bulevardul Vibe, the main boulevard.'],
+      high: ['Flying down', `${APPS.length} apps wait on the street below: ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}.`],
+      smog: ['Through the clouds', 'Street level in a few more scrolls.'],
+      final: ['Landing', 'On Bulevardul Vibe. The apps line both sides of the street; keep scrolling to walk past them.'],
     }[stage];
-    return `${tab('Descent', 'Sector 7')}${glitchTitle('h2', 'title', S[0])}<p>${S[1]}</p>`;
+    return `${tab('On the way down', '')}${glitchTitle('h2', 'title', S[0])}<p>${esc(S[1])}</p>`;
   }
   function walkSheet(next) {
-    if (!next) {
-      return `${tab('Bd. Vibe', 'End of the street')}${glitchTitle('h2', 'title', "That's every building, for now")}
-        <p>Scroll up to walk back, or open the directory.</p>
-        <div class="actions"><button class="btn-ghost" data-dir type="button">Directory</button></div>`;
-    }
-    return `${tab('Bd. Vibe', 'Walking north')}${glitchTitle('h2', 'title', 'Next: ' + (next.short || next.name))}
-      <p><span data-dist>…</span> ahead on your ${next.side < 0 ? 'left' : 'right'}.</p>`;
+    if (!next) return endSheet(null);
+    const i = APPS.indexOf(next);
+    return `${tab('Walking', i >= 0 ? `App ${i + 1} of ${APPS.length}` : 'Almost there')}${glitchTitle('h2', 'title', 'Next: ' + (next.short || next.name))}
+      <p><span data-dist>…</span> ahead on your ${next.side < 0 ? 'left' : 'right'}.${next.kicker ? ` <span class="dim">${esc(next.kicker)}.</span>` : ''}</p>`;
+  }
+  // The last stop is the closing card: who built the city and how to reach him.
+  function endSheet(p) {
+    return `${tab('End of the ride', p ? 'Next app · coming soon' : '')}
+      ${glitchTitle('h2', 'title', "That's the city, for now")}
+      <p class="end-lede">The lot behind this card is reserved for the next app. The city is built and run by <b>${esc(SITE.owner)}</b>, ${esc(SITE.role)} in ${esc(SITE.city)}: if you need pipelines, Kubernetes or a product shipped, let's talk.</p>
+      <div class="actions">${contactLinks()}</div>
+      <div class="end-row"><button class="link-btn" data-travel="0" type="button">↑ Fly back up</button><button class="link-btn" data-dir type="button">All buildings</button></div>`;
   }
   function placeSheet(p) {
+    if (p.kind === 'lot') return endSheet(p);
     const chips = (p.chips || []).map((c) => `<span class="chip">${esc(c)}</span>`).join('');
-    const actions = p.kind === 'lot'
-      ? `<button class="btn-ghost" data-dir type="button">See every building</button>`
-      : `<button class="btn" data-enter="${p.id}" type="button">Enter</button><a class="btn-ghost" href="${p.url}" target="_blank" rel="noopener">Open ${esc(p.domain)} ↗</a>`;
+    const actions = `<a class="btn" href="${p.url}" target="_blank" rel="noopener">Open ${esc(p.domain)} ↗</a><button class="btn-ghost" data-enter="${p.id}" type="button">Step inside</button>`;
     const shops = p.shops ? `<div class="shops"><span class="mini">Across the street, built by DevPops</span><div class="shop-row">${p.shops.map((id) => {
       const s = PLACE[id];
       return `<button class="shop-btn" data-enter="${id}" type="button" style="--pc:${s.color}">${esc(s.name)}</button>`;
     }).join('')}</div></div>` : '';
-    return `${tab(p.addr, p.side < 0 ? 'On your left' : 'On your right')}
-      ${glitchTitle('h2', 'title', p.name)}${p.domain ? `<p class="domain">${esc(p.domain)}</p>` : ''}
+    const i = APPS.indexOf(p);
+    return `${tab(p.kicker || p.addr, i >= 0 ? `${i + 1} of ${APPS.length}` : '')}
+      ${glitchTitle('h2', 'title', p.name)}${p.status ? `<p class="status"><i aria-hidden="true"></i>${esc(p.status)}</p>` : ''}
       <p>${esc(p.tagline)}</p><div class="chips">${chips}</div><div class="actions">${actions}</div>${shops}`;
   }
 
@@ -201,8 +212,12 @@ const HUD = (() => {
     if (idx !== railIdx) {
       railIdx = idx;
       el.rail.querySelectorAll('button').forEach((b, i) => {
-        if (i === idx) { b.setAttribute('aria-current', 'step'); b.style.setProperty('--c', (PLACE[STOPS[i].id] || {}).color || '#f3e600'); }
-        else b.removeAttribute('aria-current');
+        b.classList.toggle('seen', i < idx);
+        if (i === idx) {
+          b.setAttribute('aria-current', 'step'); b.style.setProperty('--c', (PLACE[STOPS[i].id] || {}).color || '#f3e600');
+          const r = el.rail; // keep the current stop in view when the rail scrolls sideways (phones)
+          if (r.scrollWidth > r.clientWidth + 2) r.scrollLeft = Math.max(0, b.offsetLeft - (r.clientWidth - b.offsetWidth) / 2);
+        } else b.removeAttribute('aria-current');
       });
     }
     const on = s.labelsVis > 0.02;
@@ -235,7 +250,7 @@ const HUD = (() => {
           scanId = r.id;
           el.scan.hidden = false;
           el.scan.style.setProperty('--pc', r.color);
-          scanEls.tag.textContent = `Entrance · ${r.addr}`;
+          scanEls.tag.textContent = `${(PLACE[r.id] || {}).short || (PLACE[r.id] || {}).name || ""} · entrance`;
           el.scan.classList.remove('lock'); void el.scan.offsetWidth; el.scan.classList.add('lock');
         }
         placeCorner(scanEls.tl, x0, y0); placeCorner(scanEls.tr, x1 - 22, y0);
@@ -252,7 +267,7 @@ const HUD = (() => {
       el.door.setAttribute('aria-label', `Enter ${s.door.name}`);
     } else if (!el.door.hidden) el.door.hidden = true;
     el.haze.style.opacity = s.haze.toFixed(3);
-    el.alt.classList.toggle('hide', s.alt < 4);
+    el.alt.classList.toggle('hide', s.alt < 4 || s.phase === 'sky');
   }
 
   function setSound(on) {
@@ -264,7 +279,7 @@ const HUD = (() => {
   function fallback() {
     document.documentElement.classList.add('no-gl');
     sheetKey = 'fallback';
-    el.sheet.innerHTML = `${tab('Sector 7', 'București')}${glitchTitle('h1', 'hero', 'Vibe City')}
+    el.sheet.innerHTML = `${tab('Interactive portfolio', SITE.owner)}${glitchTitle('h1', 'hero', SITE.name)}
       <p class="lede">This browser can't draw the city, so here is every building as a list.</p>
       <div class="actions"><button class="btn" data-dir type="button">Open the directory</button></div>`;
   }

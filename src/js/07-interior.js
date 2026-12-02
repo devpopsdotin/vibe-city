@@ -103,13 +103,13 @@ const Interior = (() => {
       <div class="castle" aria-hidden="true"><div class="tw l"></div><div class="tw r"></div><div class="keep"></div><div class="wall"></div><div class="gate"></div><i class="torch l"></i><i class="torch r"></i><i class="flag"></i></div>
       <div class="att-top center"><span class="att-k">K9TS · knights.quest</span>
         <h3 class="att-h">Knights Quest</h3>
-        <p class="att-p">A gamified Kubernetes learning platform.</p>
-        <p class="blink">Your quest starts at knights.quest</p></div>`);
+        <p class="att-p">Learn Kubernetes as a medieval RPG: real kubectl challenges in a simulated cluster, from Squire to King.</p>
+        <p class="blink">Being rebuilt · back soon</p></div>`);
     return { el, start() {}, stop() {} };
   }
 
   function sergiuAtt() {
-    const projects = [['devpops', 'DevOps consulting and web solutions'], ['knights', 'Gamified Kubernetes learning'], ['agilestate', 'Free scrum planning poker with AI']];
+    const projects = [['devpops', 'Engineering studio: software, DevOps, cloud'], ['agilestate', 'Free scrum planning poker with AI'], ['knights', 'Kubernetes as a medieval RPG (back soon)']];
     const el = div('att att-profile', `
       <div class="att-top"><span class="att-k">sergiupopa.work</span>
         <h3 class="att-h">Sergiu Popa</h3>
@@ -162,7 +162,7 @@ const Interior = (() => {
       att = makeAttract(place);
       screen.appendChild(att.el);
       att.start();
-      note.textContent = `Preview of ${place.domain}. Once Vibe City runs on its own domain, the live app runs on this screen.`;
+      note.textContent = `A preview of ${place.domain}. Use “Open ${place.domain}” for the live site.`;
     }
     root.hidden = false;
     root.classList.remove('jack'); void root.offsetWidth; root.classList.add('jack');

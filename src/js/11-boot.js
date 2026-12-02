@@ -24,3 +24,11 @@ if (MODE === '3d') {
   document.head.appendChild(s);
 } else bootFilm();
 window.__vcSound = () => Sound.info(); // read-only mixer state, for tools/functional.py
+
+// Boot screen: wordmark + bar until the first frame of the city is drawn (or 9 s, whichever is first).
+{
+  const t0 = performance.now();
+  const done = () => document.documentElement.classList.add('booted');
+  const wait = () => (window.__vc && window.__vc.ready) || performance.now() - t0 > 9000 ? setTimeout(done, 120) : requestAnimationFrame(wait);
+  wait();
+}
