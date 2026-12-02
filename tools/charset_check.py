@@ -17,7 +17,7 @@ from playwright.sync_api import sync_playwright
 import shoot
 
 DIST = pathlib.Path(__file__).resolve().parent.parent / "dist"
-PAGES = ["vibe-city-standalone.html", "vibe-city.html"]
+PAGES = ["vibe-city-standalone.html", "vibe-city.html", "index.html"]
 MOJIBAKE = re.compile("Ã|â€|Â")
 fails = 0
 

@@ -1,0 +1,56 @@
+# Builds the site (tools/film_assets.py + build.js) and publishes dist/ to GitHub Pages at SITE.url.
+# Pull requests only build and check; a push to main also deploys. Needs Settings → Pages →
+# Source: "GitHub Actions" (see README, "Hosting").
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Footage (ai/ → dist/film/)
+        run: |
+          pip install imageio-ffmpeg
+          python tools/film_assets.py
+      - name: Page (src/ → dist/*.html, dist/CNAME)
+        run: node build.js
+      - name: Site address check
+        run: python tools/site_check.py
+      - name: Drop build-only files
+        run: rm -f dist/_bundle_check.js && du -sh dist dist/film
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

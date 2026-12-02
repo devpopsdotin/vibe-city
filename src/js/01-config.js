@@ -5,10 +5,14 @@
 // (05-world.js). Scroll positions (p) run 0 → 1.
 // ============================================================================
 
-// The site's name lives here and only here: build.js copies SITE.name into the
-// static page (title, meta, wordmark, noscript) and the scripts read it at runtime.
+// The site's name and address live here and only here: build.js copies SITE.name,
+// SITE.url, SITE.description and SITE.image into the static page (title, meta, canonical,
+// Open Graph / Twitter card, wordmark, noscript, dist/CNAME) and the scripts read SITE at runtime.
 const SITE = {
   name: 'Vibe City',
+  url: 'https://vibecity.run',          // no trailing slash; the canonical page is url + '/'
+  description: 'An interactive portfolio by Sergiu Popa. Scroll down into a neon city where every building is one of his real apps, then step inside or open the live site.',
+  image: 'film/share.jpg',              // share card (1200x630), made from ai/keyframes/00-sky.png by tools/film_assets.py
   owner: 'Sergiu Popa',
   role: 'DevOps & platform engineer',
   city: 'Bucharest',
@@ -21,9 +25,9 @@ const SITE = {
   ],
 };
 
-// Flip to true once the city is served from your own domain. Each app must then
+// Flip to true once the city is served from SITE.url. Each app must then
 // allow the city to frame it, e.g. with this response header on the app:
-//   Content-Security-Policy: frame-ancestors 'self' https://<your-city-domain>
+//   Content-Security-Policy: frame-ancestors 'self' https://vibecity.run
 const LIVE_EMBED = false;
 
 const PLACES = [

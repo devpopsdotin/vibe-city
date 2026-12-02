@@ -3,6 +3,8 @@
 A scroll-driven anime-cyberpunk city. You start above Bucharest, scroll down to Bulevardul Vibe, and walk
 into buildings. Every landmark is one of your apps.
 
+Live at **https://vibecity.run** (see [Hosting](#hosting)).
+
 There are two renderers behind the same HUD (altimeter, stops bar, labels, directory, interiors, sound):
 
 | URL | Renderer |
@@ -27,12 +29,16 @@ python3 -m http.server -d dist 8000                      # then open http://loca
 Serve over HTTP: from `file://` the clips can't be fetched into memory (the player falls back to streaming
 them, which seeks worse) and the manifest can't be read.
 
-## Name, owner and copy
+## Name, address, owner and copy
 
-The site's name is written once, in `SITE.name` (`src/js/01-config.js`). `build.js` copies it (and
-`SITE.owner`) into the static page (`<title>`, meta description, wordmark, boot screen, noscript) through
-`{{SITE}}` / `{{OWNER}}` placeholders in `src/shell.html`, and the scripts read `SITE` at runtime. Renaming
-the city is that one line plus `node build.js`.
+The site's name and address are written once, in `SITE` (`src/js/01-config.js`): `SITE.name` ("Vibe City"),
+`SITE.url` (`https://vibecity.run`, no trailing slash), `SITE.description` and `SITE.image` (the share card,
+relative to the site root). `build.js` copies them (and `SITE.owner`) into the static page through
+`{{SITE}}` / `{{OWNER}}` / `{{DESC}}` / `{{URL}}` / `{{IMAGE}}` placeholders in `src/shell.html`: `<title>`,
+meta description, canonical link, Open Graph and Twitter card tags, wordmark, boot screen, noscript. It also
+writes `dist/CNAME` from the host of `SITE.url`, and the scripts read `SITE` at runtime. Renaming the city or
+moving it to another domain is that one place plus `node build.js`; `tools/site_check.py` then confirms that no
+built page names another address.
 
 `SITE.contact` holds the links on the closing card (the last stop) and in the directory footer. Each building's
 card copy is in `PLACES`: `kicker` (the small label on the card's tab), `tagline` (the one-line pitch), `chips`,
@@ -42,6 +48,9 @@ opens the live site; "Step inside" opens the in-city preview.
 ## Build
 
 - `dist/vibe-city-standalone.html`: the full page to host (static, one file) next to `dist/film/`.
+- `dist/index.html`: the same page, so `SITE.url` serves it at `/`. `dist/CNAME`: `SITE.url`'s host, for GitHub Pages.
+- `dist/film/share.jpg`: the 1200x630 share card (`og:image`, `twitter:image`), cut from `ai/keyframes/00-sky.png`
+  by `tools/film_assets.py`.
 - `dist/vibe-city.html`: the same page without `<html>/<head>/<body>`, for a Claude artifact. Footage is
   loaded from `FILM.assets` (`film/`, relative to the page); point it at an absolute URL to host the media elsewhere.
 - `src/js/*.js` run at load; `src/js/3d/*.js` are wrapped in `bootCity3D()` (see `build.js`).
@@ -227,15 +236,43 @@ Street screens cycle through ADS in 01-config.js; add an entry to advertise a ne
 
 ## Run the apps inside the buildings
 
-Set `LIVE_EMBED = true` in `src/js/01-config.js` once the city runs on its own domain. Each app must allow
-being framed by the city:
+Set `LIVE_EMBED = true` in `src/js/01-config.js` once the city runs on its own domain (`SITE.url`). Each app
+must allow being framed by the city:
 
 ```
-Content-Security-Policy: frame-ancestors 'self' https://<city-domain>
+Content-Security-Policy: frame-ancestors 'self' https://vibecity.run
 ```
 
 and must not send `X-Frame-Options: DENY` or `SAMEORIGIN`. Apps that keep a login session need their
 cookies set with `SameSite=None; Secure`, or the session won't survive inside the frame.
+
+## Hosting
+
+GitHub Pages, built and deployed by `.github/workflows/pages.yml`: every pull request builds `dist/` (footage,
+page, `CNAME`) and runs `tools/site_check.py`; a push to `main` also publishes `dist/` (about 113 MB: 94 MB of clips and stills, 16 MB of audio; well under
+Pages' 1 GB site and 100 MB file limits). One-time setup, done by the repository owner:
+
+1. Settings → Pages → Build and deployment → Source: **GitHub Actions**.
+2. At the registrar for `vibecity.run`, add these records for the apex (`@`), and remove any other A/AAAA/ALIAS
+   records on `@` (such as a parking page):
+
+   | Type | Name | Value |
+   |---|---|---|
+   | A | @ | 185.199.108.153 |
+   | A | @ | 185.199.109.153 |
+   | A | @ | 185.199.110.153 |
+   | A | @ | 185.199.111.153 |
+   | AAAA | @ | 2606:50c0:8000::153 |
+   | AAAA | @ | 2606:50c0:8001::153 |
+   | AAAA | @ | 2606:50c0:8002::153 |
+   | AAAA | @ | 2606:50c0:8003::153 |
+   | CNAME | www | devpopsdotin.github.io |
+
+3. Run the Pages workflow on `main` (merge, or Actions → Pages → Run workflow).
+4. Settings → Pages → Custom domain: `vibecity.run` → Save. Wait for the DNS check to pass, then tick
+   **Enforce HTTPS** once the certificate is issued (minutes to an hour).
+5. Optional: verify the domain for the account (profile Settings → Pages → Add a verified domain, a TXT record
+   `_github-pages-challenge-devpopsdotin` at the registrar) so no other repository can claim it.
 
 ## Test
 
@@ -250,6 +287,7 @@ cd tools && npm install --no-save three@0.128.0 @fontsource/teko @fontsource/cha
 .venv/bin/python functional.py out/ --mode 3d      # the same paths in the Three.js city
 .venv/bin/python functional.py out/ --mode stills
 .venv/bin/python charset_check.py                     # built pages declare UTF-8; ↗ · ș survive a charset-less server
+.venv/bin/python site_check.py                        # canonical / og / twitter / CNAME use SITE.url; no stray addresses
 .venv/bin/playwright install webkit && .venv/bin/python webkit_check.py out/webkit   # scrub + frame times in Safari's engine
 ```
 
