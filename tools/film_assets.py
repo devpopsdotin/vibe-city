@@ -10,6 +10,7 @@ Stills -> <out>/stills/<name>.webp     1920 px wide, for the dwell at each stop
 Audio  -> <out>/audio/<name>.m4a      AAC, loudness-normalised (music -20 LUFS, rain -26 LUFS),
           <out>/audio/<name>.mp3      trimmed of fade-outs and made into seamless loops (the tail
                                       crossfades into the head); mp3 is the decode fallback
+Share  -> <out>/share.jpg              1200x630 card for og:image / twitter:image (SITE.image), from 00-sky
 Also writes <out>/manifest.json (frame counts, fps, sizes, loop lengths) that the player reads.
 
 ffmpeg comes from $FFMPEG, then the imageio-ffmpeg wheel, then PATH:
@@ -248,6 +249,13 @@ def main():
         info = probe(ff, hi)
         man["stills"][src.stem] = {"w": info["w"], "h": info["h"], "bytes": hi.stat().st_size,
                                    "lo_bytes": lo.stat().st_size, "src_bytes": src.stat().st_size}
+
+    # Share card for og:image / twitter:image (SITE.image): the opening keyframe, cropped to 1200x630.
+    share_src, share = pathlib.Path(a.keyframes) / "00-sky.png", out / "share.jpg"
+    if share_src.exists() and stale(share_src, share, a.force):
+        print("share", share.name)
+        run(ff, ["-i", str(share_src), "-vf", "scale=1200:630:force_original_aspect_ratio=increase:flags=lanczos,crop=1200:630",
+                 "-q:v", "3", str(share)])
 
     for src in sorted(pathlib.Path(a.audio).glob("*.mp3")):
         man["audio"][src.stem] = build_audio(ff, src, out / "audio", a.force)

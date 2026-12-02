@@ -3,6 +3,8 @@
 A scroll-driven anime-cyberpunk city. You start above Bucharest, scroll down to Bulevardul Vibe, and walk
 into buildings. Every landmark is one of your apps.
 
+Served at **https://vibecity.run** (Cloudflare Workers static assets, see [Hosting](#hosting)).
+
 There are two renderers behind the same HUD (altimeter, stops bar, labels, directory, interiors, sound):
 
 | URL | Renderer |
@@ -27,12 +29,16 @@ python3 -m http.server -d dist 8000                      # then open http://loca
 Serve over HTTP: from `file://` the clips can't be fetched into memory (the player falls back to streaming
 them, which seeks worse) and the manifest can't be read.
 
-## Name, owner and copy
+## Name, address, owner and copy
 
-The site's name is written once, in `SITE.name` (`src/js/01-config.js`). `build.js` copies it (and
-`SITE.owner`) into the static page (`<title>`, meta description, wordmark, boot screen, noscript) through
-`{{SITE}}` / `{{OWNER}}` placeholders in `src/shell.html`, and the scripts read `SITE` at runtime. Renaming
-the city is that one line plus `node build.js`.
+The site's name and address are written once, in `SITE` (`src/js/01-config.js`): `SITE.name` ("Vibe City"),
+`SITE.url` (`https://vibecity.run`, no trailing slash), `SITE.description` and `SITE.image` (the share card,
+relative to the site root). `build.js` copies them (and `SITE.owner`) into the static page through
+`{{SITE}}` / `{{OWNER}}` / `{{DESC}}` / `{{URL}}` / `{{IMAGE}}` placeholders in `src/shell.html`: `<title>`,
+meta description, canonical link, Open Graph and Twitter card tags, wordmark, boot screen, noscript, and the
+scripts read `SITE` at runtime. Renaming the city or
+moving it to another domain is that one place plus `node build.js`; `tools/site_check.py` then confirms that no
+built page names another address.
 
 `SITE.contact` holds the links on the closing card (the last stop) and in the directory footer. Each building's
 card copy is in `PLACES`: `kicker` (the small label on the card's tab), `tagline` (the one-line pitch), `chips`,
@@ -42,6 +48,9 @@ opens the live site; "Step inside" opens the in-city preview.
 ## Build
 
 - `dist/vibe-city-standalone.html`: the full page to host (static, one file) next to `dist/film/`.
+- `dist/index.html`: the same page, so `SITE.url` serves it at `/`. `dist/404.html`: not-found page. `dist/_headers`: Cloudflare response headers.
+- `dist/film/share.jpg`: the 1200x630 share card (`og:image`, `twitter:image`), cut from `ai/keyframes/00-sky.png`
+  by `tools/film_assets.py`.
 - `dist/vibe-city.html`: the same page without `<html>/<head>/<body>`, for a Claude artifact. Footage is
   loaded from `FILM.assets` (`film/`, relative to the page); point it at an absolute URL to host the media elsewhere.
 - `src/js/*.js` run at load; `src/js/3d/*.js` are wrapped in `bootCity3D()` (see `build.js`).
@@ -227,15 +236,95 @@ Street screens cycle through ADS in 01-config.js; add an entry to advertise a ne
 
 ## Run the apps inside the buildings
 
-Set `LIVE_EMBED = true` in `src/js/01-config.js` once the city runs on its own domain. Each app must allow
-being framed by the city:
+Set `LIVE_EMBED = true` in `src/js/01-config.js` once the city runs on its own domain (`SITE.url`). Each app
+must allow being framed by the city:
 
 ```
-Content-Security-Policy: frame-ancestors 'self' https://<city-domain>
+Content-Security-Policy: frame-ancestors 'self' https://vibecity.run
 ```
 
 and must not send `X-Frame-Options: DENY` or `SAMEORIGIN`. Apps that keep a login session need their
 cookies set with `SameSite=None; Secure`, or the session won't survive inside the frame.
+
+## Hosting
+
+**Cloudflare Workers with static assets** (Workers Builds), connected to this GitHub repository: every push
+to `main` builds and publishes `https://vibecity.run`; other branches get a preview. `wrangler.jsonc` declares an
+assets-only Worker named `vibe-city` that serves `dist/` (no Worker script, no account ID in the repo), with
+`not_found_handling: "404-page"` (unknown paths get `dist/404.html` with a 404) and the default
+`html_handling` (`/vibe-city-standalone.html` redirects to `/vibe-city-standalone`).
+
+`deploy/cloudflare-build.sh` is the build command (`deploy/cloudflare-pages-build.sh`, its earlier name, still
+works). It installs the `imageio-ffmpeg` wheel (the build image has Python and pip but no ffmpeg), turns `ai/`
+(source clips, keyframes and audio, all in the repo) into `dist/film/` with `tools/film_assets.py`, runs
+`node build.js` and `tools/site_check.py`, and drops the build-only `_bundle_check.js`. The footage encode takes
+about 1.5 minutes on an 8-core laptop; Workers Builds time out after 20 minutes. `.github/workflows/build.yml`
+runs the same command on every pull request.
+
+`dist/` is about 59 files and 110 MB (94 MB of clips and stills, 16 MB of audio); the largest file is a 13 MiB
+clip, under the 25 MiB per-file limit for static assets (`site_check.py` fails the build past it; the Free plan
+allows 20,000 files). `dist/_headers` (from `src/_headers`; parsed, not served) sets the HTML charset and 30-day
+caching on `film/clips`, `film/stills`, `film/audio` and the share card; pages and `film/manifest.json` keep the
+default `max-age=0, must-revalidate` with an ETag.
+
+Static assets answer HTTP Range requests with a full `200`, never `206`. The player never needs ranges: scrubbed
+clips, idle loops and audio are fetched whole into memory and played from a blob or a decoded buffer.
+
+Locally, without a Cloudflare login: `npx wrangler deploy --dry-run` lists what would be uploaded, and
+`npx wrangler dev` serves `dist/` with the same headers, 404 page and HTML handling on http://localhost:8787.
+
+### One-time setup (repository owner)
+
+1. Cloudflare dashboard → Add a domain → `vibecity.run` (Free plan). Let it import existing records, then
+   delete parking-page records on `@` and `www` (a Worker custom domain can't be added on a hostname that
+   already has a CNAME record).
+2. At the registrar, replace the nameservers for `vibecity.run` with the two that Cloudflare shows. Wait until
+   Cloudflare reports the domain as Active.
+3. Workers & Pages → Create → Import a repository → `devpopsdotin/vibe-city`, with:
+
+   | Field | Value |
+   |---|---|
+   | Project name | `vibe-city` (must match `name` in `wrangler.jsonc`) |
+   | Build command | `bash deploy/cloudflare-build.sh` |
+   | Deploy command | `npx wrangler deploy` |
+   | Non-production branch deploy command (Preview command) | `npx wrangler preview` (the default; if previews fail, use `npx wrangler versions upload`, which gives a Version URL) |
+   | Path (root directory) | `/` |
+   | Production branch | `main` |
+
+   Create and deploy; wait for the first build to pass and the site to load on its `vibe-city.<account>.workers.dev` URL.
+4. The Worker → Settings → Domains & Routes → Add → Custom Domain → `vibecity.run` → Add Custom Domain.
+   Cloudflare creates the DNS record and the certificate.
+5. `www` → apex: DNS → add record `A`, name `www`, value `192.0.2.1`, Proxied. Then Rules → Redirect Rules →
+   Create rule → template "Redirect from WWW to root" (or a custom rule: hostname equals `www.vibecity.run`,
+   dynamic redirect to `concat("https://vibecity.run", http.request.uri.path)`, 301, preserve query string).
+6. Optional: the Worker → Settings → Domains & Routes → disable the `workers.dev` route once vibecity.run
+   works, so the site has one address.
+7. Check: `curl -sI https://vibecity.run/` (200, `text/html; charset=utf-8`),
+   `curl -sI https://www.vibecity.run/x` (301 to `https://vibecity.run/x`), and
+   `curl -sI https://vibecity.run/film/share.jpg` (`cache-control: public, max-age=2592000`).
+
+### Alternative: Cloudflare Pages
+
+The same build works as a Pages project with Git integration: build command `bash deploy/cloudflare-build.sh`,
+build output directory `dist`, framework preset None. Pages reads the same `dist/_headers` and serves
+`dist/404.html`, also answers Range with `200`, and has the same 25 MiB per-file limit. Custom domain: the project →
+Custom domains → `vibecity.run`; www → apex through Bulk Redirects (Pages' `_redirects` can't redirect between
+host names). Pick Git integration, not Direct Upload: a Direct Upload project can never be switched to Git.
+
+### Fallback: your own server
+
+`deploy/nginx/vibecity.run.conf` (or `deploy/Caddyfile`) serves `/var/www/vibecity.run` with UTF-8, gzip,
+byte ranges and the same cache rules; `deploy/deploy.sh` builds and rsyncs `dist/` there, reading
+`VIBECITY_HOST` (required), `VIBECITY_USER`, `VIBECITY_PATH`, `VIBECITY_PORT` from the environment:
+
+```
+VIBECITY_HOST=<server> VIBECITY_USER=<user> deploy/deploy.sh       # DRY_RUN=1 to preview, SKIP_BUILD=1 to reuse dist/
+```
+
+With nginx, get the certificate with `sudo certbot --nginx -d vibecity.run -d www.vibecity.run --redirect`
+after installing the config; Caddy gets it itself. Keep the DNS records for that server **DNS only** (grey cloud)
+in Cloudflare: Cloudflare's CDN terms for Free/Pro/Business let it "disable or limit your access to or use of the
+CDN" if you use it "without such Paid Services to serve video" (Service-Specific Terms, CDN section).
 
 ## Test
 
@@ -250,6 +339,7 @@ cd tools && npm install --no-save three@0.128.0 @fontsource/teko @fontsource/cha
 .venv/bin/python functional.py out/ --mode 3d      # the same paths in the Three.js city
 .venv/bin/python functional.py out/ --mode stills
 .venv/bin/python charset_check.py                     # built pages declare UTF-8; ↗ · ș survive a charset-less server
+.venv/bin/python site_check.py                        # canonical / og / twitter use SITE.url; no stray addresses; no file over 25 MiB
 .venv/bin/playwright install webkit && .venv/bin/python webkit_check.py out/webkit   # scrub + frame times in Safari's engine
 ```
 
