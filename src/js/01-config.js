@@ -42,21 +42,21 @@ const PLACES = [
   {
     id: 'brasov-brews', kind: 'shop', parent: 'devpops', name: 'Brașov Brews',
     domain: 'devpops.in/brasov-brews', url: 'https://devpops.in/brasov-brews',
-    addr: 'Bd. Vibe 2', side: 1, color: '#ff9f1c', blurb: 'an artisan coffee shop',
+    addr: 'Bd. Vibe 2', side: 1, color: '#ff9f1c', blurb: 'a café in Brașov: artisan coffee and Romanian pastries',
     door: { x: 20, z: -65, nx: -1, nz: 0, w: 3.4, h: 3.3 },
     hit: { x0: 20, x1: 34, y1: 11, z0: -73.7, z1: -56.3 },
   },
   {
     id: 'techstart', kind: 'shop', parent: 'devpops', name: 'TechStart Solutions',
     domain: 'devpops.in/techstart-solutions', url: 'https://devpops.in/techstart-solutions',
-    addr: 'Bd. Vibe 4', side: 1, color: '#4dffb8', blurb: 'a software company',
+    addr: 'Bd. Vibe 4', side: 1, color: '#4dffb8', blurb: 'a software studio',
     door: { x: 20, z: -45, nx: -1, nz: 0, w: 3.4, h: 3.3 },
     hit: { x0: 20, x1: 34, y1: 13, z0: -53.7, z1: -36.3 },
   },
   {
-    id: 'artisan-crafts', kind: 'shop', parent: 'devpops', name: 'Artisan Crafts',
+    id: 'artisan-crafts', kind: 'shop', parent: 'devpops', name: 'Elena Rodriguez Ceramics',
     domain: 'devpops.in/artisan-crafts', url: 'https://devpops.in/artisan-crafts',
-    addr: 'Bd. Vibe 6', side: 1, color: '#ff6f91', blurb: 'a handcrafted ceramics studio',
+    addr: 'Bd. Vibe 6', side: 1, color: '#ff6f91', blurb: 'a handmade ceramics studio',
     door: { x: 20, z: -25, nx: -1, nz: 0, w: 3.4, h: 3.3 },
     hit: { x0: 20, x1: 34, y1: 10, z0: -33.7, z1: -16.3 },
   },
@@ -106,6 +106,43 @@ const PLACES = [
     stop: 0.935, range: [0.905, 0.968],
   },
 ];
+// What devpops.in says today (source: the devpopsin repo, shared/site.ts and shared/pricing.ts, and the live
+// site). The DevPops interior (07-interior.js) is drawn from this; update it when the site changes.
+const DEVPOPS_SITE = {
+  url: 'https://devpops.in',
+  eyebrow: 'Engineering studio · Bucharest, Romania',
+  title: ['Make shipping software ', 'routine.'],
+  lead: 'DevPops builds web software, and the pipelines, cloud infrastructure and Kubernetes platforms it runs on. Azure, AWS or Google Cloud. You work directly with the engineer doing the work, from first commit to production.',
+  stack: 'Kubernetes, Docker, CI/CD, infrastructure as code',
+  ctas: [
+    { label: 'Describe your problem', href: 'https://devpops.in/#contact', primary: true },
+    { label: 'See the services', href: 'https://devpops.in/#services' },
+  ],
+  // the pipeline figure under the hero (an illustrative change on its way to production)
+  change: 'PR 142 · Add VAT to checkout totals',
+  pipeline: [
+    ['Commit', 'merged to main'], ['Build', 'container image'], ['Test', 'unit and integration'], ['Scan', 'dependencies, image'],
+    ['Staging', 'Kubernetes, staging'], ['Approve', 'one reviewer'], ['Production', 'Kubernetes, rolling update'],
+  ],
+  live: 'v1.4.3 live in production',
+  services: [
+    ['SW', 'Software and web development', 'Web apps, sites and internal tools, built so your team can keep changing them.'],
+    ['OPS', 'DevOps', 'Delivery pipelines that turn releases into a routine, in Azure DevOps, GitHub Actions or GitLab CI.'],
+    ['CLD', 'Cloud engineering', 'Cloud environments you can rebuild, audit and budget for, on Azure, AWS or Google Cloud.'],
+    ['PLT', 'Platform engineering', 'Shared foundations so every team ships the same safe way.'],
+  ],
+  // "Built and running": products, with the status the site shows; no href = offline, not linked
+  work: [
+    { name: 'AgileState', meta: 'agilestate.run', status: 'Live product', href: 'https://agilestate.run', text: 'Real-time planning poker for agile teams.' },
+    { name: 'Clockin', meta: 'clockin.devpops.in', status: 'Launching soon', text: 'A private time tracker for freelancers who bill in more than one currency.' },
+    { name: 'KnightsQuest', meta: 'knights.quest', status: 'Back soon', text: 'Learn Kubernetes as a medieval RPG. Being rebuilt.' },
+    { name: 'PaidOnTime', meta: 'n8n workflow · €5', status: 'Available', href: 'https://devpops.gumroad.com/l/paidontime', text: 'Chases late invoices from a Google Sheet with reminders from your own Gmail.' },
+  ],
+  concept: 'Concept site · fictional business',
+  conceptCta: { label: 'Want one like this? From €25', href: 'https://devpops.in/#contact' },
+  links: [['LinkedIn', 'https://www.linkedin.com/in/devpopsdotin'], ['X @devpops_', 'https://x.com/devpops_']],
+};
+
 const PLACE = Object.fromEntries(PLACES.map((p) => [p.id, p]));
 const STREET_PLACES = PLACES.filter((p) => p.range);
 

@@ -142,7 +142,7 @@ const HUD = (() => {
     if (p.kind === 'lot') return endSheet(p);
     const chips = (p.chips || []).map((c) => `<span class="chip">${esc(c)}</span>`).join('');
     const actions = `<a class="btn" href="${p.url}" target="_blank" rel="noopener">Open ${esc(p.domain)} ↗</a><button class="btn-ghost" data-enter="${p.id}" type="button">Step inside</button>`;
-    const shops = p.shops ? `<div class="shops"><span class="mini">Across the street, built by DevPops</span><div class="shop-row">${p.shops.map((id) => {
+    const shops = p.shops ? `<div class="shops"><span class="mini">Across the street · DevPops concept sites</span><div class="shop-row">${p.shops.map((id) => {
       const s = PLACE[id];
       return `<button class="shop-btn" data-enter="${id}" type="button" style="--pc:${s.color}">${esc(s.name)}</button>`;
     }).join('')}</div></div>` : '';
