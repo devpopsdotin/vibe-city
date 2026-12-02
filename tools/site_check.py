@@ -35,6 +35,11 @@ pages = sorted(DIST.glob("*.html"))
 ok({"index.html", "vibe-city-standalone.html", "vibe-city.html"} <= {p.name for p in pages}, "dist/ has index.html, vibe-city-standalone.html, vibe-city.html")
 for p in pages:
     html = p.read_text(encoding="utf-8")
+    stray = sorted(set(STRAY.findall(html)))
+    ok(not stray, f"{p.name} names no other address of the site" + (f" (found {stray})" if stray else ""))
+    if p.name == "404.html":
+        ok(f'href="{URL}/"' in html, f"404.html links back to {URL}/")
+        continue
     canon = re.search(r'<link rel="canonical" href="([^"]*)"', html)
     ok(canon is not None and canon.group(1) == URL + "/", f"{p.name} canonical is {URL}/")
     ok(meta(html, "property", "og:url") == URL + "/", f"{p.name} og:url is {URL}/")
@@ -43,12 +48,10 @@ for p in pages:
     for attr, name in (("property", "og:title"), ("property", "og:description"), ("name", "twitter:card"), ("name", "description")):
         ok(bool(meta(html, attr, name)), f"{p.name} has {name}")
     ok(re.search(r'<link rel="icon"', html) is not None, f"{p.name} has a favicon")
-    stray = sorted(set(STRAY.findall(html)))
-    ok(not stray, f"{p.name} names no other address of the site" + (f" (found {stray})" if stray else ""))
 
 ok((DIST / IMAGE).exists(), f"dist/{IMAGE} exists (run tools/film_assets.py)")
-ok((DIST / "_headers").exists(), "dist/_headers exists (Cloudflare Pages headers)")
+ok((DIST / "_headers").exists(), "dist/_headers exists (Cloudflare response headers)")
 big = [f"{f.relative_to(DIST)} ({f.stat().st_size / 2**20:.1f} MiB)" for f in DIST.rglob("*") if f.is_file() and f.stat().st_size > 25 * 2**20]
-ok(not big, "no file over Cloudflare Pages' 25 MiB limit" + (f" ({big})" if big else ""))
+ok(not big, "no file over Cloudflare's 25 MiB static-asset limit" + (f" ({big})" if big else ""))
 print(f"\n{fails} failure(s)" if fails else "\nall passed")
 sys.exit(1 if fails else 0)

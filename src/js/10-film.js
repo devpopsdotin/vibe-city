@@ -171,7 +171,7 @@ function bootFilm() {
     return (it.idle = it.idle || { cfg, name: cfg.clip, url: `${FILM.assets}clips/${cfg.clip}.mp4`, v: null, state: 'idle', w: 0, playing: false });
   }
   // Into memory first, like the scrubbed clips: hosts that answer Range requests with a plain 200
-  // (Cloudflare Pages, python -m http.server) are enough for a blob, while Safari won't stream a
+  // (Cloudflare Workers static assets and Pages, python -m http.server) are enough for a blob, while Safari won't stream a
   // <video> from them.
   async function loadIdle(r) {
     r.state = 'loading';

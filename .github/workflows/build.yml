@@ -1,5 +1,5 @@
-# Build check on every pull request and push to main: runs the Cloudflare Pages build command
-# (footage, page, site-address check). Cloudflare Pages builds and deploys on its own; see README, "Hosting".
+# Build check on every pull request and push to main: runs the Cloudflare build command
+# (footage, page, site-address check). Cloudflare Workers Builds builds and deploys on its own; see README, "Hosting".
 name: Build
 
 on:
@@ -22,5 +22,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - name: Build (same command as Cloudflare Pages)
-        run: bash deploy/cloudflare-pages-build.sh
+      - name: Build (same command as Cloudflare Workers Builds)
+        run: bash deploy/cloudflare-build.sh

@@ -1,7 +1,8 @@
-# Cloudflare Pages response headers (copied to dist/_headers by build.js). Pages sends
-# "Cache-Control: public, max-age=0, must-revalidate" plus an ETag by default, which is right for the
-# pages and film/manifest.json (they change on every deploy), so only the media get a rule here.
-# When two rules match, Pages joins their values with a comma: keep the media paths disjoint from the manifest.
+# Cloudflare response headers, read by Workers static assets and by Pages alike (build.js copies this to
+# dist/_headers; it is parsed, not served). Both send "Cache-Control: public, max-age=0, must-revalidate"
+# plus an ETag by default, which is right for the pages and film/manifest.json (they change on every
+# deploy), so only the media get a rule here. When two rules match, their values are joined with a comma:
+# keep the media paths disjoint from the manifest.
 
 /*
   X-Content-Type-Options: nosniff

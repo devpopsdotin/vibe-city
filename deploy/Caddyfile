@@ -13,6 +13,10 @@ vibecity.run {
 	# Text only; mp4 / m4a / mp3 / webp / jpg are already compressed. Range requests work on file_server.
 	encode zstd gzip
 	file_server
+	handle_errors 404 {
+		rewrite * /404.html
+		file_server
+	}
 
 	header X-Content-Type-Options nosniff
 	header Referrer-Policy strict-origin-when-cross-origin

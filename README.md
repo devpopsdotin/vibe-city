@@ -3,7 +3,7 @@
 A scroll-driven anime-cyberpunk city. You start above Bucharest, scroll down to Bulevardul Vibe, and walk
 into buildings. Every landmark is one of your apps.
 
-Served at **https://vibecity.run** (Cloudflare Pages, see [Hosting](#hosting)).
+Served at **https://vibecity.run** (Cloudflare Workers static assets, see [Hosting](#hosting)).
 
 There are two renderers behind the same HUD (altimeter, stops bar, labels, directory, interiors, sound):
 
@@ -48,7 +48,7 @@ opens the live site; "Step inside" opens the in-city preview.
 ## Build
 
 - `dist/vibe-city-standalone.html`: the full page to host (static, one file) next to `dist/film/`.
-- `dist/index.html`: the same page, so `SITE.url` serves it at `/`. `dist/_headers`: Cloudflare Pages response headers.
+- `dist/index.html`: the same page, so `SITE.url` serves it at `/`. `dist/404.html`: not-found page. `dist/_headers`: Cloudflare response headers.
 - `dist/film/share.jpg`: the 1200x630 share card (`og:image`, `twitter:image`), cut from `ai/keyframes/00-sky.png`
   by `tools/film_assets.py`.
 - `dist/vibe-city.html`: the same page without `<html>/<head>/<body>`, for a Claude artifact. Footage is
@@ -248,49 +248,68 @@ cookies set with `SameSite=None; Secure`, or the session won't survive inside th
 
 ## Hosting
 
-**Cloudflare Pages**, connected to this GitHub repository: every push to `main` builds and publishes
-`https://vibecity.run`, and every pull request gets a preview URL.
+**Cloudflare Workers with static assets** (Workers Builds), connected to this GitHub repository: every push
+to `main` builds and publishes `https://vibecity.run`; other branches get a preview. `wrangler.jsonc` declares an
+assets-only Worker named `vibe-city` that serves `dist/` (no Worker script, no account ID in the repo), with
+`not_found_handling: "404-page"` (unknown paths get `dist/404.html` with a 404) and the default
+`html_handling` (`/vibe-city-standalone.html` redirects to `/vibe-city-standalone`).
 
-| Pages setting | Value |
-|---|---|
-| Framework preset | None |
-| Build command | `bash deploy/cloudflare-pages-build.sh` |
-| Build output directory | `dist` |
-| Root directory | (empty) |
+`deploy/cloudflare-build.sh` is the build command (`deploy/cloudflare-pages-build.sh`, its earlier name, still
+works). It installs the `imageio-ffmpeg` wheel (the build image has Python and pip but no ffmpeg), turns `ai/`
+(source clips, keyframes and audio, all in the repo) into `dist/film/` with `tools/film_assets.py`, runs
+`node build.js` and `tools/site_check.py`, and drops the build-only `_bundle_check.js`. The footage encode takes
+about 1.5 minutes on an 8-core laptop; Workers Builds time out after 20 minutes. `.github/workflows/build.yml`
+runs the same command on every pull request.
 
-The build command installs the `imageio-ffmpeg` wheel (ffmpeg is not in the build image), turns `ai/` (the
-source clips, keyframes and audio, all in the repo) into `dist/film/` with `tools/film_assets.py`, runs
-`node build.js` and `tools/site_check.py`. It takes about 1.5 minutes on an 8-core laptop; Pages builds time out
-after 20 minutes. `.github/workflows/build.yml` runs the same command on every pull request.
+`dist/` is about 59 files and 110 MB (94 MB of clips and stills, 16 MB of audio); the largest file is a 13 MiB
+clip, under the 25 MiB per-file limit for static assets (`site_check.py` fails the build past it; the Free plan
+allows 20,000 files). `dist/_headers` (from `src/_headers`; parsed, not served) sets the HTML charset and 30-day
+caching on `film/clips`, `film/stills`, `film/audio` and the share card; pages and `film/manifest.json` keep the
+default `max-age=0, must-revalidate` with an ETag.
 
-`dist/` is about 58 files and 113 MB (94 MB of clips and stills, 16 MB of audio); the largest file is a 13 MiB
-clip, under Pages' 25 MiB per-file limit (`site_check.py` fails the build past it). `dist/_headers` (from
-`src/_headers`) sets the HTML charset and 30-day caching on `film/clips`, `film/stills`, `film/audio` and the
-share card; pages and `film/manifest.json` keep Pages' default `max-age=0, must-revalidate` with an ETag.
-
-Pages answers HTTP Range requests with a full `200`, never `206`. The player never needs ranges: scrubbed
+Static assets answer HTTP Range requests with a full `200`, never `206`. The player never needs ranges: scrubbed
 clips, idle loops and audio are fetched whole into memory and played from a blob or a decoded buffer.
+
+Locally, without a Cloudflare login: `npx wrangler deploy --dry-run` lists what would be uploaded, and
+`npx wrangler dev` serves `dist/` with the same headers, 404 page and HTML handling on http://localhost:8787.
 
 ### One-time setup (repository owner)
 
-1. Cloudflare dashboard → Add a domain → `vibecity.run` (Free plan). Let it import any existing records;
-   delete parking-page A/AAAA/CNAME records on `@` and `www`.
+1. Cloudflare dashboard → Add a domain → `vibecity.run` (Free plan). Let it import existing records, then
+   delete parking-page records on `@` and `www` (a Worker custom domain can't be added on a hostname that
+   already has a CNAME record).
 2. At the registrar, replace the nameservers for `vibecity.run` with the two that Cloudflare shows. Wait until
    Cloudflare reports the domain as Active.
-3. Workers & Pages → Create → Pages → Connect to Git → `devpopsdotin/vibe-city`, production branch `main`,
-   with the build settings in the table above. Save and deploy, and wait for the first build to pass.
-4. The project → Custom domains → Set up a custom domain → `vibecity.run`. Cloudflare adds the DNS record
-   (a proxied CNAME on `@` to `<project>.pages.dev`) and issues the certificate.
-5. `www` → apex: DNS → add record `A`, name `www`, value `192.0.2.1`, Proxied. Then Rules → Bulk Redirects:
-   a list with `www.vibecity.run` → `https://vibecity.run`, 301, with preserve query string, subpath matching,
-   preserve path suffix and include subdomains on, and a Bulk Redirect rule that uses the list.
-   (`_redirects` cannot redirect between host names on Pages.)
-6. Check: `curl -sI https://vibecity.run/` (200, `text/html; charset=utf-8`) and
-   `curl -sI https://www.vibecity.run/x` (301 to `https://vibecity.run/x`).
+3. Workers & Pages → Create → Import a repository → `devpopsdotin/vibe-city`, with:
 
-Choose Git integration, not Direct Upload: a Direct Upload project can never be switched to Git later. If a
-Git build ever exceeds the time limit, build locally and upload to a separate Direct Upload project instead:
-`bash deploy/cloudflare-pages-build.sh && npx wrangler pages deploy dist --project-name <project>`.
+   | Field | Value |
+   |---|---|
+   | Project name | `vibe-city` (must match `name` in `wrangler.jsonc`) |
+   | Build command | `bash deploy/cloudflare-build.sh` |
+   | Deploy command | `npx wrangler deploy` |
+   | Non-production branch deploy command (Preview command) | `npx wrangler preview` (the default; if previews fail, use `npx wrangler versions upload`, which gives a Version URL) |
+   | Path (root directory) | `/` |
+   | Production branch | `main` |
+
+   Create and deploy; wait for the first build to pass and the site to load on its `vibe-city.<account>.workers.dev` URL.
+4. The Worker → Settings → Domains & Routes → Add → Custom Domain → `vibecity.run` → Add Custom Domain.
+   Cloudflare creates the DNS record and the certificate.
+5. `www` → apex: DNS → add record `A`, name `www`, value `192.0.2.1`, Proxied. Then Rules → Redirect Rules →
+   Create rule → template "Redirect from WWW to root" (or a custom rule: hostname equals `www.vibecity.run`,
+   dynamic redirect to `concat("https://vibecity.run", http.request.uri.path)`, 301, preserve query string).
+6. Optional: the Worker → Settings → Domains & Routes → disable the `workers.dev` route once vibecity.run
+   works, so the site has one address.
+7. Check: `curl -sI https://vibecity.run/` (200, `text/html; charset=utf-8`),
+   `curl -sI https://www.vibecity.run/x` (301 to `https://vibecity.run/x`), and
+   `curl -sI https://vibecity.run/film/share.jpg` (`cache-control: public, max-age=2592000`).
+
+### Alternative: Cloudflare Pages
+
+The same build works as a Pages project with Git integration: build command `bash deploy/cloudflare-build.sh`,
+build output directory `dist`, framework preset None. Pages reads the same `dist/_headers` and serves
+`dist/404.html`, also answers Range with `200`, and has the same 25 MiB per-file limit. Custom domain: the project →
+Custom domains → `vibecity.run`; www → apex through Bulk Redirects (Pages' `_redirects` can't redirect between
+host names). Pick Git integration, not Direct Upload: a Direct Upload project can never be switched to Git.
 
 ### Fallback: your own server
 

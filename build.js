@@ -2,7 +2,8 @@
 //   dist/vibe-city.html             page content for the artifact (doctype + charset, the host adds head/body)
 //   dist/vibe-city-standalone.html  full HTML document for self-hosting
 //   dist/index.html                 the same document, served at SITE.url
-//   dist/_headers                   Cloudflare Pages response headers (from src/_headers)
+//   dist/404.html                   not-found page
+//   dist/_headers                   Cloudflare response headers (from src/_headers), Workers static assets and Pages
 // src/js/*.js run at load. src/js/3d/*.js (the Three.js city) are wrapped in
 // bootCity3D(), which 11-boot.js calls only in ?mode=3d once three.min.js has loaded.
 // The film assets (dist/film/) come from tools/film_assets.py, not from this script.
@@ -36,7 +37,22 @@ fs.writeFileSync(path.join(__dirname, 'dist', 'vibe-city.html'), `<!doctype html
 fs.writeFileSync(path.join(__dirname, 'dist', 'vibe-city-standalone.html'), standalone);
 // SITE.url serves the standalone page at its root.
 fs.writeFileSync(path.join(__dirname, 'dist', 'index.html'), standalone);
-// Response headers for Cloudflare Pages (charset, media caching); deploy/deploy.sh leaves it off the droplet.
+// Not-found page (wrangler.jsonc: not_found_handling "404-page"; Pages serves a top-level 404.html on its own).
+fs.writeFileSync(path.join(__dirname, 'dist', '404.html'), `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Not found · ${SITE_NAME}</title>
+<style>html,body{height:100%;margin:0}body{display:grid;place-items:center;background:#07060d;color:#e8e4f4;font:16px/1.5 system-ui,sans-serif;text-align:center}a{color:#ff3fa4}</style>
+</head>
+<body>
+<main><h1>Off the map</h1><p>This street isn't in ${SITE_NAME}. <a href="${URL_}">Back to the city</a></p></main>
+</body>
+</html>
+`);
+// Response headers for Cloudflare Workers static assets and Pages (charset, media caching); deploy/deploy.sh leaves it off the droplet.
 fs.copyFileSync(path.join(__dirname, 'src', '_headers'), path.join(__dirname, 'dist', '_headers'));
 fs.writeFileSync(path.join(__dirname, 'dist', '_bundle_check.js'), bundle);
 console.log('built', (page.length / 1024).toFixed(1) + ' KB');

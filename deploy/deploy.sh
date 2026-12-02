@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fallback to Cloudflare Pages: build Vibe City and rsync dist/ to your own server (nginx or Caddy,
+# Fallback to Cloudflare: build Vibe City and rsync dist/ to your own server (nginx or Caddy,
 # see deploy/nginx/vibecity.run.conf and deploy/Caddyfile).
 #
 #   VIBECITY_HOST=<droplet address> VIBECITY_USER=<ssh user> deploy/deploy.sh

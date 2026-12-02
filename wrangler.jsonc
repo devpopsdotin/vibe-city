@@ -1,0 +1,15 @@
+// Cloudflare Workers (static assets only, no Worker script) for https://vibecity.run.
+// Workers Builds: build command `bash deploy/cloudflare-build.sh`, deploy command `npx wrangler deploy`.
+// The account comes from the connected Cloudflare account (or `wrangler login` / CLOUDFLARE_API_TOKEN
+// locally); nothing account-specific lives in this public repo. See README, "Hosting".
+{
+  "name": "vibe-city",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    // Unknown paths get dist/404.html with a 404 status (deep links are #hashes on /, so nothing else needs a fallback).
+    "not_found_handling": "404-page",
+    // /vibe-city-standalone.html → /vibe-city-standalone and so on (the default, written out).
+    "html_handling": "auto-trailing-slash"
+  }
+}
