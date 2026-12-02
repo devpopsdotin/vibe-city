@@ -247,6 +247,7 @@ cd tools && npm install --no-save three@0.128.0 @fontsource/teko @fontsource/cha
                                                    # door marker, scrubbing, deep links, fallbacks, sound
 .venv/bin/python functional.py out/ --mode 3d      # the same paths in the Three.js city
 .venv/bin/python functional.py out/ --mode stills
+.venv/bin/python charset_check.py                     # built pages declare UTF-8; ↗ · ș survive a charset-less server
 .venv/bin/playwright install webkit && .venv/bin/python webkit_check.py out/webkit   # scrub + frame times in Safari's engine
 ```
 
