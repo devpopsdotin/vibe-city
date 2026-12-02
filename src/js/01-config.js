@@ -1,11 +1,27 @@
 // ============================================================================
-// Vibe City · configuration
+// City configuration
 // Add a building: add an entry to PLACES and a stop to STOPS, add two KEYS rows
 // so the camera dwells in front of it, then give it a body in buildLandmarks()
 // (05-world.js). Scroll positions (p) run 0 → 1.
 // ============================================================================
 
-// Flip to true once Vibe City is served from your own domain. Each app must then
+// The site's name lives here and only here: build.js copies SITE.name into the
+// static page (title, meta, wordmark, noscript) and the scripts read it at runtime.
+const SITE = {
+  name: 'Vibe City',
+  owner: 'Sergiu Popa',
+  role: 'DevOps & platform engineer',
+  city: 'Bucharest',
+  // The closing card and the directory footer. Only public links from the apps' own sites.
+  contact: [
+    { label: 'Work with me', href: 'https://sergiupopa.work/#contact', primary: true },
+    { label: 'LinkedIn', href: 'https://www.linkedin.com/in/sergiupopa89' },
+    { label: 'CV (PDF)', href: 'https://sergiupopa.work/Sergiu_Popa_CV.pdf' },
+    { label: 'DevPops studio', href: 'https://devpops.in' },
+  ],
+};
+
+// Flip to true once the city is served from your own domain. Each app must then
 // allow the city to frame it, e.g. with this response header on the app:
 //   Content-Security-Policy: frame-ancestors 'self' https://<your-city-domain>
 const LIVE_EMBED = false;
@@ -14,8 +30,9 @@ const PLACES = [
   {
     id: 'devpops', kind: 'app', name: 'DevPops', domain: 'devpops.in', url: 'https://devpops.in',
     addr: 'Bd. Vibe 1', side: -1, color: '#f3e600',
-    tagline: 'Websites for small businesses: designed, built and hosted, live in 3 days.',
-    chips: ['Launchpad €25', 'Showcase €50', 'Care plan €5/mo'],
+    kicker: 'Engineering studio',
+    tagline: 'Web software, delivery pipelines, cloud and Kubernetes platforms, from one engineer. Small-business websites from €25.',
+    chips: ['Software & web', 'DevOps & cloud', 'Websites from €25'],
     door: { x: -30, z: -45, nx: 1, nz: 0, w: 6, h: 5.2 },
     label: { x: -50, y: 244, z: -45 },
     hit: { x0: -70, x1: -30, y1: 232, z0: -65, z1: -25 },
@@ -46,7 +63,8 @@ const PLACES = [
   {
     id: 'agilestate', kind: 'app', name: 'Agile State', domain: 'agilestate.run', url: 'https://agilestate.run',
     addr: 'Bd. Vibe 8', side: 1, color: '#ff2a6d',
-    tagline: 'Free scrum planning poker with AI estimate suggestions. No signup.',
+    kicker: 'Planning poker',
+    tagline: 'Free real-time planning poker for scrum teams, with AI estimate suggestions. No signup.',
     chips: ['Fibonacci · T-shirt · 2ⁿ', 'AI estimates', 'Free'],
     door: { x: 24, z: -135, nx: -1, nz: 0, w: 7, h: 5.2 },
     label: { x: 55, y: 134, z: -135 },
@@ -57,8 +75,10 @@ const PLACES = [
     id: 'knights', kind: 'app', name: 'K9TS Knights Quest', short: 'Knights Quest',
     domain: 'knights.quest', url: 'https://knights.quest',
     addr: 'Bd. Vibe 3', side: -1, color: '#b14cff',
-    tagline: 'A gamified Kubernetes learning platform.',
-    chips: ['Kubernetes', 'Gamified learning'],
+    kicker: 'Kubernetes game',
+    tagline: 'Learn Kubernetes as a medieval RPG: solve real kubectl challenges in a simulated cluster.',
+    status: 'Being rebuilt · back soon',
+    chips: ['Kubernetes', 'kubectl challenges'],
     door: { x: -26, z: -225, nx: 1, nz: 0, w: 5.6, h: 7.2 },
     label: { x: -46, y: 130, z: -225 },
     hit: { x0: -70, x1: -26, y1: 100, z0: -249, z1: -201 },
@@ -67,8 +87,9 @@ const PLACES = [
   {
     id: 'sergiu', kind: 'app', name: 'Sergiu Popa', domain: 'sergiupopa.work', url: 'https://sergiupopa.work',
     addr: 'Bd. Vibe 10', side: 1, color: '#05d9e8',
-    tagline: 'DevOps Engineer & Automation Strategist, based in Bucharest.',
-    chips: ['Kubernetes', 'Docker', 'Azure DevOps', 'CI/CD'],
+    kicker: 'The engineer',
+    tagline: 'DevOps engineer in Bucharest with 6+ years of CI/CD, Kubernetes and infrastructure automation. Open to new work.',
+    chips: ['Kubernetes', 'CI/CD', 'Infrastructure as code'],
     door: { x: 26, z: -315, nx: -1, nz: 0, w: 6, h: 5.2 },
     label: { x: 41, y: 182, z: -315 },
     hit: { x0: 26, x1: 56, y1: 165, z0: -330, z1: -300 },
@@ -77,7 +98,8 @@ const PLACES = [
   {
     id: 'lot', kind: 'lot', name: 'Reserved lot', domain: null, url: null,
     addr: 'Bd. Vibe 5', side: -1, color: '#ffb000',
-    tagline: 'The next app moves in here.',
+    kicker: 'End of the street',
+    tagline: 'This lot is reserved for the next app.',
     chips: ['Under construction'],
     label: { x: -52, y: 96, z: -405 },
     hit: { x0: -70, x1: -19, y1: 72, z0: -438, z1: -372 },
@@ -95,7 +117,7 @@ const STOPS = [
   { id: 'agilestate', label: 'Agile State', p: 0.74 },
   { id: 'knights', label: 'Knights Quest', p: 0.805 },
   { id: 'sergiu', label: 'Sergiu Popa', p: 0.87 },
-  { id: 'lot', label: 'Next', p: 0.935 },
+  { id: 'lot', label: 'Next app', p: 0.935 },
 ];
 
 // Camera path through the scroll: p, x, y (m), z, yaw (deg, + = left), pitch (deg), roll (deg).

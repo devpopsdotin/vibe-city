@@ -12,7 +12,13 @@ const cat = (dir) => fs.readdirSync(dir).filter((f) => f.endsWith('.js')).sort()
 const jsDir = path.join(__dirname, 'src', 'js');
 const js = `${cat(jsDir)}\n// ---- 3d/ (Three.js city, ?mode=3d) ----\nfunction bootCity3D() {\n${cat(path.join(jsDir, '3d'))}\n}`;
 const bundle = `(function () {\n'use strict';\n${js}\n})();`;
-const page = src('shell.html')
+// SITE.name in 01-config.js is the one place the site's name is written; the static
+// page gets it through {{SITE}} / {{OWNER}} placeholders.
+const cfg = src('js/01-config.js');
+const field = (k) => { const m = cfg.match(new RegExp(`const SITE = \\{[\\s\\S]*?\\b${k}: '([^']+)'`)); if (!m) throw new Error(`SITE.${k} not found in 01-config.js`); return m[1]; };
+const htmlEsc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+const SITE_NAME = htmlEsc(field('name')), OWNER = htmlEsc(field('owner'));
+const page = src('shell.html').replace(/\{\{SITE\}\}/g, SITE_NAME).replace(/\{\{OWNER\}\}/g, OWNER)
   .replace('/*@CSS*/', () => src('style.css'))
   .replace('/*@JS*/', () => bundle);
 const [headPart, bodyPart] = page.split('<!--@BODY-->');

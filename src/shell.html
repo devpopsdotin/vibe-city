@@ -1,7 +1,7 @@
-<title>Vibe City</title>
+<title>{{SITE}} · {{OWNER}}</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Vibe City: a neon city where every building is one of Sergiu Popa's apps. Scroll down to descend, then walk in.">
+<meta name="description" content="{{SITE}}: an interactive portfolio by {{OWNER}}. Scroll down into a neon city where every building is one of his real apps, then step inside or open the live site.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;500;600&family=Dela+Gothic+One&family=JetBrains+Mono:wght@400;600&family=Oxanium:wght@500;700;800&family=Teko:wght@500;600&family=Tilt+Neon&display=swap">
@@ -13,30 +13,28 @@
 <div id="haze" aria-hidden="true"></div>
 <div id="filmfx" aria-hidden="true"></div>
 <div id="filmLoad" aria-hidden="true" hidden><i></i></div>
+<div id="boot" aria-hidden="true"><div class="boot-in"><b class="boot-mark">{{SITE}}</b><span class="boot-by">by {{OWNER}}</span><span class="boot-bar"><i></i></span><span class="boot-txt">Loading the city</span></div></div>
 <div id="labels"></div>
 <div id="scan" aria-hidden="true" hidden><i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i><span class="scan-tag"></span></div>
 <button id="doorMark" class="door-mark" type="button" hidden><span>Enter</span></button>
 
 <div class="alt" aria-hidden="true">
-  <span class="alt-jp" lang="ja">高度</span>
   <canvas id="altLadder"></canvas>
-  <div class="alt-read"><span>Alt</span><b id="altVal">950</b><span>m</span><small>44.43°N<br>26.10°E</small></div>
+  <div class="alt-read"><span>Altitude</span><b><span id="altVal">950</span><small>m</small></b></div>
 </div>
 
 <div class="hud">
   <header class="top">
-    <a class="brand" href="#sky" id="brand"><b>Vibe City</b><small>Sector 7 · București</small></a>
+    <a class="brand" href="#sky" id="brand" aria-label="{{SITE}}, back to the top"><b>{{SITE}}</b><small>by {{OWNER}}</small></a>
     <div class="top-actions">
-      <button class="chip-btn" id="soundBtn" type="button" aria-pressed="false">Sound off</button>
+      <button class="chip-btn snd" id="soundBtn" type="button" aria-pressed="false">Sound off</button>
       <button class="chip-btn" id="dirBtn" type="button" aria-haspopup="dialog">Directory</button>
     </div>
   </header>
   <div class="hud-gap"></div>
   <section class="sheet" id="sheet" aria-label="Where you are">
-    <p class="tab"><span class="tab-k">Sector 7</span><span>București</span></p><span class="barcode" aria-hidden="true"></span>
-    <h1 class="hero glitch"><span class="g-txt">Vibe City</span><span class="g-r" aria-hidden="true">Vibe City</span><span class="g-c" aria-hidden="true">Vibe City</span></h1>
-    <p class="jp" lang="ja">ブカレスト・セクター7</p>
-    <p class="lede">Every neon sign here is an app I built. Scroll down to descend, then walk in.</p>
+    <p class="tab"><span>Interactive portfolio</span></p>
+    <h1 class="hero glitch"><span class="g-txt">{{SITE}}</span><span class="g-r" aria-hidden="true">{{SITE}}</span><span class="g-c" aria-hidden="true">{{SITE}}</span></h1>
   </section>
   <nav class="rail" id="rail" aria-label="Stops on the way down"></nav>
 </div>
@@ -50,8 +48,9 @@
       <h2 id="dirTitle">Directory <span lang="ja" aria-hidden="true">案内</span></h2>
       <button class="chip-btn" id="dirClose" type="button">Close</button>
     </div>
-    <p class="dir-intro">Every address on Bulevardul Vibe, Sector 7.</p>
+    <p class="dir-intro">Every building in the city, with a link to the live app.</p>
     <ul class="dir-list" id="dirList"></ul>
+    <div class="dir-foot" id="dirFoot"></div>
   </div>
 </div>
 
@@ -69,6 +68,6 @@
 </div>
 
 <p class="sr-only" id="announce" aria-live="polite"></p>
-<noscript><p class="noscript">Vibe City needs JavaScript. The buildings: <a href="https://devpops.in">devpops.in</a>, <a href="https://agilestate.run">agilestate.run</a>, <a href="https://knights.quest">knights.quest</a>, <a href="https://sergiupopa.work">sergiupopa.work</a>.</p></noscript>
+<noscript><p class="noscript">{{SITE}} needs JavaScript. The buildings: <a href="https://devpops.in">devpops.in</a>, <a href="https://agilestate.run">agilestate.run</a>, <a href="https://knights.quest">knights.quest</a>, <a href="https://sergiupopa.work">sergiupopa.work</a>.</p></noscript>
 
 <script>/*@JS*/</script>

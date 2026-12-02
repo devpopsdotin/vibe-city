@@ -27,6 +27,18 @@ python3 -m http.server -d dist 8000                      # then open http://loca
 Serve over HTTP: from `file://` the clips can't be fetched into memory (the player falls back to streaming
 them, which seeks worse) and the manifest can't be read.
 
+## Name, owner and copy
+
+The site's name is written once, in `SITE.name` (`src/js/01-config.js`). `build.js` copies it (and
+`SITE.owner`) into the static page (`<title>`, meta description, wordmark, boot screen, noscript) through
+`{{SITE}}` / `{{OWNER}}` placeholders in `src/shell.html`, and the scripts read `SITE` at runtime. Renaming
+the city is that one line plus `node build.js`.
+
+`SITE.contact` holds the links on the closing card (the last stop) and in the directory footer. Each building's
+card copy is in `PLACES`: `kicker` (the small label on the card's tab), `tagline` (the one-line pitch), `chips`,
+and an optional `status` (e.g. Knights Quest's "Being rebuilt · back soon"). The primary action on every card
+opens the live site; "Step inside" opens the in-city preview.
+
 ## Build
 
 - `dist/vibe-city-standalone.html`: the full page to host (static, one file) next to `dist/film/`.
