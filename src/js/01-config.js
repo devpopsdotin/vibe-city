@@ -42,21 +42,21 @@ const PLACES = [
   {
     id: 'brasov-brews', kind: 'shop', parent: 'devpops', name: 'Brașov Brews',
     domain: 'devpops.in/brasov-brews', url: 'https://devpops.in/brasov-brews',
-    addr: 'Bd. Vibe 2', side: 1, color: '#ff9f1c', blurb: 'an artisan coffee shop',
+    addr: 'Bd. Vibe 2', side: 1, color: '#ff9f1c', blurb: 'a café in Brașov: artisan coffee and Romanian pastries',
     door: { x: 20, z: -65, nx: -1, nz: 0, w: 3.4, h: 3.3 },
     hit: { x0: 20, x1: 34, y1: 11, z0: -73.7, z1: -56.3 },
   },
   {
     id: 'techstart', kind: 'shop', parent: 'devpops', name: 'TechStart Solutions',
     domain: 'devpops.in/techstart-solutions', url: 'https://devpops.in/techstart-solutions',
-    addr: 'Bd. Vibe 4', side: 1, color: '#4dffb8', blurb: 'a software company',
+    addr: 'Bd. Vibe 4', side: 1, color: '#4dffb8', blurb: 'a software studio',
     door: { x: 20, z: -45, nx: -1, nz: 0, w: 3.4, h: 3.3 },
     hit: { x0: 20, x1: 34, y1: 13, z0: -53.7, z1: -36.3 },
   },
   {
-    id: 'artisan-crafts', kind: 'shop', parent: 'devpops', name: 'Artisan Crafts',
+    id: 'artisan-crafts', kind: 'shop', parent: 'devpops', name: 'Elena Rodriguez Ceramics',
     domain: 'devpops.in/artisan-crafts', url: 'https://devpops.in/artisan-crafts',
-    addr: 'Bd. Vibe 6', side: 1, color: '#ff6f91', blurb: 'a handcrafted ceramics studio',
+    addr: 'Bd. Vibe 6', side: 1, color: '#ff6f91', blurb: 'a handmade ceramics studio',
     door: { x: 20, z: -25, nx: -1, nz: 0, w: 3.4, h: 3.3 },
     hit: { x0: 20, x1: 34, y1: 10, z0: -33.7, z1: -16.3 },
   },
@@ -73,7 +73,9 @@ const PLACES = [
   },
   {
     id: 'knights', kind: 'app', name: 'K9TS Knights Quest', short: 'Knights Quest',
-    domain: 'knights.quest', url: 'https://knights.quest',
+    // knights.quest is offline (the domain currently shows a parking page): no domain, no outbound link
+    // anywhere in the city until the app is back. Set domain/url again then.
+    domain: null, url: null, sub: 'back soon',
     addr: 'Bd. Vibe 3', side: -1, color: '#b14cff',
     kicker: 'Kubernetes game',
     tagline: 'Learn Kubernetes as a medieval RPG: solve real kubectl challenges in a simulated cluster.',
@@ -106,6 +108,43 @@ const PLACES = [
     stop: 0.935, range: [0.905, 0.968],
   },
 ];
+// What devpops.in says today (source: the devpopsin repo, shared/site.ts and shared/pricing.ts, and the live
+// site). The DevPops interior (07-interior.js) is drawn from this; update it when the site changes.
+const DEVPOPS_SITE = {
+  url: 'https://devpops.in',
+  eyebrow: 'Engineering studio · Bucharest, Romania',
+  title: ['Make shipping software ', 'routine.'],
+  lead: 'DevPops builds web software, and the pipelines, cloud infrastructure and Kubernetes platforms it runs on. Azure, AWS or Google Cloud. You work directly with the engineer doing the work, from first commit to production.',
+  stack: 'Kubernetes, Docker, CI/CD, infrastructure as code',
+  ctas: [
+    { label: 'Describe your problem', href: 'https://devpops.in/#contact', primary: true },
+    { label: 'See the services', href: 'https://devpops.in/#services' },
+  ],
+  // the pipeline figure under the hero (an illustrative change on its way to production)
+  change: 'PR 142 · Add VAT to checkout totals',
+  pipeline: [
+    ['Commit', 'merged to main'], ['Build', 'container image'], ['Test', 'unit and integration'], ['Scan', 'dependencies, image'],
+    ['Staging', 'Kubernetes, staging'], ['Approve', 'one reviewer'], ['Production', 'Kubernetes, rolling update'],
+  ],
+  live: 'v1.4.3 live in production',
+  services: [
+    ['SW', 'Software and web development', 'Web apps, sites and internal tools, built so your team can keep changing them.'],
+    ['OPS', 'DevOps', 'Delivery pipelines that turn releases into a routine, in Azure DevOps, GitHub Actions or GitLab CI.'],
+    ['CLD', 'Cloud engineering', 'Cloud environments you can rebuild, audit and budget for, on Azure, AWS or Google Cloud.'],
+    ['PLT', 'Platform engineering', 'Shared foundations so every team ships the same safe way.'],
+  ],
+  // "Built and running": products, with the status the site shows; no href = offline, not linked
+  work: [
+    { name: 'AgileState', meta: 'agilestate.run', status: 'Live product', href: 'https://agilestate.run', text: 'Real-time planning poker for agile teams.' },
+    { name: 'Clockin', meta: 'clockin.devpops.in', status: 'Launching soon', text: 'A private time tracker for freelancers who bill in more than one currency.' },
+    { name: 'KnightsQuest', meta: 'Kubernetes RPG', status: 'Back soon', text: 'Learn Kubernetes as a medieval RPG. Being rebuilt.' },
+    { name: 'PaidOnTime', meta: 'n8n workflow · €5', status: 'Available', href: 'https://devpops.gumroad.com/l/paidontime', text: 'Chases late invoices from a Google Sheet with reminders from your own Gmail.' },
+  ],
+  concept: 'Concept site · fictional business',
+  conceptCta: { label: 'Want one like this? From €25', href: 'https://devpops.in/#contact' },
+  links: [['LinkedIn', 'https://www.linkedin.com/in/devpopsdotin'], ['X @devpops_', 'https://x.com/devpops_']],
+};
+
 const PLACE = Object.fromEntries(PLACES.map((p) => [p.id, p]));
 const STREET_PLACES = PLACES.filter((p) => p.range);
 
@@ -163,9 +202,9 @@ const DECOR = [
 
 // Street screens cycle through these. The first four advertise the apps in this city.
 const ADS = [
-  { color: '#f3e600', style: 'solid', kicker: 'DEVPOPS', big: 'WEBSITES\nFROM €25', small: 'LIVE IN 3 DAYS', foot: 'devpops.in' },
+  { color: '#f3e600', style: 'solid', kicker: 'DEVPOPS', big: 'MAKE\nSHIPPING\nROUTINE.', small: 'ENGINEERING STUDIO · BUCHAREST', foot: 'devpops.in' },
   { color: '#ff2a6d', style: 'card', kicker: 'AGILE STATE', big: 'ESTIMATE\nTOGETHER', small: 'PLANNING POKER · NO SIGNUP', foot: 'agilestate.run', card: '8' },
-  { color: '#b14cff', style: 'line', kicker: 'K9TS KNIGHTS QUEST', big: 'LEARN\nKUBERNETES', small: 'ONE QUEST AT A TIME', foot: 'knights.quest' },
+  { color: '#b14cff', style: 'line', kicker: 'K9TS KNIGHTS QUEST', big: 'LEARN\nKUBERNETES', small: 'BEING REBUILT', foot: 'BACK SOON' },
   { color: '#05d9e8', style: 'line', kicker: 'SERGIU POPA', big: 'NEED A\nDEVOPS\nENGINEER?', small: 'KUBERNETES · CI/CD · AUTOMATION', foot: 'sergiupopa.work' },
   { color: '#ff9f1c', style: 'line', kicker: 'NON-STOP', big: 'COVRIGI\nCALZI', small: 'COLȚ CU BD. VIBE', foot: 'SECTOR 7' },
   { color: '#ff3cac', style: 'line', kicker: 'NIGHT MARKET', big: 'RAMEN', small: 'DESCHIS PÂNĂ DIMINEAȚA', foot: 'BD. VIBE 9', jp: 'ラーメン' },
@@ -193,7 +232,7 @@ const MEGAS = [
 //            focus   [u, v] point of the still kept in view on narrow screens
 //            door    [u, v] entrance (door marker, walk-in zoom target)
 //            scan    [u0, v0, u1, v1] entrance + sign, for the scanner brackets
-//            side    -1 left / 1 right, where the footage shows it (overrides PLACES)
+//            side    -1 left / 0 straight ahead / 1 right, where the footage shows it (overrides PLACES)
 //            idle    { clip, after, fadeIn, fadeOut }: a locked-off loop of this stop (ai/clips/idle-*.mp4)
 //                    that plays once the scroll has rested `after` s on the stop, crossfading in over
 //                    fadeIn s and back out over fadeOut s as soon as the visitor scrolls
@@ -209,25 +248,23 @@ const FILM = {
   stops: {
     sky: { still: '00-sky', alt: 950, hold: 0.55, focus: [0.55, 0.6], idle: { clip: 'idle-sky-loop', after: 0.7, fadeIn: 1.2, fadeOut: 0.25 } },
     smog: { still: '01-smog', alt: 300, hold: 0.45, focus: [0.62, 0.62] },
-    street: { still: '02-street', alt: 1.7, hold: 0.45, focus: [0.5, 0.6] },
-    devpops: { still: '03-devpops', alt: 1.7, hold: 0.7, side: 1, focus: [0.6, 0.62], door: [0.565, 0.75], scan: [0.4, 0.6, 0.73, 0.87] },
+    // a locked-off street shot where a tram arrives and passes (it leaves frame at ~9.6 s); only plays
+    // forward while the visitor rests here, so it looks the same coming down or scrolling back up
+    street: { still: '02-street', alt: 1.7, hold: 0.45, focus: [0.5, 0.6], idle: { clip: 'idle-street-loop', after: 0.6, fadeIn: 0.9, fadeOut: 0.3 } },
+    devpops: { still: '03-devpops', alt: 1.7, hold: 0.7, side: 1, focus: [0.7, 0.62], door: [0.6, 0.84], scan: [0.4, 0.6, 0.73, 0.87] },
     agilestate: { still: '04-agilestate', alt: 1.7, hold: 0.7, focus: [0.57, 0.6], door: [0.56, 0.73], scan: [0.41, 0.47, 0.74, 0.82] },
-    knights: { still: '05-knightsquest', alt: 1.7, hold: 0.7, focus: [0.5, 0.58], door: [0.5, 0.64], scan: [0.4, 0.32, 0.6, 0.8] },
-    sergiu: { still: '06-sergiupopa', alt: 1.7, hold: 0.7, focus: [0.5, 0.6], door: [0.5, 0.89], scan: [0.39, 0.77, 0.61, 0.96] },
+    knights: { still: '05-knightsquest', alt: 1.7, hold: 0.7, side: 0, focus: [0.5, 0.58], door: [0.5, 0.64], scan: [0.4, 0.32, 0.6, 0.8] },
+    sergiu: { still: '06-sergiupopa', alt: 1.7, hold: 0.7, side: 0, focus: [0.5, 0.6], door: [0.5, 0.89], scan: [0.39, 0.77, 0.61, 0.96] },
     lot: { still: '07-nextapp', alt: 1.7, hold: 0.8, side: 1, focus: [0.58, 0.52] },
   },
   segments: [
     { from: 'sky', to: 'smog', clip: 'a-sky-to-smog', len: 1.5 },
     { from: 'smog', to: 'street', clip: 'b-smog-to-street', len: 1.5 },
     { from: 'street', to: 'devpops', clip: 'c-street-to-devpops', len: 1.5, dist: 140 },
-    // d opens on a close-up of a misspelled "DEVPOS" sign and dollies back out; the sign stays
-    // readable until ~4.5 s. Start at 4.75 s (sign cut off by the frame edge, facade still on the
-    // right as in the DevPops still) and crossfade in from the still over the first 20%.
-    { from: 'devpops', to: 'agilestate', clip: 'd-devpops-to-agilestate', trim: [4.75], blend: [0.2, 0.035], len: 1.0, dist: 90, push: [0.3, 0.62] },
+    { from: 'devpops', to: 'agilestate', clip: 'd-devpops-to-agilestate', len: 1.5, dist: 90, push: [0.3, 0.62] },
     { from: 'agilestate', to: 'knights', clip: 'e-agilestate-to-knightsquest', len: 1.5, dist: 90, push: [0.2, 0.7] },
     { from: 'knights', to: 'sergiu', clip: 'f-knightsquest-to-sergiupopa', len: 1.5, dist: 90, push: [0.5, 0.6] },
-    // g starts lower and closer than the end of f; its frame at 1.5 s lines up best
-    { from: 'sergiu', to: 'lot', clip: 'g-sergiupopa-to-nextapp', trim: [1.5], blend: [0.08, 0.035], len: 1.35, dist: 90, push: [0.45, 0.75] },
+    { from: 'sergiu', to: 'lot', clip: 'g-sergiupopa-to-nextapp', len: 1.5, dist: 90, push: [0.45, 0.75] },
   ],
   labels: {
     devpops: [0.47, 0.74], agilestate: [0.62, 0.62], knights: [0.8, 0.5], sergiu: [0.66, 0.4], lot: [0.555, 0.31],

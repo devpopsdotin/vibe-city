@@ -64,7 +64,7 @@ function bootFilm() {
     if (!h) continue;
     const prev = items[h.i - 1], next = items[h.i + 1];
     pl.stop = +stopP(pl.id).toFixed(4);
-    if (h.stop.side) pl.side = h.stop.side;
+    if (h.stop.side != null) pl.side = h.stop.side;
     pl.range = [h.p0 - (prev ? 0.12 * (prev.p1 - prev.p0) : 0), h.p1 + (next ? 0.1 * (next.p1 - next.p0) : 0)];
   }
   const skyHold = items[0];
@@ -381,7 +381,7 @@ function bootFilm() {
       out.frame = frame; out.clipReady = true;
       if (c.want !== frame) { c.want = frame; pump(c); }
       const f = lerp2(it.from.focus, it.to.focus, smooth(0, 1, t));
-      if (c.have >= 0) drawSrc(c.v, c.v.videoWidth || 854, c.v.videoHeight || 480, REST, f, 1);
+      if (c.have >= 0) drawSrc(c.v, c.v.videoWidth || 1280, c.v.videoHeight || 720, REST, f, 1);
       else drawStill(t < 0.5 ? it.from : it.to, REST, f, 1);
       // the clip's first/last frames are the stops' keyframes: blend into the sharp stills
       const [E0, E1] = blendOf(it.seg);
@@ -591,6 +591,7 @@ function bootFilm() {
   window.__vc = {
     ready: false, mode: 'film', stillsOnly: STILLS_ONLY,
     stops() { return Object.fromEntries(STOPS.map((st) => [st.id, st.p])); },
+    trims() { return Object.fromEntries(FILM.segments.filter((g) => g.clip).map((g) => [g.clip, [(g.trim || [0])[0], (g.trim || [])[1] ?? null, (MAN.clips[g.clip] || {}).fps || 24]])); },
     setP(p) { window.scrollTo(0, p * scrollMax()); pS = p; dirty = true; },
     enter(id) { const pl = PLACE[id]; if (pl && pl.door) { const p = hostOf(pl).stop; window.scrollTo(0, p * scrollMax()); pS = p; } enter(id); },
     exit() { exitInterior(); },

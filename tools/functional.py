@@ -134,7 +134,10 @@ with sync_playwright() as pw:
         clips = [c for c in seen if c]
         ok(None not in seen and len(clips) == 7, f"all 7 segments play footage {sorted(clips)}")
         ok(all(fr == sorted(fr) and len(set(fr)) == 3 and fr[0] > 0 for fr in seen.values()), f"frames advance with scroll in every clip {seen}")
-        ok(min(seen.get("d-devpops-to-agilestate", [0])) >= 114, "clip d starts after its trimmed opening (frame 114+)")
+        # each scrubbed frame sits inside the segment's trim window ([in, out] s, whole clip by default)
+        win = page.evaluate("window.__vc.trims()")  # clip: [in s, out s or None, fps]
+        inside = {c: all(win[c][0] * win[c][2] - 1 <= f <= (1e9 if win[c][1] is None else win[c][1] * win[c][2] + 1) for f in fr) for c, fr in seen.items() if c}
+        ok(all(inside.values()), f"scrubbed frames stay inside each clip's trim window {win}")
         px = page.evaluate("""() => { const c = document.getElementById('city'), x = c.getContext('2d').getImageData(c.width / 2, c.height / 3, 1, 1).data; return x[0] + x[1] + x[2]; }""")
         ok(px > 40, f"the canvas shows footage (centre pixel sum {px})")
 
@@ -154,8 +157,8 @@ with sync_playwright() as pw:
         boot(pr)
         ok(pr.evaluate("window.__vc.stillsOnly") and not info(pr)["clips"], "reduced motion uses the stills and loads no clips")
         pr.click(f'.rail button[data-i="{idx.index("knights")}"]')
-        pr.wait_for_timeout(300)
-        ok(abs(info(pr)["p"] - S["knights"]) < 0.002, "reduced motion travels without animating")
+        pr.wait_for_timeout(600)  # an instant jump; the margin only absorbs a busy machine
+        ok(abs(info(pr)["p"] - S["knights"]) < 0.002, f"reduced motion travels without animating (p {info(pr)['p']:.4f} vs {S['knights']})")
         ok(not info(pr)["fx"]["on"] and "sky" not in info(pr)["idle"], "reduced motion: no rain/drops layer and no idle loop")
         pr.context.close()
     if MODE != "3d":

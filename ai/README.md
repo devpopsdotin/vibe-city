@@ -1,31 +1,36 @@
 # AI visuals
 
 Keyframes made with Higgsfield (GPT Image 2.6, 2K, 16:9). Every frame after 00-sky uses 00-sky as a style reference.
+Footage v2 (2026-12-02) remade 01–05 and 07; 00-sky and 06-sergiupopa are the originals.
 
 | File | Stop | Higgsfield job |
 |---|---|---|
 | 00-sky.png | 950 m above the city | 805bc0d2-a36d-42b7-be91-13a15ef5d2ab |
-| 01-smog.png | ~300 m, inside the smog | 32b1f25c-d251-4478-a42e-f3d03bed4cbb |
-| 02-street.png | Street level, Bulevardul Vibe | afde39dc-0102-4f9b-8887-38ee10fb6ff0 |
-| 03-devpops.png | DevPops HQ | 25a1bba6-61fa-4e5b-bb61-17f2b37d01b7 |
-| 04-agilestate.png | Agile State | 82a6a515-f056-4147-a161-f3802055a76e |
-| 05-knightsquest.png | K9TS Knights Quest | 06f5801d-73d8-4ded-a203-3fe6842c8372 |
+| 01-smog.png | rooftop height over the same boulevard | 9be2915c-4430-4b9d-9aba-996c28e6bcf1 |
+| 02-street.png | street level, fountain boulevard, no bridge | de940af1-9018-4a11-9406-c7790ed586d8 |
+| 03-devpops.png | DevPops HQ (clean reflection) | ee0c286e-d187-4ce3-8151-c594976e09dc |
+| 04-agilestate.png | Agile State (sign reads AGILE STATE only) | 95ffde5e-5eeb-455c-98e9-b5a06c616744 |
+| 05-knightsquest.png | K9TS Knights Quest (no text in the reflection) | dfdca26c-1af5-4e61-99ec-349592e339d9 |
 | 06-sergiupopa.png | Sergiu Popa tower | a9baf010-65b3-46ae-9e21-8aa1991932f7 |
-| 07-nextapp.png | Reserved lot | b7764274-625e-45c7-be33-874fadcf0add |
+| 07-nextapp.png | Reserved lot (clean reflection) | 48a62646-3d71-4eee-b52e-d3749bcee483 |
 
-Clips (Seedance 2.5, omni_reference, start_image = keyframe N, end_image = keyframe N+1, 10 s, 480p draft;
-drafts can be finalized at 1080p within seven days of generation).
+Clips v2 (Seedance 2.5, omni_reference, start_image = keyframe N, end_image = keyframe N+1, 10 s, 1280x720,
+24 fps, camera-only motion, no vehicles; vehicles live only in the idle loops).
 
-| Clip | From → to | Higgsfield job |
-|---|---|---|
-| clips/a-sky-to-smog.mp4 | 00 → 01 | 380eb6a8-fd69-413c-aac6-1a8ce6a3dd29 |
-| clips/b-smog-to-street.mp4 | 01 → 02 | 2444bf66-24e9-468b-8c3c-1d0c2f58457a |
-| clips/c-street-to-devpops.mp4 | 02 → 03 | 96279ff0-9829-48be-a3ad-dd12103dd607 |
-| clips/d-devpops-to-agilestate.mp4 | 03 → 04 | b5c07f67-3883-4185-a8d8-266725998d2b |
-| clips/e-agilestate-to-knightsquest.mp4 | 04 → 05 | e9251ecf-de7c-45f0-8da7-ad9d036ed677 |
-| clips/f-knightsquest-to-sergiupopa.mp4 | 05 → 06 | cd8490d8-b9f3-473b-ad8a-70651c9fa907 |
-| clips/g-sergiupopa-to-nextapp.mp4 | 06 → 07 | e3e4180a-5969-4a56-90aa-142ef320f825 |
-| clips/idle-sky-loop.mp4 | idle loop at 00 (10 s, 1280x720, locked off: traffic, rain, smog, screens) | 6d760e53-9b23-4d0e-97cf-0d223715a82c |
+| Clip | From → to | Higgsfield job | Source size |
+|---|---|---|---|
+| clips/a-sky-to-smog.mp4 | 00 → 01 | afb7ec62-1020-4ddb-adef-a5639663b9bf | 6.6 MB |
+| clips/b-smog-to-street.mp4 | 01 → 02 | 8fbb5f7d-a88e-4dd0-bf34-848b3f6d54dc | 5.6 MB |
+| clips/c-street-to-devpops.mp4 | 02 → 03 | d00fcee8-dd16-43c1-b358-6504dbd51021 | 7.8 MB |
+| clips/d-devpops-to-agilestate.mp4 | 03 → 04 | 5413d0eb-04f1-4ae5-8d92-1c2ae9d7fe42 | 8.2 MB |
+| clips/e-agilestate-to-knightsquest.mp4 | 04 → 05 | 6311f8f4-a7ad-41e5-94d3-87ec49182a52 | 8.7 MB |
+| clips/f-knightsquest-to-sergiupopa.mp4 | 05 → 06 | c250348b-0ddc-442d-b125-bf356355475c | 7.2 MB |
+| clips/g-sergiupopa-to-nextapp.mp4 | 06 → 07 | 71411f80-cf73-4998-ab5c-f202cc300972 | 7.9 MB |
+| clips/idle-sky-loop.mp4 | idle loop at 00 (10 s, 1280x720, locked off: traffic, rain, smog, screens; v1, still matches 00) | 6d760e53-9b23-4d0e-97cf-0d223715a82c | 2.0 MB |
+| clips/idle-street-loop.mp4 | idle loop at 02 (10 s, 1280x720, locked off: a tram arrives and passes; starts and ends on 02) | 4a0ae22a-d734-41c4-9ac6-5d7c0f31e7f3 | 3.1 MB |
+
+Keyframe PNGs are 7.6–8.6 MB each (63.8 MB). After `tools/film_assets.py` the web set is 94.4 MB (clips
+85.1 MB, idle loops 4.3 MB, stills 5.0 MB; sizes in the main README) plus 7.5 MB of audio.
 
 ## Audio
 
@@ -58,11 +63,17 @@ replacement `wind-sky-a` (job ac521a0b) was dropped too, after the owner picked 
 `tools/film_assets.py` turns these into `dist/film/` (all-intra H.264 clips, WebP stills, manifest.json) for
 the footage player; see the main README. The output stays out of git.
 
-Known footage issues (drafts): clip d does not start on keyframe 03 but on a close-up of a misspelled
-"DEVPOS" sign and dollies back out, with the misspelled sign readable until ~4.5 s (the player starts it at
-4.75 s, `trim` in FILM.segments, crossfading in from the still over the first 20% of the segment); clip g starts lower and
-closer than the end of f (started at 1.5 s); clip f shows garbled blade-sign text as it turns past Knights Quest;
-clip c morphs/snaps into the DevPops facade around 6.5–7.5 s; in the footage
-DevPops and the reserved lot are on the right of the street (the 3D city has them on the left, so
-`FILM.stops.*.side` overrides it); the Agile State sign reads "Tech co-working"; the reflected sign text at
-Knights Quest is garbled ("KNIGHJS QUEST").
+Known footage issues (v2, checked frame by frame and at every seam):
+- Every clip starts and ends on its keyframes, so the player uses each clip whole: no trims and only the
+  default 3.5% crossfade with the stills at each end. The v1 workarounds (clip d started at 4.75 s past a
+  misspelled "DEVPOS" sign, clip g started at 1.5 s, the longer crossfades) are gone, and so are the v1 text
+  flaws (DEVPOS, "Tech co-working" under Agile State, the garbled "KNIGHJS QUEST" reflection).
+- The ends of c, e and g are zoomed slightly differently from the next keyframe; the default crossfade hides it.
+- a, 5.5–6.3 s: a fast morph rather than a cut: the cyan tower fades and the boulevard re-forms into the
+  fountain chain in about 0.6 s. It reads as a quick dissolve while scrolling, not as a jump.
+- c, ~5–6 s: a fast swing through dark haze toward DevPops. d, 2–3 s: passes very close to the DevPops facade.
+  f, ~1.4 s: a fast swing, then a stretch of empty low street. g, 4–6 s: passes close to a wall.
+- In the footage DevPops and the reserved lot are on the right and Knights Quest and the Sergiu Popa tower
+  are straight ahead (the 3D city puts them elsewhere), so `FILM.stops.*.side` overrides the side for film mode.
+- idle-street-loop: the tram enters at ~3.5 s and leaves frame at ~9.6 s of 10.04 s; `film_assets.py` dissolves
+  only the last 0.4 s into the start (`LOOP_XF`) so no ghost of the tram fades into the loop point.

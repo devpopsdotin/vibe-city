@@ -67,9 +67,7 @@ All seven segments (sky → … → reserved lot) now have clips (a–g). To rep
 
 If a clip does not start or end on its keyframe, `trim: [inSec, outSec]` plays only that window of it and
 `blend: [start, end]` (fraction of the segment, default 0.035) sets how long it crossfades with the stops'
-stills. Clip d uses both (`trim: [4.75]`, `blend: [0.2, 0.035]`): it opens on a close-up of a misspelled
-"DEVPOS" sign instead of keyframe 03, so the player skips that and dissolves from the DevPops still into the
-street. Clip g starts at 1.5 s, where it lines up with the end of f.
+stills. The current (v2, 1280x720) clips all start and end on their keyframes, so none needs either.
 
 If a clip file is missing or fails to load, that segment silently uses a crossfade with a slow push-in
 between the two stills instead.
@@ -78,7 +76,7 @@ between the two stills instead.
 
 The source clips are single-GOP H.264: one keyframe at frame 0, then 240 predicted frames. Seeking to frame
 *n* means decoding every frame before it, which is why `<video>.currentTime` scrubbing stutters, worst when
-scrolling backwards. Measured on one 10 s clip (854x480, 241 frames), M-series Mac, seek → `seeked` → drawn
+scrolling backwards. Measured on one 10 s clip (the first, 854x480 footage; 241 frames), M-series Mac, seek → `seeked` → drawn
 on a canvas, median / p90 / max ms:
 
 | Variant | Size | Chrome random seek | WebKit random seek | WebKit backward scrub |
@@ -114,15 +112,16 @@ How it is played (`10-film.js`):
 
 | Asset | Size |
 |---|---|
-| 7 clips, all-intra CRF 23, 854x480, 241 frames each | 6.5–7.0 MB each, 48.0 MB (sources: 35.0 MB) |
+| 7 clips, all-intra CRF 23, 1280x720, 241 frames each | 11.2–13.7 MB each, 85.1 MB (sources: 51.9 MB) |
 | sky idle loop, H.264 GOP 2 s CRF 23, 1280x720, 9.3 s | 2.0 MB |
-| 8 stills, WebP 1920x1086 q80 | 0.5–0.7 MB each, 4.7 MB |
+| street idle loop (tram), H.264 GOP 2 s CRF 23, 1280x720, 9.7 s | 2.2 MB |
+| 8 stills, WebP 1920x1086 q80 | 0.5–0.6 MB each, 4.1 MB |
 | 8 stills, WebP 960x543 q70 (first paint) | ~0.1 MB each, 0.9 MB |
-| total | 55.6 MB |
+| total | 94.4 MB |
 
 Clips load nearest-first and each segment shows the stills crossfade until its clip is in, so the page is
 usable long before everything has arrived; on a phone connection the full ride is still a lot of data.
-`--crf 26` cuts the clips by about a quarter (SSIM 0.93 vs 0.95). Each new 10 s clip adds about 7 MB.
+`--crf 26` cuts the clips by about a quarter (SSIM 0.93 vs 0.95). Each new 10 s 720p clip adds about 12 MB.
 
 ## Sound
 
@@ -182,9 +181,12 @@ costs 1.7 MB (the sky bed, the street rain and the street music).
 Once the scroll has rested on that stop for `after` seconds (no scroll, wheel, touch or key, no travel, not
 walking in), the player plays the loop (`ai/clips/idle-*.mp4`, a plain muted, inline, looping `<video>`)
 and crossfades it in over the still in `fadeIn` s; the first scroll fades it back out in `fadeOut` s. The
-sky stop has one (`idle-sky-loop`: traffic, rain, drifting smog, flickering screens, camera locked off).
-`film_assets.py` encodes idle clips with a normal 2 s GOP (they are played, not scrubbed) and makes the
-loop seamless by dissolving its last 0.75 s into its first. The loop is a separate render of keyframe 00,
+sky stop has one (`idle-sky-loop`: traffic, rain, drifting smog, flickering screens, camera locked off), and
+so does the street stop (`idle-street-loop`: a tram arrives and passes; the scroll clips have no vehicles).
+A loop always plays forward and resumes where it paused, so the tram arrives the same way whether the visitor
+came down or scrolled back up. `film_assets.py` encodes idle clips with a normal 2 s GOP (they are played, not
+scrubbed) and makes the loop seamless by dissolving its last 0.75 s into its first (0.4 s for the street loop,
+`LOOP_XF`, so the dissolve starts after the tram has left frame at ~9.6 s). The loop is a separate render of keyframe 00,
 so it is not pixel-identical to the still (≈1.5% vertical offset and small detail differences); the 1.2 s
 dissolve covers that. Not loaded under reduced motion or in `?mode=stills`.
 
