@@ -102,7 +102,7 @@ const Interior = (() => {
   function knightsAtt() {
     const el = div('att att-knights', `
       <div class="castle" aria-hidden="true"><div class="tw l"></div><div class="tw r"></div><div class="keep"></div><div class="wall"></div><div class="gate"></div><i class="torch l"></i><i class="torch r"></i><i class="flag"></i></div>
-      <div class="att-top center"><span class="att-k">K9TS · knights.quest</span>
+      <div class="att-top center"><span class="att-k">K9TS Knights Quest · offline</span>
         <h3 class="att-h">Knights Quest</h3>
         <p class="att-p">Learn Kubernetes as a medieval RPG: real kubectl challenges in a simulated cluster, from Squire to King.</p>
         <p class="blink">Being rebuilt · back soon</p></div>`);
@@ -115,16 +115,17 @@ const Interior = (() => {
       <div class="att-top"><span class="att-k">sergiupopa.work</span>
         <h3 class="att-h">Sergiu Popa</h3>
         <p class="typed"><span></span><i class="caret" aria-hidden="true"></i></p>
-        <p class="att-p">Based in Bucharest, Romania. Builds reliable systems for startups and SMBs.</p></div>
-      <div class="chips">${['Kubernetes', 'Docker', 'Azure DevOps', 'CI/CD pipelines', 'Infrastructure automation'].map((c) => `<span class="chip">${c}</span>`).join('')}</div>
+        <p class="att-p">Based in Bucharest, Romania. Over 6 years of DevOps and automation, now moving into platform engineering. Builds reliable systems for startups and SMBs.</p>
+        <p class="sp-ctas"><a class="dp-btn" href="https://sergiupopa.work/#contact" target="_blank" rel="noopener">Contact →</a><a class="dp-btn ghost" href="https://sergiupopa.work/Sergiu_Popa_CV.pdf" target="_blank" rel="noopener">Download CV ↗</a></p></div>
+      <div class="chips">${['Kubernetes', 'Docker', 'Helm', 'Azure DevOps', 'GitHub Actions', 'Terraform', 'n8n', 'Grafana'].map((c) => `<span class="chip">${c}</span>`).join('')}</div>
       <div class="proj"><span class="att-k">Projects in this city</span><div class="proj-row">${projects.map(([id, d]) =>
         `<button type="button" class="proj-btn" data-hop="${id}" style="--pc:${PLACE[id].color}"><b>${esc(PLACE[id].name)}</b><span>${esc(d)}</span></button>`).join('')}</div></div>`);
-    const T = timers(), span = el.querySelector('.typed span'), txt = 'DevOps Engineer & Automation Strategist';
+    const T = timers(), span = el.querySelector('.typed span'), txt = 'DevOps Engineer | Automation Strategist | Platform Engineering';
     return {
       el,
       start() {
         if (reduceMotion) { span.textContent = txt; return; }
-        let k = 0; const type = () => { span.textContent = txt.slice(0, ++k); if (k < txt.length) T.later(type, 45); }; T.later(type, 300);
+        let k = 0; const type = () => { span.textContent = txt.slice(0, ++k); if (k < txt.length) T.later(type, 28); }; T.later(type, 300);
       },
       stop: T.clear,
     };
@@ -148,11 +149,13 @@ const Interior = (() => {
     root.style.setProperty('--c', place.color);
     $('intAddr').textContent = place.addr + (place.parent ? ' · DevPops concept site' : '');
     $('intName').textContent = place.name;
-    const a = $('intOpen'); a.href = place.url; a.textContent = `Open ${place.domain} ↗`;
-    tag.textContent = `${LIVE_EMBED ? 'Live' : 'Preview'} · ${place.domain}`;
+    const a = $('intOpen'), live = LIVE_EMBED && !!place.url;
+    a.hidden = !place.url;
+    if (place.url) { a.href = place.url; a.textContent = `Open ${place.domain} ↗`; } else a.removeAttribute('href');
+    tag.textContent = `${live ? 'Live' : 'Preview'} · ${place.domain || place.name}`;
     screen.textContent = '';
-    screen.classList.toggle('preview', !LIVE_EMBED);
-    if (LIVE_EMBED) {
+    screen.classList.toggle('preview', !live);
+    if (live) {
       const f = document.createElement('iframe');
       f.src = place.url; f.title = place.name;
       f.referrerPolicy = 'strict-origin-when-cross-origin';
@@ -163,7 +166,8 @@ const Interior = (() => {
       att = makeAttract(place);
       screen.appendChild(att.el);
       att.start();
-      note.textContent = `A preview of ${place.domain}. Use “Open ${place.domain}” for the live site.`;
+      note.textContent = place.url ? `A preview of ${place.domain}. Use “Open ${place.domain}” for the live site.`
+        : `${place.name} is offline while it is rebuilt. This is a preview.`;
     }
     root.hidden = false;
     root.classList.remove('jack'); void root.offsetWidth; root.classList.add('jack');

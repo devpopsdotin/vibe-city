@@ -22,7 +22,7 @@ const HUD = (() => {
     Object.assign(H, handlers);
     el.rail.innerHTML = STOPS.map((s, i) =>
       `<button type="button" data-travel="${s.p}" data-i="${i}"><i aria-hidden="true"></i><span>${esc(s.label)}</span></button>`).join('');
-    const anchors = STREET_PLACES.map((p) => ({ id: p.id, x: p.label.x, y: p.label.y, z: p.label.z, name: p.short || p.name, sub: p.domain || 'coming soon', color: p.color, p: p.stop }));
+    const anchors = STREET_PLACES.map((p) => ({ id: p.id, x: p.label.x, y: p.label.y, z: p.label.z, name: p.short || p.name, sub: p.domain || p.sub || 'coming soon', color: p.color, p: p.stop }));
     anchors.push({ id: 'blvd', x: 0, y: 4, z: -240, name: 'Bulevardul Vibe', sub: '', color: '#f2f0f7', p: 0.6, street: true });
     for (const a of anchors) {
       const b = document.createElement('button');
@@ -90,7 +90,7 @@ const HUD = (() => {
       const open = p.url ? `<a class="btn-ghost sm" href="${p.url}" target="_blank" rel="noopener">Open ${esc(p.domain)} ↗</a>` : '';
       return `<li class="dir-item" style="--pc:${p.color}">
         <div class="dir-row"><div class="dir-txt"><b>${esc(p.name)}</b>
-        <span class="mono">${esc(p.addr)}${p.domain ? ' · ' + esc(p.domain) : ''}</span><p>${esc(p.tagline)}</p></div></div>
+        <span class="mono">${esc(p.addr)}${p.domain ? ' · ' + esc(p.domain) : ''}${!p.url && p.status ? ' · ' + esc(p.status) : ''}</span><p>${esc(p.tagline)}</p></div></div>
         <div class="dir-actions"><button class="btn sm" data-go="${p.id}" type="button">Go there</button>${open}</div>${shops}</li>`;
     }).join('');
     const foot = $('dirFoot');
@@ -141,7 +141,9 @@ const HUD = (() => {
   function placeSheet(p) {
     if (p.kind === 'lot') return endSheet(p);
     const chips = (p.chips || []).map((c) => `<span class="chip">${esc(c)}</span>`).join('');
-    const actions = `<a class="btn" href="${p.url}" target="_blank" rel="noopener">Open ${esc(p.domain)} ↗</a><button class="btn-ghost" data-enter="${p.id}" type="button">Step inside</button>`;
+    const open = p.url ? `<a class="btn" href="${p.url}" target="_blank" rel="noopener">Open ${esc(p.domain)} ↗</a>`
+      : `<span class="btn off" aria-disabled="true">${esc(p.sub ? p.sub[0].toUpperCase() + p.sub.slice(1) : 'Offline')}</span>`;
+    const actions = `${open}<button class="btn-ghost" data-enter="${p.id}" type="button">Step inside</button>`;
     const shops = p.shops ? `<div class="shops"><span class="mini">Across the street · DevPops concept sites</span><div class="shop-row">${p.shops.map((id) => {
       const s = PLACE[id];
       return `<button class="shop-btn" data-enter="${id}" type="button" style="--pc:${s.color}">${esc(s.name)}</button>`;

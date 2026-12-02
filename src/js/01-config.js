@@ -73,7 +73,9 @@ const PLACES = [
   },
   {
     id: 'knights', kind: 'app', name: 'K9TS Knights Quest', short: 'Knights Quest',
-    domain: 'knights.quest', url: 'https://knights.quest',
+    // knights.quest is offline (the domain currently shows a parking page): no domain, no outbound link
+    // anywhere in the city until the app is back. Set domain/url again then.
+    domain: null, url: null, sub: 'back soon',
     addr: 'Bd. Vibe 3', side: -1, color: '#b14cff',
     kicker: 'Kubernetes game',
     tagline: 'Learn Kubernetes as a medieval RPG: solve real kubectl challenges in a simulated cluster.',
@@ -135,7 +137,7 @@ const DEVPOPS_SITE = {
   work: [
     { name: 'AgileState', meta: 'agilestate.run', status: 'Live product', href: 'https://agilestate.run', text: 'Real-time planning poker for agile teams.' },
     { name: 'Clockin', meta: 'clockin.devpops.in', status: 'Launching soon', text: 'A private time tracker for freelancers who bill in more than one currency.' },
-    { name: 'KnightsQuest', meta: 'knights.quest', status: 'Back soon', text: 'Learn Kubernetes as a medieval RPG. Being rebuilt.' },
+    { name: 'KnightsQuest', meta: 'Kubernetes RPG', status: 'Back soon', text: 'Learn Kubernetes as a medieval RPG. Being rebuilt.' },
     { name: 'PaidOnTime', meta: 'n8n workflow · €5', status: 'Available', href: 'https://devpops.gumroad.com/l/paidontime', text: 'Chases late invoices from a Google Sheet with reminders from your own Gmail.' },
   ],
   concept: 'Concept site · fictional business',
@@ -200,9 +202,9 @@ const DECOR = [
 
 // Street screens cycle through these. The first four advertise the apps in this city.
 const ADS = [
-  { color: '#f3e600', style: 'solid', kicker: 'DEVPOPS', big: 'WEBSITES\nFROM €25', small: 'LIVE IN 3 DAYS', foot: 'devpops.in' },
+  { color: '#f3e600', style: 'solid', kicker: 'DEVPOPS', big: 'MAKE\nSHIPPING\nROUTINE.', small: 'ENGINEERING STUDIO · BUCHAREST', foot: 'devpops.in' },
   { color: '#ff2a6d', style: 'card', kicker: 'AGILE STATE', big: 'ESTIMATE\nTOGETHER', small: 'PLANNING POKER · NO SIGNUP', foot: 'agilestate.run', card: '8' },
-  { color: '#b14cff', style: 'line', kicker: 'K9TS KNIGHTS QUEST', big: 'LEARN\nKUBERNETES', small: 'ONE QUEST AT A TIME', foot: 'knights.quest' },
+  { color: '#b14cff', style: 'line', kicker: 'K9TS KNIGHTS QUEST', big: 'LEARN\nKUBERNETES', small: 'BEING REBUILT', foot: 'BACK SOON' },
   { color: '#05d9e8', style: 'line', kicker: 'SERGIU POPA', big: 'NEED A\nDEVOPS\nENGINEER?', small: 'KUBERNETES · CI/CD · AUTOMATION', foot: 'sergiupopa.work' },
   { color: '#ff9f1c', style: 'line', kicker: 'NON-STOP', big: 'COVRIGI\nCALZI', small: 'COLȚ CU BD. VIBE', foot: 'SECTOR 7' },
   { color: '#ff3cac', style: 'line', kicker: 'NIGHT MARKET', big: 'RAMEN', small: 'DESCHIS PÂNĂ DIMINEAȚA', foot: 'BD. VIBE 9', jp: 'ラーメン' },
