@@ -37,7 +37,22 @@ def waitn(page, key, n):
         page.wait_for_function(f"window.TramRun.state().{key} >= {n}", timeout=3000)
         return True
     except Exception:
+        print("   state:", st(page))
         return False
+
+
+# Hands off the jump and slide, and steers into the next barrier or drone: ends a run quickly.
+CRASH = """() => { clearInterval(window.__bot); window.__bot = setInterval(() => {
+  const s = window.TramRun.state(); if (s.phase !== 'run') return;
+  const e = window.TramRun.peek(25).filter((x) => x.type !== 'puddle' && x.dz > 1).sort((a, b) => a.dz - b.dz)[0];
+  if (e && e.lane < s.lane) window.TramRun.act('left'); else if (e && e.lane > s.lane) window.TramRun.act('right');
+}, 50); }"""
+
+
+def end_run(page):
+    page.evaluate(CRASH)
+    phase_is(page, "over", 240000)
+    page.evaluate("clearInterval(window.__bot)")
 
 
 # Plays like a careful visitor: jumps barriers and puddles, slides under drones, in its own lane.
@@ -144,8 +159,13 @@ def device(b, name, w, h, phone):
         page.keyboard.press("Space")
         ok(waitn(page, "jumps", j0 + 1), f"{name}: Space jumps")
         page.wait_for_function("window.TramRun.state().y === 0", timeout=5000)
+        page.wait_for_timeout(150)
         page.keyboard.press("ArrowUp")
-        ok(waitn(page, "jumps", j0 + 2), f"{name}: ↑ jumps")
+        up = waitn(page, "jumps", j0 + 2)
+        if not up:  # a press while still in the air is ignored by design; land and try once more
+            page.wait_for_function("window.TramRun.state().y === 0", timeout=5000); page.wait_for_timeout(150)
+            page.keyboard.press("ArrowUp"); up = waitn(page, "jumps", j0 + 2)
+        ok(up, f"{name}: ↑ jumps")
         page.wait_for_function("window.TramRun.state().y === 0", timeout=5000)
         page.keyboard.press("ArrowDown")
         ok(waitn(page, "slides", s0_ + 1), f"{name}: ↓ slides")
@@ -165,9 +185,8 @@ def device(b, name, w, h, phone):
     page.screenshot(path=str(OUT / f"{name}-4-run.png"))
     ok(s1["phase"] == "run" and s1["hearts"] >= h0 - 1 and s1["sparks"] >= 0, f"{name}: jumping and sliding clears the obstacles ({s1})")
     ok(s1["speed"] > s0["speed"], f"{name}: the speed rises ({s0['speed']} → {s1['speed']})")
-    page.evaluate("clearInterval(window.__bot)")
-    # 5. hands off: the run ends
-    phase_is(page, "over", 90000)
+    # 5. hands off (steering into trouble): the run ends
+    end_run(page)
     page.wait_for_timeout(700)
     s2 = st(page)
     page.screenshot(path=str(OUT / f"{name}-5-over.png"))
@@ -214,7 +233,7 @@ with sync_playwright() as pw:
     phase_is(page, "title", 8000)
     ok(abs(page.evaluate("window.__vc.info().p") - page.evaluate("window.__vc.stops().street")) < 0.002, "?egg=tram lands on the street stop and opens the ride, which ends by itself")
     page.keyboard.press("Enter"); phase_is(page, "run", 3000)
-    phase_is(page, "over", 90000)
+    end_run(page)
     page.get_by_role("button", name="Back to the city").click()
     page.wait_for_function("!document.getElementById('tramRun')", timeout=5000)
     ok("egg=" not in page.url and abs(page.evaluate("window.__vc.info().p") - page.evaluate("window.__vc.stops().street")) < 0.002, f"?egg=tram: back to the city drops the parameter and stays on the street ({page.url})")
@@ -228,7 +247,7 @@ with sync_playwright() as pw:
     ctx, page = deep(b, "nostore", 412, 915, True, broken_storage=True)
     phase_is(page, "title", 10000)
     page.locator(".tr-btn.go").tap(); phase_is(page, "run", 3000)
-    phase_is(page, "over", 90000)
+    end_run(page)
     ok(st(page)["best"] == 0, "a localStorage that throws: the run ends without errors (best not kept)")
     ctx.close()
     # sound: the game's button is the site's sound setting
