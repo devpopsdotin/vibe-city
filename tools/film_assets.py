@@ -190,6 +190,11 @@ def stale(src, dst, force):
     return force or not dst.exists() or dst.stat().st_mtime < src.stat().st_mtime
 
 
+# Seconds of each idle loop's end that dissolve into its start. The street loop's tram leaves frame at
+# ~9.6 s of 10.04 s, so its dissolve has to start after that, or a ghost of the tram fades into the start.
+LOOP_XF = {"idle-street-loop": 0.4}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--clips", default=str(ROOT / "ai" / "clips"))
@@ -214,7 +219,7 @@ def main():
             if stale(src, dst, a.force):
                 # Seamless loop: play from XF on, then dissolve the last XF seconds into the first XF,
                 # so the file ends on the frame it starts with.
-                d, xf = probe_duration(ff, src), 0.75
+                d, xf = probe_duration(ff, src), LOOP_XF.get(src.stem, 0.75)
                 graph = (f"[0:v]trim=start={xf},setpts=PTS-STARTPTS,settb=AVTB,fps=24[a];[1:v]trim=end={xf},setpts=PTS-STARTPTS,settb=AVTB,fps=24[b];"
                          f"[a][b]xfade=transition=fade:duration={xf}:offset={d - 2 * xf:.3f}")
                 print("idle ", src.name, "→ H.264 loop")

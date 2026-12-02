@@ -128,7 +128,7 @@ const HUD = (() => {
     if (!next) return endSheet(null);
     const i = APPS.indexOf(next);
     return `${tab('Walking', i >= 0 ? `App ${i + 1} of ${APPS.length}` : 'Almost there')}${glitchTitle('h2', 'title', 'Next: ' + (next.short || next.name))}
-      <p><span data-dist>…</span> ahead on your ${next.side < 0 ? 'left' : 'right'}.${next.kicker ? ` <span class="dim">${esc(next.kicker)}.</span>` : ''}</p>`;
+      <p><span data-dist>…</span> ${next.side === 0 ? 'straight ahead' : `ahead on your ${next.side < 0 ? 'left' : 'right'}`}.${next.kicker ? ` <span class="dim">${esc(next.kicker)}.</span>` : ''}</p>`;
   }
   // The last stop is the closing card: who built the city and how to reach him.
   function endSheet(p) {
@@ -204,7 +204,7 @@ const HUD = (() => {
     else if (s.phase === 'descent') changed = setSheet('d:' + s.stage, descentSheet(s.stage));
     else if (s.active) changed = setSheet('p:' + s.active.id, placeSheet(s.active), s.active.color);
     else changed = setSheet('w:' + (s.next ? s.next.id : 'end'), walkSheet(s.next), s.next ? s.next.color : null);
-    if (changed && s.active) el.announce.textContent = `${s.active.name}, ${s.active.side < 0 ? 'on your left' : 'on your right'}.`;
+    if (changed && s.active) el.announce.textContent = `${s.active.name}, ${s.active.side === 0 ? 'straight ahead' : s.active.side < 0 ? 'on your left' : 'on your right'}.`;
     if (!s.active && s.next) {
       const d = el.sheet.querySelector('[data-dist]');
       if (d) d.textContent = `${Math.max(5, Math.round(s.nextDist / 5) * 5)} m`;
