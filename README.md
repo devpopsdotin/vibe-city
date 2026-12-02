@@ -326,6 +326,40 @@ after installing the config; Caddy gets it itself. Keep the DNS records for that
 in Cloudflare: Cloudflare's CDN terms for Free/Pro/Business let it "disable or limit your access to or use of the
 CDN" if you use it "without such Paid Services to serve video" (Service-Specific Terms, CDN section).
 
+## Tram Easter egg
+
+At the street stop a tram passes in the idle loop. A faint golden glint waits on the rails where it arrives,
+and while the tram is in frame a soft golden ring rides along on it, with no label (`src/js/12-egg.js`; for
+keyboard and screen readers it is a button named "Board the tram"). Boarding plays a 3.6 s ride inside the
+tram (the interior still with a slow push-in, rain on the windows and city lights sliding past; Skip, any key
+or a tap skips it) and opens **Night Line**, an endless runner on the tram rails of Bulevardul Vibe.
+
+- **Deep link:** `?egg=tram` lands on the street stop and boards at once (works in every mode).
+- **Nothing loads before boarding.** The page carries only the hotspot, the loader and a small hook in
+  `10-film.js` (`__vc.egg.view()` / `hold()`): +8.5 KB raw, +2.5 KB gzipped, no extra request. The game is
+  `src/egg/` (copied to `dist/egg/` by `build.js`) and is fetched on boarding: `tram-run.js` 58 KB (18 KB
+  gzipped), `egg.json`, `interior.webp` 206 KB. While it is open the footage player draws nothing and pauses
+  its idle loop, the page scroll is locked, and "Back to the city" returns to the same scroll position.
+- **The ride is data:** `egg.json` → `transition` (`still`, `clip`, `seconds`, `focus`, `push`). To swap in a
+  clip, put it in `src/egg/` and set `"clip": "ride.mp4"` (and `seconds`); the still stays its fallback. Game
+  tuning (`startSpeed`, `maxSpeed`, `accel`, `hearts`) is in `egg.json` → `game`.
+- **The game:** three lanes, speed rising from 12 to 29 m/s. Striped barriers (jump), hovering drones (slide),
+  puddles (jump, or splash and lose speed and the spark streak), pink vibe sparks (+10). Three hearts, score
+  (distance + sparks), best score in `localStorage` (`vc-tram-best`; a blocked storage just keeps no best).
+  The signs along the boulevard are the apps in `PLACES` (short name, colour, domain) plus the reserved lot's
+  stop label; nothing else is written on the street. Drawn on one 2D canvas in a simple perspective, no library.
+- **Controls:** ← → / A D lane, ↑ / W / Space jump, ↓ / S slide, P / Esc pause, M sound; on a phone swipe
+  (left, right, up, down) and tap to jump. Pause, Run again and Back to the city on screen.
+- **Sound:** the game's Sound button is the site's sound setting (`vc-sound`). The street's rain and music
+  keep playing under the game; its effects are a tiny synth, only when sound is on.
+- **Reduced motion:** no animated ride (straight to the title card), no shake, no speed lines.
+- **Phones:** touch devices draw at most ~1.25 MP; if frames run over 22 ms for two seconds the canvas drops
+  a resolution step. 60 fps at 412x915@3x and 1440x900 in Chromium and WebKit on an M-series Mac.
+- **Modes:** the hotspot needs the footage player (the tram is in its street idle loop). In `?mode=stills` and
+  under reduced motion no tram passes, so only the glint on the rails is there; `?mode=3d` has the deep link only.
+- **Art:** `ai/egg/interior.png` is the source of the ride still (`interior.webp`: 1600 px, WebP q72, made
+  with ffmpeg); the concept pictures the look was approved from are in `docs/egg/`.
+
 ## Test
 
 ```
@@ -340,6 +374,7 @@ cd tools && npm install --no-save three@0.128.0 @fontsource/teko @fontsource/cha
 .venv/bin/python functional.py out/ --mode stills
 .venv/bin/python charset_check.py                     # built pages declare UTF-8; ↗ · ș survive a charset-less server
 .venv/bin/python site_check.py                        # canonical / og / twitter use SITE.url; no stray addresses; no file over 25 MiB
+.venv/bin/python egg_check.py out/egg                 # tram Easter egg: hotspot, ?egg=tram, ride, game, back to the city
 .venv/bin/playwright install webkit && .venv/bin/python webkit_check.py out/webkit   # scrub + frame times in Safari's engine
 ```
 

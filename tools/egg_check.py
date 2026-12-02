@@ -1,0 +1,251 @@
+"""The tram Easter egg (src/js/12-egg.js, src/egg/): hotspot, deep link, ride, game, back to the city.
+
+    python3 egg_check.py <outdir>
+
+Desktop (1440x900, mouse and keys) and phone (412x915, touch and swipes). Checks that the page loads no
+egg file before the tram is boarded, that the hotspot sits on the street stop only, is keyboard-focusable
+and never stops the scroll ride, that ?egg=tram opens the ride and the game, that the controls work and a
+run can be played, ended and left, that "Back to the city" returns to the street stop, reduced motion,
+a localStorage that throws, and 0 console errors. Screenshots land in <outdir>. Exits non-zero on a failure.
+"""
+import sys, pathlib, json
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+from shoot import route, serve, launch, DIST
+from playwright.sync_api import sync_playwright
+
+OUT = pathlib.Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
+logs, fails = [], []
+T = 60000
+
+
+def ok(cond, msg):
+    print(("PASS " if cond else "FAIL ") + msg)
+    if not cond:
+        fails.append(msg)
+
+
+def st(page):
+    return page.evaluate("window.TramRun ? (({ frameMs, ...s }) => s)(window.TramRun.state()) : null")
+
+
+def phase_is(page, ph, timeout=T):
+    page.wait_for_function(f"window.TramRun && window.TramRun.state().phase === '{ph}'", timeout=timeout)
+
+
+def waitn(page, key, n):
+    try:
+        page.wait_for_function(f"window.TramRun.state().{key} >= {n}", timeout=3000)
+        return True
+    except Exception:
+        return False
+
+
+# Plays like a careful visitor: jumps barriers and puddles, slides under drones, in its own lane.
+BOT = """() => { window.__bot = setInterval(() => {
+  const s = window.TramRun.state(); if (s.phase !== 'run') return;
+  const near = window.TramRun.peek(s.speed * 0.5).filter((e) => e.lane === s.lane && e.dz > 0).sort((a, b) => a.dz - b.dz)[0];
+  if (!near) return;
+  if ((near.type === 'barrier' || near.type === 'puddle') && near.dz < s.speed * 0.3 && s.y === 0) window.TramRun.act('jump');
+  if (near.type === 'drone' && near.dz < s.speed * 0.3 && !s.slide && s.y === 0) window.TramRun.act('slide');
+}, 16); }"""
+
+
+def swipe(page, cdp, x0, y0, x1, y1):
+    pts = [(x0 + (x1 - x0) * k / 6, y0 + (y1 - y0) * k / 6) for k in range(7)]
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": pts[0][0], "y": pts[0][1]}]})
+    for x, y in pts[1:]:
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x, "y": y}]})
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+
+
+def device(b, name, w, h, phone):
+    print(f"--- {name} {w}x{h}")
+    ctx = b.new_context(viewport={"width": w, "height": h}, device_scale_factor=2 if phone else 1, is_mobile=phone, has_touch=phone)
+    page = ctx.new_page()
+    route(page, logs)
+    reqs = []
+    page.on("request", lambda r: reqs.append(r.url))
+    egg_reqs = lambda: [u for u in reqs if "/egg/" in u]
+    # 1. a normal visit: no egg file is fetched, the hotspot shows at the street stop only
+    page.goto(serve())
+    page.wait_for_function("window.__vc && window.__vc.ready", timeout=T)
+    S = page.evaluate("window.__vc.stops()")
+    page.evaluate(f"window.__vc.setP({S['devpops']})"); page.evaluate("window.__vc.settle(30000)"); page.wait_for_timeout(400)
+    ok(page.locator("#tramEgg").is_hidden(), f"{name}: no hotspot away from the street stop")
+    page.evaluate(f"window.__vc.setP({S['street']})"); page.evaluate("window.__vc.settle(30000)"); page.wait_for_timeout(400)
+    hot = page.locator("#tramEgg")
+    ok(hot.is_visible() and hot.get_attribute("aria-label") and not hot.inner_text().strip(), f"{name}: a hotspot with an accessible name and no visible label waits at the street stop")
+    page.wait_for_function("window.__vc.info().idle.street && window.__vc.info().idle.street.w === 1", timeout=T)
+    page.wait_for_function("document.getElementById('tramEgg').classList.contains('live')", timeout=15000, polling=50)
+    page.wait_for_function("Math.abs(window.__vc.info().idle.street.t - 4.4) < 0.15", timeout=15000, polling=16)
+    box = hot.bounding_box()
+    ok(box is not None and box["x"] + box["width"] / 2 < w and box["y"] < h * 0.8, f"{name}: the hotspot follows the tram while it passes ({box})")
+    page.screenshot(path=str(OUT / f"{name}-1-hotspot.png"))
+    ok(not egg_reqs() and not page.evaluate("!!window.TramRun"), f"{name}: the page loads no egg file and no game code before boarding")
+    hot.focus()
+    ok(page.evaluate("document.activeElement && document.activeElement.id") == "tramEgg", f"{name}: the hotspot takes keyboard focus")
+    # the ride is never blocked: scrolling past the stop still works with the hotspot up
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2) if not phone else None
+    page.mouse.wheel(0, 600) if not phone else page.evaluate("window.scrollBy(0, 600)")
+    page.wait_for_function(f"window.__vc.info().p > {S['street']} + 0.004", timeout=8000)
+    ok(page.locator("#tramEgg").is_hidden() or not page.evaluate("document.getElementById('tramEgg').classList.contains('live')"), f"{name}: scrolling over the hotspot moves on down the street")
+    page.evaluate(f"window.__vc.setP({S['street']})"); page.evaluate("window.__vc.settle(30000)"); page.wait_for_timeout(500)
+    # 2. board: click (desktop) or tap (phone) the hotspot
+    y_before = page.evaluate("scrollY")
+    hb = page.locator("#tramEgg").bounding_box()
+    if phone:
+        page.touchscreen.tap(hb["x"] + hb["width"] / 2, hb["y"] + hb["height"] / 2)
+    else:
+        page.locator("#tramEgg").click()
+    page.wait_for_function("window.TramRun && window.TramRun.state().ride", timeout=T)
+    page.wait_for_timeout(700)
+    page.screenshot(path=str(OUT / f"{name}-2-ride.png"))
+    got = sorted(u.rsplit("/", 1)[-1] for u in egg_reqs())
+    ok(got == ["egg.json", "interior.webp", "tram-run.js"], f"{name}: boarding fetches the egg files {got}")
+    ok(page.evaluate("document.documentElement.classList.contains('locked') && window.__vc.egg.held"), f"{name}: the city is paused and locked under the game")
+    if phone:
+        page.touchscreen.tap(w / 2, h / 2)
+    else:
+        page.keyboard.press("Space")
+    phase_is(page, "title", 3000)
+    ok(True, f"{name}: the ride is skippable")
+    page.wait_for_timeout(600)
+    page.screenshot(path=str(OUT / f"{name}-3-title.png"))
+    # 3. run: controls
+    if phone:
+        page.locator(".tr-btn.go").tap()
+    else:
+        page.keyboard.press("Enter")
+    phase_is(page, "run", 3000)
+    s0 = st(page)
+    ok(s0["hearts"] == 3 and s0["lane"] == 1, f"{name}: a run starts in the middle lane with three hearts")
+    if phone:
+        cdp = ctx.new_cdp_session(page)
+        swipe(page, cdp, w * 0.6, h * 0.6, w * 0.3, h * 0.6); page.wait_for_timeout(150)
+        ok(st(page)["lane"] == 0, f"{name}: swipe left changes lane")
+        swipe(page, cdp, w * 0.3, h * 0.6, w * 0.6, h * 0.6); page.wait_for_timeout(150)
+        ok(st(page)["lane"] == 1, f"{name}: swipe right changes lane back")
+        j0 = st(page)["jumps"]
+        swipe(page, cdp, w * 0.5, h * 0.7, w * 0.5, h * 0.45)
+        ok(waitn(page, "jumps", j0 + 1), f"{name}: swipe up jumps")
+        page.wait_for_function("window.TramRun.state().y === 0", timeout=5000)
+        s0_ = st(page)["slides"]
+        swipe(page, cdp, w * 0.5, h * 0.45, w * 0.5, h * 0.7)
+        ok(waitn(page, "slides", s0_ + 1), f"{name}: swipe down slides")
+        page.wait_for_function("!window.TramRun.state().slide", timeout=5000)
+        page.touchscreen.tap(w * 0.5, h * 0.6)
+        ok(waitn(page, "jumps", j0 + 2), f"{name}: a tap jumps")
+    else:
+        page.keyboard.press("ArrowLeft"); page.wait_for_timeout(150)
+        ok(st(page)["lane"] == 0, f"{name}: ← changes lane")
+        page.keyboard.press("KeyD"); page.wait_for_timeout(150)
+        ok(st(page)["lane"] == 1, f"{name}: D changes lane back")
+        j0, s0_ = st(page)["jumps"], st(page)["slides"]
+        page.keyboard.press("Space")
+        ok(waitn(page, "jumps", j0 + 1), f"{name}: Space jumps")
+        page.wait_for_function("window.TramRun.state().y === 0", timeout=5000)
+        page.keyboard.press("ArrowUp")
+        ok(waitn(page, "jumps", j0 + 2), f"{name}: ↑ jumps")
+        page.wait_for_function("window.TramRun.state().y === 0", timeout=5000)
+        page.keyboard.press("ArrowDown")
+        ok(waitn(page, "slides", s0_ + 1), f"{name}: ↓ slides")
+        page.wait_for_timeout(500)
+        page.keyboard.press("KeyP")
+        phase_is(page, "paused", 2000)
+        d0 = st(page)["dist"]; page.wait_for_timeout(500)
+        ok(st(page)["dist"] == d0, f"{name}: P pauses the run")
+        page.keyboard.press("Escape")
+        phase_is(page, "run", 2000)
+        ok(True, f"{name}: Escape resumes")
+    # 4. play a while with the careful bot: obstacles can be cleared by jumping and sliding
+    page.evaluate(BOT)
+    h0, d0 = st(page)["hearts"], st(page)["dist"]
+    page.wait_for_function(f"window.TramRun.state().dist > {d0 + 160} || window.TramRun.state().phase !== 'run'", timeout=120000)
+    s1 = st(page)
+    page.screenshot(path=str(OUT / f"{name}-4-run.png"))
+    ok(s1["phase"] == "run" and s1["hearts"] >= h0 - 1 and s1["sparks"] >= 0, f"{name}: jumping and sliding clears the obstacles ({s1})")
+    ok(s1["speed"] > s0["speed"], f"{name}: the speed rises ({s0['speed']} → {s1['speed']})")
+    page.evaluate("clearInterval(window.__bot)")
+    # 5. hands off: the run ends
+    phase_is(page, "over", 90000)
+    page.wait_for_timeout(700)
+    s2 = st(page)
+    page.screenshot(path=str(OUT / f"{name}-5-over.png"))
+    best = page.evaluate("localStorage.getItem('vc-tram-best')")
+    ok(s2["hearts"] == 0 and best is not None and int(best) >= s2["score"] > 0, f"{name}: the run ends, best score kept ({s2['score']}, best {best})")
+    ok(page.get_by_role("button", name="Run again").is_visible() and page.get_by_role("button", name="Back to the city").is_visible(), f"{name}: game over offers Run again and Back to the city")
+    (page.get_by_role("button", name="Run again").tap() if phone else page.get_by_role("button", name="Run again").click())
+    phase_is(page, "run", 3000)
+    ok(st(page)["hearts"] == 3 and st(page)["score"] < 20, f"{name}: Run again starts a fresh run")
+    # 6. back to the city, at the stop the visitor left
+    if phone:
+        page.locator(".tr-tools .tr-btn", has_text="Pause").tap()
+    else:
+        page.locator(".tr-tools .tr-btn", has_text="Pause").click()
+    phase_is(page, "paused", 2000)
+    (page.get_by_role("button", name="Back to the city").tap() if phone else page.get_by_role("button", name="Back to the city").click())
+    page.wait_for_function("!document.getElementById('tramRun') && !window.__vc.egg.held", timeout=5000)
+    page.wait_for_timeout(300)
+    ok(abs(page.evaluate("scrollY") - y_before) < 2 and abs(page.evaluate("window.__vc.info().p") - S["street"]) < 0.002, f"{name}: Back to the city returns to the street stop")
+    ok(not page.evaluate("document.documentElement.classList.contains('locked')"), f"{name}: scrolling is unlocked again")
+    page.wait_for_function("window.__vc.info().idle.street && window.__vc.info().idle.street.playing", timeout=10000)
+    ok(True, f"{name}: the street comes back to life (idle loop plays again)")
+    ctx.close()
+
+
+def deep(b, name, w, h, phone, reduced=False, broken_storage=False):
+    ctx = b.new_context(viewport={"width": w, "height": h}, is_mobile=phone, has_touch=phone, reduced_motion="reduce" if reduced else "no-preference")
+    page = ctx.new_page()
+    route(page, logs)
+    if broken_storage:
+        page.add_init_script("Object.defineProperty(window, 'localStorage', { get() { throw new Error('denied'); } });")
+    page.goto(serve() + "?egg=tram")
+    page.wait_for_function("window.TramRun", timeout=T)
+    return ctx, page
+
+
+with sync_playwright() as pw:
+    b = launch(pw)
+    device(b, "desk", 1440, 900, False)
+    device(b, "phone", 412, 915, True)
+    # deep link, played through on its own: the ride ends by itself, the run ends, back to the street
+    ctx, page = deep(b, "deep", 1440, 900, False)
+    page.wait_for_function("window.TramRun.state().ride", timeout=T)
+    phase_is(page, "title", 8000)
+    ok(abs(page.evaluate("window.__vc.info().p") - page.evaluate("window.__vc.stops().street")) < 0.002, "?egg=tram lands on the street stop and opens the ride, which ends by itself")
+    page.keyboard.press("Enter"); phase_is(page, "run", 3000)
+    phase_is(page, "over", 90000)
+    page.get_by_role("button", name="Back to the city").click()
+    page.wait_for_function("!document.getElementById('tramRun')", timeout=5000)
+    ok("egg=" not in page.url and abs(page.evaluate("window.__vc.info().p") - page.evaluate("window.__vc.stops().street")) < 0.002, f"?egg=tram: back to the city drops the parameter and stays on the street ({page.url})")
+    ctx.close()
+    # reduced motion: no animated ride, straight to the game's title
+    ctx, page = deep(b, "reduced", 1280, 800, False, reduced=True)
+    phase_is(page, "title", 10000)
+    ok(page.locator(".tr-ride").count() == 0, "reduced motion skips the animated ride and offers the game")
+    ctx.close()
+    # a localStorage that throws: the game still runs and ends
+    ctx, page = deep(b, "nostore", 412, 915, True, broken_storage=True)
+    phase_is(page, "title", 10000)
+    page.locator(".tr-btn.go").tap(); phase_is(page, "run", 3000)
+    phase_is(page, "over", 90000)
+    ok(st(page)["best"] == 0, "a localStorage that throws: the run ends without errors (best not kept)")
+    ctx.close()
+    # sound: the game's button is the site's sound setting
+    ctx, page = deep(b, "sound", 1280, 800, False)
+    phase_is(page, "title", 10000)
+    page.keyboard.press("Enter"); phase_is(page, "run", 3000)
+    page.locator(".tr-tools .tr-btn", has_text="Sound").click()
+    page.wait_for_timeout(300)
+    ok(page.evaluate("localStorage.getItem('vc-sound')") == "1" and page.locator("#soundBtn").get_attribute("aria-pressed") == "true", "the game's sound button turns the site's sound on (and is remembered)")
+    page.keyboard.press("KeyM"); page.wait_for_timeout(300)
+    ok(page.evaluate("localStorage.getItem('vc-sound')") == "0", "M mutes it again")
+    ctx.close()
+    b.close()
+
+sizes = {p.name: p.stat().st_size for p in sorted((DIST / "egg").iterdir())}
+print("egg files:", json.dumps(sizes), f"total {sum(sizes.values()) / 1024:.1f} KB")
+errs = [l for l in logs if "error" in l.lower()]
+print("console errors:", len(errs)); [print("  ", e[:300]) for e in errs[:10]]
+print("ALL PASS (egg)" if not fails and not errs else f"{len(fails)} FAILED")
+sys.exit(1 if fails or errs else 0)

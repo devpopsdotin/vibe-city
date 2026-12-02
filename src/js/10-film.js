@@ -483,6 +483,8 @@ function bootFilm() {
     requestAnimationFrame(frame);
     const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
     last = now; T += dt;
+    // The tram Easter egg (12-egg.js) covers the screen: draw nothing, keep the sound mix running.
+    if (eggHeld) { Sound.set(lastShown ? lastShown.alt : 0, null, T, null); return; }
 
     if (state.travel) {
       const tr = state.travel, k = clamp((now - tr.t0) / tr.dur, 0, 1);
@@ -583,7 +585,7 @@ function bootFilm() {
     if (!window.__vc.ready && stillImg(FILM.stops[order[0]].still)) { window.__vc.ready = true; dirty = true; }
     if (T - lastJobsAt > 0.5) { lastJobsAt = T; nextJobs(); }
   }
-  let lastJobsAt = 0;
+  let lastJobsAt = 0, eggHeld = false;
 
   // Has the frame for the current playhead been drawn with its final assets?
   function settled() {
@@ -606,6 +608,21 @@ function bootFilm() {
     exit() { exitInterior(); },
     finish() { if (state.ov) state.ov.t = state.ov.dur; },
     glitch(v) { G.end = v ? T + 99 : 0; },
+    // For the tram Easter egg (12-egg.js): what is on screen while resting at a stop, and a pause while it plays.
+    egg: {
+      view() {
+        const it = lastShown && lastShown.it;
+        if (!it || it.kind !== 'hold' || state.ov || state.inside || state.travel || eggHeld || Math.abs(pS - readP()) > 1e-4) return null;
+        const r = it.idle, v = r && r.v, f = it.stop.focus;
+        return { stop: it.id, vw: VW, sh: SH, idle: v && r.w > 0 ? { t: v.currentTime, w: r.w, rect: fit(v.videoWidth || 1280, v.videoHeight || 720, REST, f[0], f[1]) } : null, rect: lastShown.rect };
+      },
+      hold(on) {
+        eggHeld = !!on;
+        if (on) { state.travel = null; for (const h of items) if (h.idle && h.idle.playing) { h.idle.playing = false; h.idle.w = 0; h.idle.v.pause(); } }
+        else { dirty = true; movedAt = T; }
+      },
+      get held() { return eggHeld; },
+    },
     settle(timeout) {
       const t0 = performance.now(), lim = timeout || 20000;
       return new Promise((res) => {

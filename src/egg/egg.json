@@ -1,0 +1,15 @@
+{
+  "transition": {
+    "still": "interior.webp",
+    "clip": null,
+    "seconds": 3.6,
+    "focus": [0.5, 0.52],
+    "push": 1.14
+  },
+  "game": {
+    "startSpeed": 12,
+    "maxSpeed": 29,
+    "accel": 0.16,
+    "hearts": 3
+  }
+}
