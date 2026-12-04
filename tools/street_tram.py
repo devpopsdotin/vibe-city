@@ -205,7 +205,7 @@ def draw_side(Ht=512):
         # the shadowed gap under the body between the bogies
         gap = alpha[T_(1.0):, x0:x1]
         img[T_(1.0):, x0:x1][gap == 0] = PAL['under']
-        gap[gap == 0] = 0.55
+        gap[gap == 0] = 0.35
     # panel seams under every window pillar, rain running down the paint, grime toward the skirt
     for c0, c1 in cars:
         s_ = c0 + 0.9
@@ -672,6 +672,10 @@ class Street:
         rprem = cv2.GaussianBlur(rprem, (0, 0), sigmaX=1.0 + k * 0.3, sigmaY=1.5 + k)
         horizon = int(V0 * RS)
         rprem[:horizon] = 0
+        # the wet road mirrors what is near the wheels best: fade the reflection with distance below them
+        yg = (V0 + F * EYE / max(z, 1.0)) * RS
+        fall = np.exp(-np.clip(np.arange(self.H, dtype=np.float32) - yg, 0, None) / (F * RS * 1.3 / max(z, 1.0)))
+        rprem *= fall[:, None, None]
         if w_model < 1:
             self.sprite_layer(z, x, canvas, 1 - w_model)
         # contact shadow under the body
@@ -679,7 +683,7 @@ class Street:
         zs = max(z, 0.7)
         q = [proj(x - TW / 2 - 0.1, 0, zs), proj(x + TW / 2 + 0.1, 0, zs), proj(x + TW / 2 + 0.1, 0, zs + LEN), proj(x - TW / 2 - 0.1, 0, zs + LEN)]
         cv2.fillPoly(sh, [np.round(np.array(q) * 4).astype(np.int32)], 1.0, cv2.LINE_AA, 2)
-        sh = cv2.GaussianBlur(sh, (0, 0), 2 + 0.25 * F * RS / max(z, 2))[..., None] * 0.25 * w_model
+        sh = cv2.GaussianBlur(sh, (0, 0), 2 + 0.25 * F * RS / max(z, 2))[..., None] * 0.16 * w_model
         canvas *= 1 - sh
         canvas[:] = canvas * (1 - rprem[..., 3:]) + rprem[..., :3]
         canvas[:] = canvas * (1 - a) + rgb * a
