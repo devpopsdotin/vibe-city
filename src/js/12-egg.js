@@ -1,8 +1,8 @@
 // ============================================================================
 // Tram Easter egg, the part that ships with the page: a discreet hotspot on the
 // tram of the street stop's idle loop, the ?egg=tram deep link, and a loader.
-// The game itself (egg/tram-run.js, egg/egg.json, the interior still) is only
-// fetched once the tram is clicked; see src/egg/ and README, "Tram Easter egg".
+// The game itself (egg/tram-run.js, a run mode, its pixel art, the interior still)
+// is only fetched once the tram is clicked; see src/egg/ and README, "Tram Easter egg".
 // ============================================================================
 (() => {
   const html = document.documentElement;
@@ -72,7 +72,7 @@
   async function start() {
     if (loading || open) return;
     loading = true;
-    const y = window.scrollY, f = film();
+    const y = window.scrollY, f = film(), q = new URLSearchParams(location.search);
     if (f) f.hold(true);
     html.classList.add('locked', 'egg-on');
     btn.hidden = true;
@@ -85,7 +85,10 @@
       window.scrollTo(0, y);
       if (f) f.hold(false);
       veil.remove();
-      try { const u = new URL(location.href); if (u.searchParams.has('egg')) { u.searchParams.delete('egg'); history.replaceState(null, '', u.href); } } catch (e) { /* ignore */ }
+      try {
+        const u = new URL(location.href);
+        if (u.searchParams.has('egg')) { u.searchParams.delete('egg'); u.searchParams.delete('run'); history.replaceState(null, '', u.href); }
+      } catch (e) { /* ignore */ }
       shown = '';
     };
     try {
@@ -95,7 +98,7 @@
       const lot = PLACE.lot, lotStop = STOPS.find((s) => s.id === 'lot');
       if (lot && lotStop) apps.push({ name: lotStop.label, color: lot.color, domain: null });
       await window.TramRun.open({
-        base, reduceMotion, signs: apps, site: SITE.name, veil,
+        base, reduceMotion, run: q.get('egg') === 'tram' ? q.get('run') : null, signs: apps, site: SITE.name, veil,
         sound: { get on() { return Sound.on; }, toggle() { const on = Sound.toggle(); HUD.setSound(on); return on; } },
         close: () => { done(); requestAnimationFrame(() => { if (!btn.hidden) btn.focus({ preventScroll: true }); }); },
       });
@@ -105,7 +108,7 @@
     } finally { loading = false; }
   }
 
-  // ?egg=tram: land on the street stop and board at once (for testing and sharing)
+  // ?egg=tram: land on the street stop and board at once (for testing and sharing); &run=side or &run=rail picks the run
   if (new URLSearchParams(location.search).get('egg') === 'tram') {
     const go = () => {
       if (!(window.__vc && window.__vc.ready)) { setTimeout(go, 100); return; }

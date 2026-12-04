@@ -84,3 +84,10 @@ Known footage issues (v2, checked frame by frame and at every seam):
 pictures the owner approved the egg from (the others are in `docs/egg/`). `src/egg/interior.webp` is made from
 it (1600 px wide, WebP q72, ffmpeg) and is the still of the ride into the game; see the main README,
 "Tram Easter egg".
+
+`egg/pixel/` (all 2688x1520): the pixel art of the game, as made. `side-street-strip.png` (shopfronts with
+blank neon sign frames, pavement, rails; it tiles), `far-sky-skyline.png` (the far layer), `behind-boulevard.png`
+(the rail run's backdrop), `sprites-side.png` and `sprites-side-extra-tram-lamp.png` (side-view runner poses,
+obstacles, sparks, hearts, the tram and a lamp post), `sprites-behind.png` (back-view runner poses, obstacles,
+sparks, the tram's rear). `target-side.png` and `target-behind.png` are the two layouts the owner picked both of.
+`tools/egg_pixel.py` turns them into `src/egg/px/`.
