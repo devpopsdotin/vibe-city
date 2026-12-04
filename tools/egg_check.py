@@ -447,11 +447,14 @@ def scroll_ride(b, name, w, h, phone):
     page.wait_for_function("window.__vc && window.__vc.ready", timeout=T)
     total = page.evaluate("document.documentElement.scrollHeight - innerHeight")
     page.mouse.move(w * 0.6, h * 0.45)
-    # the nudge, timed in the page: how long "A tram is waiting…" is on screen, and how many times it comes up
-    page.evaluate("""() => { const g = document.getElementById('tramSign'), m = document.getElementById('tramEgg'); window.__nudge = { ms: 0, runs: 0, on: false };
-      let t = performance.now(); setInterval(() => { const now = performance.now(), n = window.__nudge;
-        const on = (!g.hidden && g.classList.contains('nudge')) || (!m.hidden && m.classList.contains('nudge'));
-        if (on) n.ms += now - t; if (on && !n.on) n.runs++; n.on = on; t = now; }, 50); }""")
+    # the nudge, timed in the page: when "A tram is waiting…" comes up and goes, and how many times
+    page.evaluate("""() => { const g = document.getElementById('tramSign'), m = document.getElementById('tramEgg'); const n = window.__nudge = { edges: [], on: false };
+      const look = () => { const on = (!g.hidden && g.classList.contains('nudge')) || (!m.hidden && m.classList.contains('nudge'));
+        if (on !== n.on) { n.on = on; n.edges.push([on, performance.now()]); } };
+      const mo = new MutationObserver(look); for (const e of [g, m]) mo.observe(e, { attributes: true, attributeFilter: ['class', 'hidden'] }); }""")
+
+    def snap(path):
+        page.screenshot(path=path)
     steps, bad, street, shots, boarded = 100, [], 0, set(), False
     for i in range(steps + 4):
         page.mouse.wheel(0, total / steps)  # about 1 % of the ride every 0.2 s: the whole ride in ~20 s
@@ -463,13 +466,13 @@ def scroll_ride(b, name, w, h, phone):
             continue
         street += 1
         if s["nudge"] and (s["sign"] or s["mark"]) and "nudge" not in shots:
-            page.screenshot(path=str(OUT / f"scroll-{name}-{w}x{h}-nudge.png")); shots.add("nudge")
+            snap(str(OUT / f"scroll-{name}-{w}x{h}-nudge.png")); shots.add("nudge")
         if s["item"] == "hold:street":
             # the street stop: the in-scene marker shows at once, scrolling or not, and the sign gives way to it
             if not s["mark"] or s["sign"]:
                 bad.append((round(s["p"], 4), s["item"], f"street stop: marker {bool(s['mark'])}, sign {bool(s['sign'])}"))
             elif "handoff" not in shots:
-                page.screenshot(path=str(OUT / f"scroll-{name}-{w}x{h}-street-handoff.png")); shots.add("handoff")
+                snap(str(OUT / f"scroll-{name}-{w}x{h}-street-handoff.png")); shots.add("handoff")
             continue
         g = s["sign"]
         why = []
@@ -490,7 +493,7 @@ def scroll_ride(b, name, w, h, phone):
         if why:
             bad.append((round(s["p"], 4), s["item"], ", ".join(why)))
         if s["item"].startswith("seg:devpops>") and g and "between" not in shots:
-            page.screenshot(path=str(OUT / f"scroll-{name}-{w}x{h}-between-buildings.png")); shots.add("between")
+            snap(str(OUT / f"scroll-{name}-{w}x{h}-between-buildings.png")); shots.add("between")
         # board mid-scroll, between two buildings, and come back to the same place
         if not boarded and s["item"].startswith("seg:agilestate>") and g:
             boarded = True
@@ -515,9 +518,13 @@ def scroll_ride(b, name, w, h, phone):
             ok(abs(y1 - y0) < 2 and page.evaluate("window.__vc.info().item").startswith("seg:agilestate>"), f"{name}: Back to the city returns to the same scroll position ({y0} → {y1})")
             page.mouse.move(w * 0.6, h * 0.45)
     nd = page.evaluate("window.__nudge")
+    ons = [t for on, t in nd["edges"] if on]
+    offs = [t for on, t in nd["edges"] if not on]
+    nd["runs"] = len(ons)
+    nd["ms"] = offs[0] - ons[0] if ons and offs else -1
     ok(street >= 50, f"{name}: the wheel ride reaches the end of the street ({street} samples at street level, p {s['p']:.3f})")
     ok(not bad, f"{name}: from street level on, one way in is always up: the marker at the street stop, the sign elsewhere, whole, >= 44 px, on top and clear of the HUD ({len(bad)} bad: {bad[:3]})")
-    ok(nd["runs"] == 1 and 3000 <= nd["ms"] <= 6500, f"{name}: \"A tram is waiting…\" shows once while scrolling, for ~4 s ({nd['ms'] / 1000:.1f} s, {nd['runs']} time)")
+    ok(nd["runs"] == 1 and 3000 <= nd["ms"] <= 5500, f"{name}: \"A tram is waiting…\" shows once while scrolling, for ~4 s ({nd['ms'] / 1000:.1f} s, {nd['runs']} time)")
     ok(page.evaluate("sessionStorage.getItem('vc-tram-nudged')") == "1", f"{name}: the nudge is remembered for the visit")
     page.evaluate("window.scrollTo(0, 0)"); page.wait_for_timeout(300)
     page.evaluate(f"window.__vc.setP({page.evaluate('window.__vc.stops()')['knights']})"); page.wait_for_timeout(1500)
