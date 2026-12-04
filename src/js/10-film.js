@@ -678,13 +678,18 @@ function bootFilm() {
       });
     },
     // For tools/motion_check.py: how far the cached picture is from the clip's current frame (mean abs RGB, 0-255).
+    // The video is first copied at full size, exactly as the cache was, and both copies are then shrunk the same
+    // way: headless Chromium shrinks a <video> with another filter than a canvas (mean difference ~12 on one frame).
     frameCheck() {
       const c = frameCache.c;
       if (!c || !c.v || c.v.seeking || c.v.readyState < 2) return null;
+      const w = frameCache.cv.width, h = frameCache.cv.height;
+      const full = document.createElement('canvas'); full.width = w; full.height = h;
+      full.getContext('2d', { alpha: false }).drawImage(c.v, 0, 0, w, h);
       const k = document.createElement('canvas'); k.width = 64; k.height = 36;
       const kx = k.getContext('2d', { willReadFrequently: true });
       kx.drawImage(frameCache.cv, 0, 0, 64, 36); const a = kx.getImageData(0, 0, 64, 36).data;
-      kx.drawImage(c.v, 0, 0, 64, 36); const b = kx.getImageData(0, 0, 64, 36).data;
+      kx.drawImage(full, 0, 0, 64, 36); const b = kx.getImageData(0, 0, 64, 36).data;
       let d = 0; for (let i = 0; i < a.length; i += 4) d += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
       return { clip: c.name, frame: frameCache.f, have: c.have, diff: +(d / (a.length / 4) / 3).toFixed(2) };
     },
