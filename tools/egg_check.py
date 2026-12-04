@@ -397,7 +397,9 @@ def findable(b, name, w, h, phone):
         ok(page.evaluate(tip)["op"] > 0.95, f"{name}: hovering shows the label")
     page.screenshot(path=str(OUT / f"marker-{name}-{w}x{h}-label.png"))
     ok(not [u for u in page.reqs if "/egg/" in u] and not page.evaluate("!!window.TramRun"), f"{name}: nothing of the game is fetched before boarding")
-    # it boards: a tap on a touch screen, a click otherwise
+    # it boards: a tap on a touch screen, a click otherwise (while it waits on the rails, not mid-glide to the tram)
+    page.wait_for_function("(({ t }) => t > 0.3 && t < 2.2)(window.__vc.info().idle.street)", timeout=12000, polling=50)
+    page.wait_for_timeout(400)
     hb = page.locator("#tramEgg").bounding_box()
     (page.touchscreen.tap if phone else page.mouse.click)(hb["x"] + hb["width"] / 2, hb["y"] + hb["height"] / 2)
     page.wait_for_function("window.TramRun && window.TramRun.state().ride !== undefined", timeout=T)
