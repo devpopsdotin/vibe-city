@@ -9,6 +9,9 @@ const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) 
 const easeIn = (t) => t * t * t;
 const easeOut = (t) => 1 - Math.pow(1 - t, 3);
 const damp = (a, b, k, dt) => lerp(a, b, 1 - Math.exp(-k * dt));
+// Address of a file under film/ (clips/…, stills/…, audio/…): with ?v=<content hash> from the build (FILM_V,
+// build.js), so a changed file never comes from a browser cache that holds the old one under the same name.
+const filmUrl = (rel) => FILM.assets + rel + (FILM_V[rel] ? '?v=' + FILM_V[rel] : '');
 const reduceMotion = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
 
 function rng(seed) {

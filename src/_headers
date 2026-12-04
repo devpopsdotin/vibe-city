@@ -20,13 +20,13 @@
 /vibe-city.html
   Content-Type: text/html; charset=utf-8
 
-# Clips, stills, audio, share card: 30 days. Names carry no hash, so a clip replaced under the same
-# name reaches returning visitors when their copy expires; rename it to force it sooner.
+# Clips, stills, audio: 30 days. The page asks for them as film/<path>?v=<content hash> (build.js, filmUrl()),
+# so a file that changes gets a new address and is never mixed with an old cached copy. Only versioned
+# addresses may be long-cached: share.jpg is fetched by its bare name (og:image), so it keeps the default
+# revalidation, and so do egg/ and manifest.json.
 /film/clips/*
   Cache-Control: public, max-age=2592000
 /film/stills/*
   Cache-Control: public, max-age=2592000
 /film/audio/*
-  Cache-Control: public, max-age=2592000
-/film/share.jpg
   Cache-Control: public, max-age=2592000

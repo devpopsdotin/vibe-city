@@ -14,7 +14,24 @@ const cat = (dir) => fs.readdirSync(dir).filter((f) => f.endsWith('.js')).sort()
   .map((f) => `// ---- ${path.relative(path.join(__dirname, 'src', 'js'), path.join(dir, f))} ----\n${fs.readFileSync(path.join(dir, f), 'utf8')}`).join('\n');
 const jsDir = path.join(__dirname, 'src', 'js');
 const js = `${cat(jsDir)}\n// ---- 3d/ (Three.js city, ?mode=3d) ----\nfunction bootCity3D() {\n${cat(path.join(jsDir, '3d'))}\n}`;
-const bundle = `(function () {\n'use strict';\n${js}\n})();`;
+// Versioned film addresses. The media under dist/film/ are served with a 30-day max-age (src/_headers) and keep
+// their names across footage versions, so a browser that cached an older clip or still would keep showing it.
+// Every file there gets a short hash of its content, and the page asks for film/<path>?v=<hash> (filmUrl() in
+// 02-util.js): a changed file gets a new address that no cache has seen, an unchanged one keeps its address and
+// stays cached. Built from the files tools/film_assets.py wrote (run it first; without dist/film the table is empty
+// and the page uses the bare names). manifest.json is left out: it is fetched by its name and always revalidates.
+const crypto = require('crypto');
+const filmDir = path.join(__dirname, 'dist', 'film');
+const FILM_V = {};
+(function walk(dir) {
+  if (!fs.existsSync(dir)) return;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true }).sort((x, y) => (x.name < y.name ? -1 : 1))) {
+    const f = path.join(dir, e.name), rel = path.relative(filmDir, f).split(path.sep).join('/');
+    if (e.isDirectory()) walk(f);
+    else if (rel !== 'manifest.json' && !rel.endsWith('.samples')) FILM_V[rel] = crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex').slice(0, 10);
+  }
+})(filmDir);
+const bundle = `(function () {\n'use strict';\n// film/ path → content hash (build.js)\nconst FILM_V = ${JSON.stringify(FILM_V)};\n${js}\n})();`;
 // SITE in 01-config.js is the one place the site's name and address are written; the static
 // page gets them through {{SITE}} / {{OWNER}} / {{DESC}} / {{URL}} / {{IMAGE}} placeholders.
 const cfg = src('js/01-config.js');
@@ -57,7 +74,7 @@ fs.writeFileSync(path.join(__dirname, 'dist', '404.html'), `<!doctype html>
 // Response headers for Cloudflare Workers static assets and Pages (charset, media caching); deploy/deploy.sh leaves it off the droplet.
 fs.copyFileSync(path.join(__dirname, 'src', '_headers'), path.join(__dirname, 'dist', '_headers'));
 fs.writeFileSync(path.join(__dirname, 'dist', '_bundle_check.js'), bundle);
-console.log('built', (page.length / 1024).toFixed(1) + ' KB');
+console.log('built', (page.length / 1024).toFixed(1) + ' KB,', Object.keys(FILM_V).length, 'versioned film files');
 // Tram Easter egg (src/egg/): the game, its config, its pixel art and the interior still are copied as they are and
 // fetched only after the visitor boards the tram (src/js/12-egg.js), so the page itself stays the same size.
 fs.rmSync(path.join(__dirname, 'dist', 'egg'), { recursive: true, force: true }); // no files left over from an earlier build

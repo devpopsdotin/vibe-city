@@ -24,3 +24,5 @@ jobs:
           node-version: '20'
       - name: Build (same command as Cloudflare Workers Builds)
         run: bash deploy/cloudflare-build.sh
+      - name: Versioned film addresses (a changed film file gets a new address, unchanged ones keep theirs)
+        run: python tools/version_check.py

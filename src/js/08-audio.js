@@ -31,10 +31,9 @@ const Sound = (() => {
     });
   }
   async function fetchBuffer(name) {
-    const base = FILM.assets + 'audio/' + name;
     for (const ext of ['.m4a', '.mp3']) {
       try {
-        const r = await fetch(base + ext);
+        const r = await fetch(filmUrl('audio/' + name + ext));
         if (!r.ok) continue;
         return await decode(await r.arrayBuffer());
       } catch (e) { /* try the next format */ }
