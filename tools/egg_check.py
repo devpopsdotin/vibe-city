@@ -2,11 +2,13 @@
 
     python3 egg_check.py <outdir>
 
-Desktop (1440x900, mouse and keys) and phone (412x915, touch and swipes). Checks that the page loads no
-egg file before the tram is boarded, that the hotspot sits on the street stop only, is keyboard-focusable
-and never stops the scroll ride, that ?egg=tram opens the ride and the game, that the controls work and a
-run can be played, ended and left, that "Back to the city" returns to the street stop, reduced motion,
-a localStorage that throws, and 0 console errors. Screenshots land in <outdir>. Exits non-zero on a failure.
+Desktop (1440x900, mouse and keys) and phone (412x915, touch, swipes and the thumb pads). Checks that the
+page loads no egg file before the tram is boarded, that the hotspot sits on the street stop only, is
+keyboard-focusable and never stops the scroll ride, that on a phone it is a thumb-sized target over the
+part of the passing tram in view, that ?egg=tram opens the ride and the game (an old &run=rail
+too), that the canvas is scaled by a whole number, that the controls work and a run can be played, ended and
+left, that "Back to the city" returns to the street stop, reduced motion, a localStorage that throws, and
+0 console errors. Screenshots land in <outdir>. Exits non-zero on a failure.
 """
 import sys, pathlib, json
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -41,12 +43,8 @@ def waitn(page, key, n):
         return False
 
 
-# Hands off the jump and slide, and steers into the next barrier or drone: ends a run quickly.
-CRASH = """() => { clearInterval(window.__bot); window.__bot = setInterval(() => {
-  const s = window.TramRun.state(); if (s.phase !== 'run') return;
-  const e = window.TramRun.peek(25).filter((x) => x.type !== 'puddle' && x.dz > 1).sort((a, b) => a.dz - b.dz)[0];
-  if (e && e.lane < s.lane) window.TramRun.act('left'); else if (e && e.lane > s.lane) window.TramRun.act('right');
-}, 50); }"""
+# Hands off: the next barrier or drone hits, and the run ends.
+CRASH = "() => clearInterval(window.__bot)"
 
 
 def end_run(page):
@@ -55,10 +53,10 @@ def end_run(page):
     page.evaluate("clearInterval(window.__bot)")
 
 
-# Plays like a careful visitor: jumps barriers and puddles, slides under drones, in its own lane.
+# Plays like a careful visitor: jumps barriers and puddles, slides under drones.
 BOT = """() => { window.__bot = setInterval(() => {
   const s = window.TramRun.state(); if (s.phase !== 'run') return;
-  const near = window.TramRun.peek(s.speed * 0.5).filter((e) => e.lane === s.lane && e.dz > 0).sort((a, b) => a.dz - b.dz)[0];
+  const near = window.TramRun.peek(s.speed * 0.5).filter((e) => e.dz > 0).sort((a, b) => a.dz - b.dz)[0];
   if (!near) return;
   if ((near.type === 'barrier' || near.type === 'puddle') && near.dz < s.speed * 0.3 && s.y === 0) window.TramRun.act('jump');
   if (near.type === 'drone' && near.dz < s.speed * 0.3 && !s.slide && s.y === 0) window.TramRun.act('slide');
@@ -85,43 +83,57 @@ def pixel_canvas(page, name):
     ok(abs(k - round(k)) < 0.01 and round(k) == r["scale"] and r["ir"] in ("pixelated", "crisp-edges") and r["w"] <= 640, f"{name}: a {r['w']}x{r['h']} canvas shown at a whole {r['scale']}x scale, pixelated ({r})")
 
 
-def controls(page, ctx, name, phone, w, h, lanes):
+def landed(page):
+    """Wait for the runner to touch down: y stays 0 for the frame after a jump starts, so first wait to leave the ground."""
+    try:
+        page.wait_for_function("window.TramRun.state().y > 0", timeout=600)
+    except Exception:
+        pass
+    page.wait_for_function("window.TramRun.state().y === 0", timeout=5000)
+    page.wait_for_timeout(80)
+
+
+def controls(page, ctx, name, phone, w, h):
     if phone:
         cdp = ctx.new_cdp_session(page)
-        swipe(page, cdp, w * 0.6, h * 0.6, w * 0.3, h * 0.6); page.wait_for_timeout(150)
-        ok(st(page)["lane"] == (0 if lanes == 3 else 0), f"{name}: swipe left " + ("changes track" if lanes == 3 else "does nothing on one track"))
-        swipe(page, cdp, w * 0.3, h * 0.6, w * 0.6, h * 0.6); page.wait_for_timeout(150)
-        ok(st(page)["lane"] == (1 if lanes == 3 else 0), f"{name}: swipe right " + ("changes track back" if lanes == 3 else "does nothing on one track"))
-        page.wait_for_function("window.TramRun.state().y === 0", timeout=5000)
-        j0 = st(page)["jumps"]
-        swipe(page, cdp, w * 0.5, h * 0.7, w * 0.5, h * 0.45)
+        landed(page)
+        j0, s0_ = st(page)["jumps"], st(page)["slides"]
+        swipe(page, cdp, w * 0.6, h * 0.4, w * 0.3, h * 0.4); page.wait_for_timeout(150)
+        swipe(page, cdp, w * 0.3, h * 0.4, w * 0.6, h * 0.4); page.wait_for_timeout(150)
+        ok(st(page)["jumps"] == j0 and st(page)["slides"] == s0_, f"{name}: sideways swipes do nothing")
+        swipe(page, cdp, w * 0.5, h * 0.55, w * 0.5, h * 0.3)
         ok(waitn(page, "jumps", j0 + 1), f"{name}: swipe up jumps")
-        page.wait_for_function("window.TramRun.state().y === 0", timeout=5000)
-        s0_ = st(page)["slides"]
-        swipe(page, cdp, w * 0.5, h * 0.45, w * 0.5, h * 0.7)
+        landed(page)
+        swipe(page, cdp, w * 0.5, h * 0.3, w * 0.5, h * 0.55)
         ok(waitn(page, "slides", s0_ + 1), f"{name}: swipe down slides")
         page.wait_for_function("!window.TramRun.state().slide", timeout=5000)
-        page.touchscreen.tap(w * 0.5, h * 0.6)
+        page.touchscreen.tap(w * 0.5, h * 0.4)
         ok(waitn(page, "jumps", j0 + 2), f"{name}: a tap jumps")
-        page.wait_for_function("window.TramRun.state().y === 0", timeout=5000)
+        landed(page)
+        pads = {p["act"]: p for p in page.evaluate("window.TramRun.pads()")}
+        ok(set(pads) == {"jump", "slide"} and all(p["y"] > h * 0.7 for p in pads.values()), f"{name}: JUMP and SLIDE pads under the street ({pads})")
+        page.touchscreen.tap(pads["jump"]["x"], pads["jump"]["y"])
+        ok(waitn(page, "jumps", j0 + 3), f"{name}: the JUMP pad jumps")
+        landed(page)
+        page.touchscreen.tap(pads["slide"]["x"], pads["slide"]["y"])
+        ok(waitn(page, "slides", s0_ + 2), f"{name}: the SLIDE pad slides")
+        page.wait_for_function("!window.TramRun.state().slide", timeout=5000)
         return
-    page.keyboard.press("ArrowLeft"); page.wait_for_timeout(150)
-    ok(st(page)["lane"] == 0, f"{name}: ← " + ("changes track" if lanes == 3 else "keeps the one track"))
-    page.keyboard.press("KeyD"); page.wait_for_timeout(150)
-    ok(st(page)["lane"] == (1 if lanes == 3 else 0), f"{name}: D " + ("changes track back" if lanes == 3 else "keeps the one track"))
+    ok(page.evaluate("window.TramRun.pads().length") == 0, f"{name}: no thumb pads on a landscape screen")
     page.wait_for_function("window.TramRun.state().y === 0", timeout=5000)
     j0, s0_ = st(page)["jumps"], st(page)["slides"]
+    page.keyboard.press("ArrowLeft"); page.keyboard.press("KeyD"); page.wait_for_timeout(150)
+    ok(st(page)["jumps"] == j0 and st(page)["slides"] == s0_ and st(page)["phase"] == "run", f"{name}: ← and D do nothing (one track)")
     page.keyboard.press("Space")
     ok(waitn(page, "jumps", j0 + 1), f"{name}: Space jumps")
-    page.wait_for_function("window.TramRun.state().y === 0", timeout=5000)
-    page.wait_for_timeout(150)
+    landed(page)
     page.keyboard.press("ArrowUp")
     up = waitn(page, "jumps", j0 + 2)
     if not up:  # a press while still in the air is ignored by design; land and try once more
-        page.wait_for_function("window.TramRun.state().y === 0", timeout=5000); page.wait_for_timeout(150)
+        landed(page)
         page.keyboard.press("ArrowUp"); up = waitn(page, "jumps", j0 + 2)
     ok(up, f"{name}: ↑ jumps")
-    page.wait_for_function("window.TramRun.state().y === 0", timeout=5000)
+    landed(page)
     page.keyboard.press("ArrowDown")
     ok(waitn(page, "slides", s0_ + 1), f"{name}: ↓ slides")
     page.wait_for_timeout(500)
@@ -134,24 +146,25 @@ def controls(page, ctx, name, phone, w, h, lanes):
     ok(True, f"{name}: Escape resumes")
 
 
-def play(page, name, mode, s0):
+def play(page, name, s0):
     """The careful bot plays 160 m (obstacles can be cleared), then steers into trouble until the run ends."""
     page.evaluate(BOT)
     h0, d0 = st(page)["hearts"], st(page)["dist"]
     page.wait_for_function(f"window.TramRun.state().dist > {d0 + 160} || window.TramRun.state().phase !== 'run'", timeout=120000)
     s1 = st(page)
-    page.screenshot(path=str(OUT / f"{NAME[0]}-{mode}-run.png"))
-    ok(s1["phase"] == "run" and s1["hearts"] >= h0 - 1, f"{name} {mode}: jumping and sliding clears the obstacles ({s1})")
-    ok(s1["speed"] > s0["speed"], f"{name} {mode}: the speed rises ({s0['speed']} → {s1['speed']})")
+    page.screenshot(path=str(OUT / f"{NAME[0]}-4-run.png"))
+    ok(s1["phase"] == "run" and s1["hearts"] >= h0 - 1, f"{name}: jumping and sliding clears the obstacles ({s1})")
+    ok(s1["speed"] > s0["speed"], f"{name}: the speed rises ({s0['speed']} → {s1['speed']})")
     end_run(page)
     page.wait_for_timeout(700)
     s2 = st(page)
-    page.screenshot(path=str(OUT / f"{NAME[0]}-{mode}-over.png"))
-    best = page.evaluate(f"localStorage.getItem('vc-tram-best-{mode}')")
-    ok(s2["hearts"] == 0 and best is not None and int(best) >= s2["score"] > 0, f"{name} {mode}: the run ends, its best score kept ({s2['score']}, best {best})")
+    page.screenshot(path=str(OUT / f"{NAME[0]}-5-over.png"))
+    best = page.evaluate("localStorage.getItem('vc-tram-best')")
+    ok(s2["hearts"] == 0 and best is not None and int(best) >= s2["score"] > 0, f"{name}: the run ends, its best score kept ({s2['score']}, best {best})")
 
 
 NAME = [""]
+EGG_FILES = ["egg.json", "interior.webp", "side-facade.png", "side-far.png", "side-ground.png", "side-sprites.json", "side-sprites.png", "tram-run.js"]
 
 def device(b, name, w, h, phone):
     print(f"--- {name} {w}x{h}")
@@ -159,6 +172,7 @@ def device(b, name, w, h, phone):
     ctx = b.new_context(viewport={"width": w, "height": h}, device_scale_factor=2 if phone else 1, is_mobile=phone, has_touch=phone)
     page = ctx.new_page()
     route(page, logs)
+    page.on("requestfailed", lambda r: print("   request failed:", r.url, r.failure))
     reqs = []
     page.on("request", lambda r: reqs.append(r.url))
     egg_reqs = lambda: [u for u in reqs if "/egg/" in u]
@@ -176,6 +190,11 @@ def device(b, name, w, h, phone):
     page.wait_for_function("Math.abs(window.__vc.info().idle.street.t - 4.4) < 0.15", timeout=15000, polling=16)
     box = hot.bounding_box()
     ok(box is not None and box["x"] + box["width"] / 2 < w and box["y"] < h * 0.8, f"{name}: the hotspot follows the tram while it passes ({box})")
+    if phone:
+        ok(box["width"] >= 64 and box["x"] >= -8 and box["x"] + box["width"] <= w + 8,  # (its size eases, so allow a few px)
+           f"{name}: on a touch screen the target over the passing tram is thumb-sized and wholly on screen ({box})")
+    else:
+        ok(44 <= box["width"] <= 150, f"{name}: on desktop the ring keeps its size ({box})")
     page.screenshot(path=str(OUT / f"{name}-1-hotspot.png"))
     ok(not egg_reqs() and not page.evaluate("!!window.TramRun"), f"{name}: the page loads no egg file and no game code before boarding")
     hot.focus()
@@ -186,19 +205,20 @@ def device(b, name, w, h, phone):
     page.wait_for_function(f"window.__vc.info().p > {S['street']} + 0.004", timeout=8000)
     ok(page.locator("#tramEgg").is_hidden() or not page.evaluate("document.getElementById('tramEgg').classList.contains('live')"), f"{name}: scrolling over the hotspot moves on down the street")
     page.evaluate(f"window.__vc.setP({S['street']})"); page.evaluate("window.__vc.settle(30000)"); page.wait_for_timeout(500)
-    # 2. board: click (desktop) or tap (phone) the hotspot
+    # 2. board: click the hotspot (desktop), or tap the tram's nose at the right edge while it passes (phone)
     y_before = page.evaluate("scrollY")
-    hb = page.locator("#tramEgg").bounding_box()
     if phone:
-        page.touchscreen.tap(hb["x"] + hb["width"] / 2, hb["y"] + hb["height"] / 2)
+        page.wait_for_function("Math.abs(window.__vc.info().idle.street.t - 5.5) < 0.2 && document.getElementById('tramEgg').classList.contains('live')", timeout=20000, polling=16)
+        hb = page.locator("#tramEgg").bounding_box()
+        page.touchscreen.tap(hb["x"] + hb["width"] * 0.7, hb["y"] + hb["height"] / 2)
     else:
         page.locator("#tramEgg").click()
     page.wait_for_function("window.TramRun && window.TramRun.state().ride", timeout=T)
     page.wait_for_timeout(700)
     page.screenshot(path=str(OUT / f"{name}-2-ride.png"))
-    page.wait_for_function("window.TramRun && window.TramRun.state().mode === 'side'", timeout=T)
+    page.wait_for_function("window.TramRun && window.TramRun.state().score !== undefined", timeout=T)
     got = sorted(u.rsplit("/", 1)[-1] for u in egg_reqs())
-    ok(got == ["egg.json", "interior.webp", "run-side.js", "side-facade.png", "side-far.png", "side-ground.png", "side-sprites.json", "side-sprites.png", "tram-run.js"], f"{name}: boarding fetches the core and the side run only {got}")
+    ok(got == EGG_FILES, f"{name}: boarding fetches the game and its art {got}")
     ok(page.evaluate("document.documentElement.classList.contains('locked') && window.__vc.egg.held"), f"{name}: the city is paused and locked under the game")
     if phone:
         page.touchscreen.tap(w / 2, h / 2)
@@ -208,41 +228,22 @@ def device(b, name, w, h, phone):
     ok(True, f"{name}: the ride is skippable")
     page.wait_for_timeout(600)
     page.screenshot(path=str(OUT / f"{name}-3-title.png"))
-    # 3. Side run (the default): jump, slide, pause; a single track, so left and right do nothing
+    # 3. the run: one Start button; jump, slide, pause; sideways swipes and arrows do nothing
+    ok(page.get_by_role("button", name="Start").is_visible() and page.locator(".tr-panel .tr-btn.go").count() == 1, f"{name}: the start screen offers one Start button")
     if phone:
-        page.locator(".tr-modes .tr-btn.go").tap()
+        page.get_by_role("button", name="Start").tap()
     else:
         page.keyboard.press("Enter")
     phase_is(page, "run", 5000)
     s0 = st(page)
-    ok(s0["mode"] == "side" and s0["hearts"] == 3 and s0["lanes"] == 1, f"{name}: the default run is the side run, with three hearts")
+    ok(s0["hearts"] == 3, f"{name}: a run starts with three hearts")
     pixel_canvas(page, name)
-    controls(page, ctx, name, phone, w, h, lanes=1)
-    play(page, name, "side", s0)
+    controls(page, ctx, name, phone, w, h)
+    play(page, name, s0)
     ok(page.get_by_role("button", name="Run again").is_visible() and page.get_by_role("button", name="Back to the city").is_visible(), f"{name}: game over offers Run again and Back to the city")
     (page.get_by_role("button", name="Run again").tap() if phone else page.get_by_role("button", name="Run again").click())
     phase_is(page, "run", 3000)
-    ok(st(page)["hearts"] == 3 and st(page)["score"] < 20 and st(page)["mode"] == "side", f"{name}: Run again starts a fresh side run")
-    # 4. Rail run, picked from the start screen: its files load only now
-    before = set(egg_reqs())
-    press(page, phone, page.locator(".tr-tools .tr-btn", has_text="Pause"))
-    phase_is(page, "paused", 2000)
-    press(page, phone, page.get_by_role("button", name="Change run"))
-    phase_is(page, "title", 2000)
-    ok(not any("run-rail" in u or "rail-" in u for u in before), f"{name}: the rail run's files are not fetched until it is picked")
-    press(page, phone, page.locator('.tr-modes [data-mode="rail"]'))
-    phase_is(page, "run", 15000)
-    got = sorted(u.rsplit("/", 1)[-1] for u in set(egg_reqs()) - before)
-    ok(got == ["rail-boulevard.png", "rail-sprites.json", "rail-sprites.png", "run-rail.js"], f"{name}: picking Rail run fetches its files {got}")
-    s0 = st(page)
-    ok(s0["mode"] == "rail" and s0["lanes"] == 3 and s0["lane"] == 1, f"{name}: the rail run starts in the middle track")
-    pixel_canvas(page, name)
-    controls(page, ctx, name, phone, w, h, lanes=3)
-    play(page, name, "rail", s0)
-    best = page.evaluate("localStorage.getItem('vc-tram-best-side')")
-    ok(best is not None, f"{name}: each run keeps its own best score (side {best}, rail {st(page)['best']})")
-    (page.get_by_role("button", name="Run again").tap() if phone else page.get_by_role("button", name="Run again").click())
-    phase_is(page, "run", 3000)
+    ok(st(page)["hearts"] == 3 and st(page)["score"] < 20, f"{name}: Run again starts a fresh run")
     # 6. back to the city, at the stop the visitor left
     if phone:
         page.locator(".tr-tools .tr-btn", has_text="Pause").tap()
@@ -263,6 +264,7 @@ def deep(b, name, w, h, phone, reduced=False, broken_storage=False, query="?egg=
     ctx = b.new_context(viewport={"width": w, "height": h}, is_mobile=phone, has_touch=phone, reduced_motion="reduce" if reduced else "no-preference")
     page = ctx.new_page()
     route(page, logs)
+    page.on("requestfailed", lambda r: print("   request failed:", r.url, r.failure))
     if broken_storage:
         page.add_init_script("Object.defineProperty(window, 'localStorage', { get() { throw new Error('denied'); } });")
     reqs = []
@@ -288,34 +290,21 @@ with sync_playwright() as pw:
     page.wait_for_function("!document.getElementById('tramRun')", timeout=5000)
     ok("egg=" not in page.url and abs(page.evaluate("window.__vc.info().p") - page.evaluate("window.__vc.stops().street")) < 0.002, f"?egg=tram: back to the city drops the parameter and stays on the street ({page.url})")
     ctx.close()
-    # ?egg=tram&run=rail: the rail run is the one on offer (and the only one fetched); Enter starts it
+    # an old ?egg=tram&run=rail link (the rail run is gone): the run opens as usual, no error, nothing extra fetched
     for w_, h_, phone_ in ((1440, 900, False), (412, 915, True)):
         nm = "deep-rail-" + ("phone" if phone_ else "desk")
         ctx, page = deep(b, nm, w_, h_, phone_, query="?egg=tram&run=rail")
-        phase_is(page, "title", 15000)
-        page.wait_for_function("window.TramRun.state().mode === 'rail'", timeout=T)
-        page.wait_for_timeout(500)
-        page.screenshot(path=str(OUT / f"{nm}-title.png"))
+        phase_is(page, "title", 20000)
         files = sorted({u.rsplit("/", 1)[-1] for u in page.reqs if "/egg/" in u})
-        ok("run-rail.js" in files and "run-side.js" not in files and not any(f.startswith("side-") for f in files), f"{nm}: ?egg=tram&run=rail loads the rail run only {files}")
-        press(page, phone_, page.locator(".tr-modes .tr-btn.go"))
+        ok(files == EGG_FILES, f"{nm}: ?egg=tram&run=rail falls back to the run ({files})")
+        press(page, phone_, page.get_by_role("button", name="Start"))
         phase_is(page, "run", 5000)
-        ok(st(page)["mode"] == "rail", f"{nm}: the highlighted choice starts the rail run")
         pixel_canvas(page, nm)
-        page.evaluate(BOT); page.wait_for_timeout(4000)
-        page.screenshot(path=str(OUT / f"{nm}-run.png"))
-        page.evaluate("clearInterval(window.__bot)")
+        press(page, phone_, page.locator(".tr-tools .tr-btn", has_text="Pause")); phase_is(page, "paused", 2000)
+        press(page, phone_, page.get_by_role("button", name="Back to the city"))
+        page.wait_for_function("!document.getElementById('tramRun')", timeout=5000)
+        ok("run=" not in page.url and "egg=" not in page.url, f"{nm}: back to the city drops ?egg and &run ({page.url})")
         ctx.close()
-    ctx, page = deep(b, "deep-side", 1440, 900, False, query="?egg=tram&run=side")
-    phase_is(page, "title", 15000)
-    page.wait_for_function("window.TramRun.state().mode === 'side'", timeout=T)
-    page.keyboard.press("Enter"); phase_is(page, "run", 5000)
-    ok(st(page)["mode"] == "side", "?egg=tram&run=side starts the side run")
-    page.get_by_role("button", name="Pause").click(); phase_is(page, "paused", 2000)
-    page.get_by_role("button", name="Back to the city").click()
-    page.wait_for_function("!document.getElementById('tramRun')", timeout=5000)
-    ok("run=" not in page.url and "egg=" not in page.url, f"back to the city drops ?egg and &run ({page.url})")
-    ctx.close()
     # reduced motion: no animated ride, straight to the game's title
     ctx, page = deep(b, "reduced", 1280, 800, False, reduced=True)
     phase_is(page, "title", 20000)
@@ -342,11 +331,7 @@ with sync_playwright() as pw:
 
 sizes = {str(p.relative_to(DIST / "egg")): p.stat().st_size for p in sorted((DIST / "egg").rglob("*")) if p.is_file()}
 print("egg files:", json.dumps(sizes), f"total {sum(sizes.values()) / 1024:.1f} KB")
-core = ["tram-run.js", "egg.json", "interior.webp"]
-for mode in ("side", "rail"):
-    files = core + [f"run-{mode}.js"] + [k for k in sizes if k.startswith(f"px/{mode}-")]
-    print(f"boarding into the {mode} run downloads {sum(sizes[k] for k in files) / 1024:.1f} KB ({len(files)} files); "
-          f"the {mode} run alone adds {sum(sizes[k] for k in files if k not in core) / 1024:.1f} KB")
+print(f"boarding downloads {sum(sizes.values()) / 1024:.1f} KB in {len(sizes)} files (pixel art {sum(v for k, v in sizes.items() if k.startswith('px/')) / 1024:.1f} KB)")
 errs = [l for l in logs if "error" in l.lower()]
 print("console errors:", len(errs)); [print("  ", e[:300]) for e in errs[:10]]
 print("ALL PASS (egg)" if not fails and not errs else f"{len(fails)} FAILED")

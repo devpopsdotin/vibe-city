@@ -31,7 +31,9 @@ def serve():
     global PAGE
     if PAGE:
         return PAGE
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(_Quiet, directory=str(DIST)))
+    # a listen backlog of 5 (the default) drops connections when a page fetches a burst of files at once (net::ERR_SOCKET_NOT_CONNECTED)
+    srv_cls = type("Server", (http.server.ThreadingHTTPServer,), {"request_queue_size": 128})
+    srv = srv_cls(("127.0.0.1", 0), functools.partial(_Quiet, directory=str(DIST)))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     PAGE = f"http://127.0.0.1:{srv.server_address[1]}/vibe-city-standalone.html"
     return PAGE

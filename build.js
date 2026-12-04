@@ -56,6 +56,7 @@ fs.writeFileSync(path.join(__dirname, 'dist', '404.html'), `<!doctype html>
 fs.copyFileSync(path.join(__dirname, 'src', '_headers'), path.join(__dirname, 'dist', '_headers'));
 fs.writeFileSync(path.join(__dirname, 'dist', '_bundle_check.js'), bundle);
 console.log('built', (page.length / 1024).toFixed(1) + ' KB');
-// Tram Easter egg (src/egg/): the game, its config and the interior still are copied as they are and
+// Tram Easter egg (src/egg/): the game, its config, its pixel art and the interior still are copied as they are and
 // fetched only after the visitor boards the tram (src/js/12-egg.js), so the page itself stays the same size.
+fs.rmSync(path.join(__dirname, 'dist', 'egg'), { recursive: true, force: true }); // no files left over from an earlier build
 fs.cpSync(path.join(__dirname, 'src', 'egg'), path.join(__dirname, 'dist', 'egg'), { recursive: true });

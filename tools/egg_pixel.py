@@ -10,9 +10,10 @@ with soft edges. For each sheet this script:
     are no halos, removes stray single pixels, and quantises to a small palette without dithering,
   - aligns every frame of an animation on a common baseline (the feet) and torso centre, so the run
     cycle does not wobble,
-  - packs the frames into one atlas PNG per mode plus a JSON of rectangles and anchors,
-and the backgrounds become palette PNGs at the same pixel grid (side: far sky, facade strip, ground strip;
-rail: the boulevard). Everything is deterministic, so re-running it gives the same files.
+  - keeps a character frame's body only (loose islands such as a cut-off shoe tip are cleared),
+  - packs the frames into one atlas PNG plus a JSON of rectangles and anchors,
+and the backgrounds become palette PNGs at the same pixel grid (far sky, facade strip, ground strip).
+Everything is deterministic, so re-running it gives the same files.
 """
 import json, pathlib
 from collections import deque
@@ -147,6 +148,31 @@ def drop_islands(a, max_area, max_row):
     return a
 
 
+def keep_body(a):
+    """A character frame keeps its body only: opaque islands much smaller than the largest one (a shoe tip
+    cut loose by the downscale, a stray dot, impact sparks drawn beside the figure) are cleared."""
+    m = a[..., 3] > 0
+    h, w = m.shape
+    lab = np.zeros((h, w), int)
+    sizes = [0]
+    for y0, x0 in zip(*np.nonzero(m)):
+        if lab[y0, x0]:
+            continue
+        n = len(sizes); lab[y0, x0] = n; q = deque([(y0, x0)]); k = 0
+        while q:
+            y, x = q.popleft(); k += 1
+            for ny in (y - 1, y, y + 1):
+                for nx in (x - 1, x, x + 1):
+                    if 0 <= ny < h and 0 <= nx < w and m[ny, nx] and not lab[ny, nx]:
+                        lab[ny, nx] = n; q.append((ny, nx))
+        sizes.append(k)
+    big = max(sizes)
+    for n, k in enumerate(sizes):
+        if n and k < big * 0.15:
+            a[lab == n, 3] = 0
+    return a
+
+
 def crop_alpha(a):
     yy, xx = np.nonzero(a[..., 3] > 0)
     return a[yy.min():yy.max() + 1, xx.min():xx.max() + 1]
@@ -211,7 +237,8 @@ def frames_of(a, boxes, f, align=True):
         x0, y0, x1, y1 = b[:4]
         p = 4
         sub = a[max(0, y0 - p):y1 + p, max(0, x0 - p):x1 + p]
-        d = crop_alpha(despeckle(downscale(sub, f)))
+        d = despeckle(downscale(sub, f))
+        d = crop_alpha(keep_body(d) if align else d)
         out.append(d)
     if not align:
         return [(d, *anchor(d)) for d in out]
@@ -272,11 +299,9 @@ def main():
     ex = key_bg(load("sprites-side-extra-tram-lamp.png"))
     eb = merge_small(components(ex[..., 3] > 128, gap=2), min_area=2000, reach=60)
     tram = max(eb, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
-    lamp = [b for b in eb if b[0] > 1900 and b[1] > 750][0]
     frames = [("run", *fr) for fr in run] + [(n, *fr) for n, fr in zip(names2, poses)] + [(n, *fr) for n, fr in zip(names3, props)]
     t = frames_of(ex, [tram], 8.5, align=False)[0]
-    l = frames_of(ex, [lamp], F_SIDE, align=False)[0]
-    frames += [("tram", *t), ("lamp", *l)]
+    frames += [("tram", *t)]  # the sheet's lamp post is not used: the strip has its own lamps
     atlas, rects = pack(frames)
     report["side-sprites.png"] = save(quantize_rgba(atlas, 96), "side-sprites.png")
     (OUT / "side-sprites.json").write_text(json.dumps(rects, separators=(",", ":")))
@@ -290,24 +315,6 @@ def main():
     fs = drop_islands(downscale(fac, F_SIDE), 60, 110)
     report["side-facade.png"] = save(quantize_rgba(fs, 96), "side-facade.png")
     report["side-ground.png"] = save(background("side-street-strip.png", F_SIDE, 64, crop=(0, KERB, 2688, 1520)), "side-ground.png")
-    # ---------- behind view ----------
-    F_BACK = 4
-    b = load("sprites-behind.png")
-    bx = merge_small(components(b[..., 3] > 128, gap=1), min_area=1500, reach=40)
-    R = rows(bx)
-    assert [len(r) for r in R] == [8, 9, 9], [len(r) for r in R]
-    run = frames_of(b, R[0], F_BACK)
-    poses = frames_of(b, R[1], F_BACK)
-    names2 = ["crouch", "rise", "up", "air", "land", "slide", "leanL", "leanR", "hit"]
-    # obstacles keep the sheet's resolution / 2 so they can be scaled down crisply toward the horizon
-    props = frames_of(b, R[2], 2, align=False)
-    names3 = ["barrier", "puddle", "drone", "drone", "spark", "spark", "spark", "spark", "tram"]
-    frames = [("run", *fr) for fr in run] + [(n, *fr) for n, fr in zip(names2, poses)] + [(n, *fr) for n, fr in zip(names3, props)]
-    atlas, rects = pack(frames, width=1024)
-    report["rail-sprites.png"] = save(quantize_rgba(atlas, 128), "rail-sprites.png")
-    (OUT / "rail-sprites.json").write_text(json.dumps(rects, separators=(",", ":")))
-    report["rail-sprites.json"] = (OUT / "rail-sprites.json").stat().st_size
-    report["rail-boulevard.png"] = save(background("behind-boulevard.png", 5, 96), "rail-boulevard.png")
     for k, v in report.items():
         print(f"{k:22s} {v / 1024:7.1f} KB")
     print(f"{'total':22s} {sum(report.values()) / 1024:7.1f} KB")

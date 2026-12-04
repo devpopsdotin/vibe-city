@@ -8,16 +8,13 @@
 //   2. the run: an endless runner in pixel art, drawn on a small canvas that is
 //      scaled up by a whole number with image-rendering: pixelated.
 //
-// This file is the core: menus, input, the run's rules (speed, jump, slide,
-// hearts, sparks, collisions), sound, the pixel font and HUD. How a run looks
-// lives in a mode, a separate script that registers itself on TramRun.modes:
-//   run-side.js  "Side run"  a side-scroller on the boulevard's rails (default)
-//   run-rail.js  "Rail run"  three lanes, seen from behind the runner
-// A mode is only fetched when it is needed. To drop one, delete its script and
-// its px/ assets and remove it from MODES below.
+// The run is a side-scroller: left to right on the tram rails of the boulevard,
+// jumping barriers and puddles, sliding under drones, grabbing sparks. Sections:
+// pixel font, kit (images, sprites, rain, sky), rules, sound, size, HUD, the
+// street (scene), menus, input, ride, loop.
 //
 // window.TramRun.open(ctx) → Promise; ctx comes from 12-egg.js:
-//   { base, reduceMotion, run, signs: [{ name, color, domain }], site, veil, sound: { on, toggle() }, close() }
+//   { base, reduceMotion, signs: [{ name, color, domain }], site, veil, sound: { on, toggle() }, close() }
 // ============================================================================
 (function () {
   'use strict';
@@ -34,14 +31,9 @@
     };
   }
 
-  // ---------- modes: id → script, in the order the start screen offers them; the first is the default ----------
-  const MODES = [
-    { id: 'side', label: 'Side run', src: 'run-side.js', blurb: 'Along the shopfronts, left to right' },
-    { id: 'rail', label: 'Rail run', src: 'run-rail.js', blurb: 'Down the boulevard, three tracks' },
-  ];
-  const bestKey = (id) => 'vc-tram-best-' + id;
-  const readBest = (id) => { try { return +localStorage.getItem(bestKey(id)) || 0; } catch (e) { return 0; } };
-  const writeBest = (id, v) => { try { localStorage.setItem(bestKey(id), String(v)); } catch (e) { /* private mode */ } };
+  const BEST_KEY = 'vc-tram-best';
+  const readBest = () => { try { return +localStorage.getItem(BEST_KEY) || 0; } catch (e) { return 0; } };
+  const writeBest = (v) => { try { localStorage.setItem(BEST_KEY, String(v)); } catch (e) { /* private mode */ } };
 
   // ---------- defaults (egg.json overrides) ----------
   const DEF = {
@@ -87,7 +79,10 @@
     },
   };
   // small icons in the same grid: a heart (7x6) and a spark (5x5)
-  const ICONS = { heart: [7, '011011011111111111111011111000111000001000'], spark: [5, '0010001110111110111000100'] };
+  const ICONS = {
+    heart: [7, '011011011111111111111011111000111000001000'], spark: [5, '0010001110111110111000100'],
+    up: [7, '00000000001000001110001111101111111'], down: [7, '11111110111110001110000010000000000'],
+  };
   function icon(g, name, x, y, color, sc) {
     const [w, bits] = ICONS[name]; sc = sc || 1; g.fillStyle = color;
     for (let i = 0; i < bits.length; i++) if (bits.charCodeAt(i) === 49) g.fillRect(Math.round(x) + (i % w) * sc, Math.round(y) + ((i / w) | 0) * sc, sc, sc);
@@ -138,10 +133,6 @@
 .tr-stats span { font: 700 10px/1 "JetBrains Mono", monospace; letter-spacing: .12em; text-transform: uppercase; color: #a09bb8; }
 .tr-stats canvas { height: 21px; width: auto; }
 .tr-acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
-.tr-modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
-.tr-modes .tr-btn { display: grid; gap: 6px; text-align: left; padding: 12px 14px; }
-.tr-modes .tr-btn small { font: 500 11px/1.3 "JetBrains Mono", monospace; letter-spacing: 0; text-transform: none; opacity: .85; }
-.tr-modes .tr-btn em { font: 700 10px/1 "JetBrains Mono", monospace; font-style: normal; letter-spacing: .1em; opacity: .8; }
 .tr-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .trun .touch-only { display: none; }
 .trun .key-only { display: contents; }
@@ -149,18 +140,17 @@
 @media (prefers-reduced-motion: reduce) { .tr-ride .tr-pic { animation: none; } }
 `;
 
-  const TramRun = { modes: {} };
+  const TramRun = {};
   let C = null; // ctx from 12-egg.js
   let root, cv, g, hud, card, sr, cfg;
   let W = 0, H = 0, SC = 1, DPR = 1; // logical canvas size, whole-number scale in device pixels
   let raf = 0, last = 0, fpsT = 0, fpsN = 0, fps = 0, frameMs = [];
   let phase = 'ride'; // ride | title | run | paused | over
   let resolveOpen = null;
-  let M = null, modeId = 'side'; // the active mode
-  const loaded = {}; // mode id → instance
+  let M = null; // the street (makeScene below), once its art is in
   let S = null; // run state
 
-  // ---------- kit handed to the modes ----------
+  // ---------- kit: images, sprites, rain, sky (what the street draws with) ----------
   const imgCache = {};
   function loadImg(name) {
     if (!imgCache[name]) {
@@ -184,7 +174,7 @@
     if (flip) { g2.save(); g2.translate(dx + r[2], dy); g2.scale(-1, 1); g2.drawImage(at.img, r[0], r[1], r[2], r[3], 0, 0, r[2], r[3]); g2.restore(); }
     else g2.drawImage(at.img, r[0], r[1], r[2], r[3], dx, dy, r[2], r[3]);
   }
-  // falling rain in whole pixels, shared by both modes
+  // falling rain in whole pixels
   let rain = [];
   function drawRain(g2, dt, k) {
     const n = Math.round(W * H / 900 * (k || 1));
@@ -198,42 +188,21 @@
       g2.fillRect(x, y, 1, d.l); g2.fillRect(x + 1, y - 2, 1, 2);
     }
   }
-  // sky above the art on tall screens: bands of colour from the art's top row up to night black, a few stars
-  function skyFill(g2, rgb, y1) {
-    if (y1 <= 0) return;
-    const m = /(\d+),(\d+),(\d+)/.exec(rgb) || [0, 18, 11, 38], c = [+m[1], +m[2], +m[3]], n = 10, bh = Math.ceil(y1 / n);
-    for (let i = 0; i < n; i++) {
-      const k = (i + 1) / n, y = y1 - (i + 1) * bh;
-      g2.fillStyle = `rgb(${lerp(c[0], 7, k) | 0},${lerp(c[1], 6, k) | 0},${lerp(c[2], 13, k) | 0})`;
-      g2.fillRect(0, Math.max(0, y), W, bh + 1);
-    }
-    const t = performance.now() / 1000;
-    for (let i = 0; i < 26; i++) {
-      const x = (i * 97 + 13) % W, y = (i * 53 + 7) % Math.max(1, y1 - 6);
-      g2.fillStyle = (Math.sin(t * 1.3 + i * 2.1) > 0.6) ? '#fff3d6' : 'rgba(220,210,255,.5)';
-      g2.fillRect(x, y, 1, 1);
-    }
-  }
-  const KIT = { clamp, lerp, rng, font, icon, loadImg, loadAtlas, spr, drawRain, skyFill, get C() { return C; }, get cfg() { return cfg; } };
+  const KIT = { clamp, lerp, rng, font, icon, loadImg, loadAtlas, spr, drawRain, get C() { return C; }, get cfg() { return cfg; } };
 
-  // ---------- the run's rules (same in every mode) ----------
-  const LANES3 = [-1.7, 0, 1.7];
+  // ---------- the run's rules ----------
   const GRAV = 22, JUMP_V = 8, SLIDE_T = 0.66;
   function newRun(attract) {
-    const G = cfg.game, lanes = M.lanes || 1;
+    const G = cfg.game;
     S = {
-      mode: M.id, attract, t: 0, dist: 0, speed: attract ? 6 : G.startSpeed, slow: 0,
-      lanes, lane: lanes === 3 ? 1 : 0, x: 0, y: 0, vy: 0, air: 0, land: 0, slide: 0, invuln: 0, hearts: G.hearts, sparks: 0, streak: 0, score: 0,
+      attract, t: 0, dist: 0, speed: attract ? 6 : G.startSpeed, slow: 0, y: 0, vy: 0, air: 0, land: 0, slide: 0, invuln: 0, hearts: G.hearts, sparks: 0, streak: 0, score: 0,
       ents: [], jumps: 0, slides: 0, nextRow: 30, rnd: rng((Math.random() * 1e9) | 0), shake: 0, flash: 0, over: 0, splash: 0, hitT: 0,
     };
     M.reset(S);
   }
-  const laneX = (l) => (S.lanes === 3 ? LANES3[l] : 0);
   function act(a) {
     if (phase !== 'run') return;
-    if (a === 'left' && S.lanes === 3 && S.lane > 0) S.lane--;
-    else if (a === 'right' && S.lanes === 3 && S.lane < 2) S.lane++;
-    else if (a === 'jump' && S.y <= 0.001) { S.vy = JUMP_V; S.slide = 0; S.air = 0; S.jumps++; sfx('jump'); }
+    if (a === 'jump' && S.y <= 0.001) { S.vy = JUMP_V; S.slide = 0; S.air = 0; S.jumps++; sfx('jump'); }
     else if (a === 'slide') { if (S.y > 0.001) S.vy = -14; S.slide = SLIDE_T; S.slides++; sfx('slide'); }
   }
   function hurt() {
@@ -250,7 +219,6 @@
     S.slow = Math.max(0, S.slow - dt);
     const prev = S.dist;
     S.dist += sp * dt;
-    S.x += (laneX(S.lane) - S.x) * Math.min(1, 14 * dt);
     if (S.y > 0 || S.vy > 0) {
       S.vy -= GRAV * dt; S.y += S.vy * dt; S.air += dt;
       if (S.y <= 0) { S.y = 0; S.vy = 0; S.land = 0.12; M.event('land', null, S); }
@@ -261,12 +229,10 @@
     S.hitT = Math.max(0, S.hitT - dt);
     S.shake = Math.max(0, S.shake - dt);
     S.flash = Math.max(0, S.flash - dt * 2.5);
-    // collisions: whatever crosses the runner this frame, in the runner's lane
-    const lane = S.lanes === 3 ? LANES3.reduce((b, l, i) => (Math.abs(S.x - l) < Math.abs(S.x - LANES3[b]) ? i : b), 0) : 0;
+    // collisions: whatever the runner passes this frame
     const r0 = prev, r1 = S.dist;
     for (const e of S.ents) {
       if (e.hit || e.z > r1 + 0.6 || e.z < r0 - 0.6) continue;
-      if (e.lane !== lane && Math.abs(S.x - laneX(e.lane)) > 0.75) continue;
       if (e.type === 'spark') {
         if (Math.abs(e.y - (S.y + (S.slide > 0 ? 0.5 : 0.9))) < 0.95) { e.hit = true; S.sparks++; S.streak++; sfx('spark'); M.event('spark', e, S); }
         continue;
@@ -276,7 +242,7 @@
       else if (e.type === 'drone' && S.slide <= 0) { e.hit = true; if (S.invuln <= 0) { hurt(); M.event('hit', e, S); } }
       else if (e.type === 'puddle' && S.y < 0.12) { e.hit = true; S.slow = 0.9; S.streak = 0; S.splash = 0.3; sfx('splash'); M.event('splash', e, S); }
     }
-    S.ents = S.ents.filter((e) => e.z > S.dist - (M.behind || 4) && !(e.hit && e.type === 'spark'));
+    S.ents = S.ents.filter((e) => e.z > S.dist - M.behind && !(e.hit && e.type === 'spark'));
     if (!S.attract) { S.score = Math.floor(S.dist / 2) + S.sparks * 10; M.spawn(S); }
     M.step(S, dt);
     if (S.over > 0) { S.over -= dt; if (S.over <= 0) gameOver(); }
@@ -312,7 +278,6 @@
     const portrait = vw / vh < 0.8;
     SC = Math.max(1, Math.round(portrait ? dw / 240 : dh / 304));
     W = Math.ceil(dw / SC); H = Math.ceil(dh / SC);
-    if (M && M.maxW && W > M.maxW) W = M.maxW; // wider than the art: dark bars at the sides
     cv.width = W; cv.height = H;
     const cssW = (W * SC) / DPR, cssH = (H * SC) / DPR;
     cv.style.width = cssW + 'px'; cv.style.height = cssH + 'px';
@@ -345,6 +310,236 @@
     g.setTransform(1, 0, 0, 1, 0, 0);
     if (S.flash > 0) { g.fillStyle = `rgba(255,42,85,${(S.flash * 0.3).toFixed(3)})`; g.fillRect(0, 0, W, H); }
     if (phase === 'run' || phase === 'paused' || (phase === 'over' && !S.attract)) drawHud();
+  }
+
+  // ---------- the street: the side view of Bulevardul Vibe, drawn from px/side-*.png ----------
+  // Parallax: far sky and skyline, the shopfronts (the city's app names on their blank neon signs), the
+  // pavement and rails. A tram passes on the far rail. Art sliced from ai/egg/pixel/ by tools/egg_pixel.py.
+  function makeScene(K) {
+    const { clamp, font, spr } = K;
+    const ART_H = 304, GROUND = 284, FAR_RAIL = 272; // scene rows: the runner's feet, the far rail
+    const FACADE_H = 241; // the facade layer's height; the ground layer starts there
+    // blank neon sign frames in side-facade.png (inner dark area: x, y, w, h), measured by tools/egg_pixel.py
+    const SIGNS = [[102, 168, 48, 8], [241, 165, 58, 10], [377, 168, 48, 8], [512, 168, 54, 8]];
+    const P = { far: 0.1, facade: 0.55, ground: 1 }; // parallax
+    const YPX = 44; // pixels per metre of jump height
+    let at, far, facade, ground, W = 0, H = 0, top = 0, runX = 0, PXM = 16, portrait = false;
+    let skyTop = [18, 11, 38], names = [], parts = [], tram = null, tramWait = 6, anim = 0;
+    let padH = 0, pads = [], sky = null, lastJ = 0, lastS = 0;
+    const press = { jump: 0, slide: 0 };
+
+    function avgRow(img, y) {
+      const c = document.createElement('canvas'); c.width = img.width; c.height = 1;
+      const cg = c.getContext('2d'); cg.drawImage(img, 0, -y);
+      const d = cg.getImageData(0, 0, img.width, 1).data; let r = 0, g = 0, b = 0, n = 0;
+      for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
+      return [(r / n) | 0, (g / n) | 0, (b / n) | 0];
+    }
+
+    const scene = {
+      behind: 12, // metres of world kept behind the runner (things scroll off the left edge)
+      async load() {
+        [at, far, facade, ground] = await Promise.all([K.loadAtlas('px/side-sprites'), K.loadImg('px/side-far.png'), K.loadImg('px/side-facade.png'), K.loadImg('px/side-ground.png')]);
+        try { skyTop = avgRow(far, 0); } catch (e) { /* keep the default */ }
+        names = (K.C.signs || []).filter((s) => s && s.name).map((s) => ({ text: String(s.name), color: s.color || '#7cf3ff' }));
+      },
+      resize(w, h, o) {
+        W = w; H = h; portrait = o.portrait;
+        // The art is 304 rows. Landscape: the street sits on the bottom edge (a short screen loses a little sky).
+        // Portrait phone, top to bottom: the night sky going on up (HUD in it), the street, then the kerb and a
+        // JUMP / SLIDE pad for the thumbs, like a handheld.
+        padH = portrait ? clamp(Math.round(H * 0.24), 70, 150) : 0;
+        if (portrait && H - padH - ART_H < 40) padH = Math.max(0, H - ART_H - 40);
+        top = H - padH - ART_H;
+        runX = Math.round(W * (portrait ? 0.2 : 0.22));
+        PXM = clamp(W / 30, 8, 16); // fewer pixels per metre on narrow screens, so there is as much time to react
+        sky = top > 0 ? buildSky(top + 1) : null;
+        pads = [];
+        if (padH >= 50) {
+          const m = 8, gap = 8, ph = Math.min(64, padH - 28), py = H - padH + 6 + Math.round((padH - 6 - ph) / 2), pw = Math.floor((W - 2 * m - gap) / 2);
+          pads = [{ act: 'jump', x: m, y: py, w: pw, h: ph, label: 'JUMP', col: '#ff2a8a' }, { act: 'slide', x: m + pw + gap, y: py, w: pw, h: ph, label: 'SLIDE', col: '#7cf3ff' }];
+        }
+      },
+      padRects: () => pads,
+    padAt(x, y) { const p = pads.find((q) => x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h); return p ? p.act : null; },
+    reset(S) { parts = []; lastJ = S.jumps; lastS = S.slides; tram = null; tramWait = S.attract ? 1 : 8; S.nextRow = 26; },
+      spawn(S) {
+        const ahead = (W - runX) / PXM + 14;
+        while (S.nextRow < S.dist + ahead) {
+          const r = S.rnd, z = S.nextRow, lvl = clamp(S.t / 90, 0, 1);
+          const put = (type, dz) => S.ents.push({ type, z: z + (dz || 0), hit: false, ph: r() * 6 });
+          const sparks = (n, y0, arc, dz) => { for (let i = 0; i < n; i++) S.ents.push({ type: 'spark', z: z + (dz || 0) + (i - (n - 1) / 2) * 1.6, y: y0 + (arc ? Math.sin((i / (n - 1)) * Math.PI) * 1.6 : 0), ph: i, hit: false }); };
+          const k = r();
+          if (k < 0.34) { put('barrier'); if (r() < 0.6) sparks(5, 1, true); }
+          else if (k < 0.6) { put('drone'); if (r() < 0.5) sparks(3, 0.5, false); }
+          else if (k < 0.78) { put('puddle'); if (r() < 0.5) sparks(4, 1, true); }
+          else if (k < 0.9 && lvl > 0.15) { put('barrier'); put('drone', S.speed * 0.85 + 4); } // jump, then slide
+          else sparks(5, 1, false);
+          S.nextRow += S.speed * (1.25 - lvl * 0.3) + 5 + r() * 7;
+        }
+      },
+      step(S, dt) {
+        anim += dt * Math.max(5, S.speed) * 1.2;
+        // a tram on the far rail: it overtakes, or comes the other way
+        if (!tram) {
+          tramWait -= dt;
+          if (tramWait <= 0) { const over = Math.random() < 0.6; tram = { over, x: over ? -260 : W + 260 }; }
+        } else {
+          const rel = tram.over ? 5 : -(S.speed + 9); // m/s relative to the runner
+          tram.x += rel * PXM * 0.9 * dt;
+          if (tram.x < -300 || tram.x > W + 300) { tram = null; tramWait = 12 + Math.random() * 14; }
+        }
+        if (S.jumps !== lastJ) { lastJ = S.jumps; press.jump = 0.18; }
+        if (S.slides !== lastS) { lastS = S.slides; press.slide = 0.18; }
+        press.jump = Math.max(0, press.jump - dt); press.slide = Math.max(0, press.slide - dt);
+        for (const p of parts) { p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 260 * dt; }
+        parts = parts.filter((p) => p.life > 0);
+      },
+      event(kind, e, S) {
+        const n = kind === 'spark' ? 8 : kind === 'splash' ? 12 : kind === 'hit' ? 10 : 4;
+        const c = kind === 'spark' ? ['#ff7cc8', '#ffd98a'] : kind === 'splash' ? ['#7cf3ff', '#c9f8ff'] : kind === 'hit' ? ['#ff2a55', '#ffd98a'] : ['#b9a6e8'];
+        const x = runX + 4, y = top + (kind === 'spark' && e ? sparkY(e) : GROUND - (kind === 'hit' ? 20 : 2));
+        for (let i = 0; i < n; i++) parts.push({ x: x + (Math.random() - 0.5) * 10, y, vx: (Math.random() - 0.6) * 120, vy: -40 - Math.random() * 110, life: 0.35 + Math.random() * 0.25, c: c[i % c.length] });
+      },
+      render(g, S, dt, phase) {
+        const cam = S.dist * PXM;
+        // sky above the art (tall screens), then the far layer
+        if (sky) g.drawImage(sky, 0, 0);
+        tile(g, far, cam * P.far, top);
+        tile(g, facade, cam * P.facade, top);
+        drawSigns(g, cam * P.facade, S.t);
+        tile(g, ground, cam * P.ground, top + FACADE_H);
+        if (tram) spr(g, at, 'tram', 0, Math.round(tram.x), top + FAR_RAIL, !tram.over);
+        // things on the rail, then the runner (and their reflections on the wet street)
+        for (const e of S.ents) {
+          if (e.hit && e.type !== 'puddle') continue;
+          const x = Math.round(runX + (e.z - S.dist) * PXM);
+          if (x < -60 || x > W + 60) continue;
+          drawEnt(g, e, x, S.t);
+        }
+        if (!(S.invuln > 0 && S.hitT <= 0 && Math.floor(S.t * 10) % 2)) drawRunner(g, S, phase);
+        for (const p of parts) { g.fillStyle = p.c; g.fillRect(Math.round(p.x), Math.round(p.y), 2, 2); }
+        K.drawRain(g, dt, 1);
+        if (padH > 0) drawDeck(g, cam, phase);
+      },
+      layout: () => ({ runX, ground: top + GROUND, pxm: PXM }),
+    };
+
+    // the sky above the art: from the far layer's top colour up to night black, ordered dither (no banding,
+    // no blur), and a few stars; drawn once per size
+    function buildSky(h) {
+      const c = document.createElement('canvas'); c.width = W; c.height = h;
+      const cg = c.getContext('2d'), im = cg.createImageData(W, h), d = im.data;
+      const B = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5], top3 = [7, 6, 13], steps = 6;
+      for (let y = 0; y < h; y++) {
+        const k = (1 - y / h) * steps; // 0 at the art, `steps` at the top
+        for (let x = 0; x < W; x++) {
+          const lvl = Math.min(steps, Math.floor(k + B[(y & 3) * 4 + (x & 3)] / 16)), t = lvl / steps, i = (y * W + x) * 4;
+          d[i] = lerp(skyTop[0], top3[0], t); d[i + 1] = lerp(skyTop[1], top3[1], t); d[i + 2] = lerp(skyTop[2], top3[2], t); d[i + 3] = 255;
+        }
+      }
+      const r = K.rng(7);
+      for (let n = Math.round((W * h) / 700), i = 0; i < n; i++) {
+        const x = (r() * W) | 0, y = (r() * (h - 8)) | 0, j = (y * W + x) * 4, br = r() < 0.2;
+        d[j] = br ? 255 : 190; d[j + 1] = br ? 243 : 182; d[j + 2] = br ? 214 : 235;
+      }
+      cg.putImageData(im, 0, 0);
+      return c;
+    }
+    // under the street on a portrait phone: the near kerb, the wet road's glow, and the two thumb pads
+    function drawDeck(g, cam, phase) {
+      const y0 = H - padH;
+      g.fillStyle = '#0d0a1a'; g.fillRect(0, y0, W, padH);
+      // the road's lights, smeared down into the wet tarmac
+      g.save(); g.globalAlpha = 0.22; g.translate(0, y0 * 2); g.scale(1, -1);
+      tile(g, ground, cam * P.ground, top + FACADE_H); g.restore();
+      for (let i = 0; i < 4; i++) { g.fillStyle = `rgba(13,10,26,${0.35 + i * 0.2})`; g.fillRect(0, y0 + 4 + i * 8, W, 8); }
+      g.fillStyle = '#0d0a1a'; g.fillRect(0, y0 + 36, W, padH - 36);
+      // kerb stones
+      g.fillStyle = '#8a76a8'; g.fillRect(0, y0, W, 1);
+      g.fillStyle = '#4b3b68'; g.fillRect(0, y0 + 1, W, 2);
+      g.fillStyle = '#2a1f42';
+      for (let x = -Math.round(cam) % 24; x < W; x += 24) g.fillRect(x, y0 + 1, 1, 2);
+      const live = phase === 'run';
+      for (const p of pads) {
+        const on = press[p.act] > 0;
+        g.fillStyle = on ? p.col : '#160f2c'; g.fillRect(p.x, p.y, p.w, p.h);
+        g.fillStyle = live ? p.col : '#4b3b68';
+        g.fillRect(p.x, p.y, p.w, 2); g.fillRect(p.x, p.y + p.h - 2, p.w, 2); g.fillRect(p.x, p.y, 2, p.h); g.fillRect(p.x + p.w - 2, p.y, 2, p.h);
+        g.fillStyle = 'rgba(7,6,13,.6)'; g.fillRect(p.x + 2, p.y + p.h, p.w, 2); g.fillRect(p.x + p.w, p.y + 2, 2, p.h);
+        const sc = p.w >= 90 ? 2 : 1, tw = font.width(p.label, sc), aw = 7 * sc, gap = 4 * sc;
+        const x = p.x + Math.round((p.w - aw - gap - tw) / 2), y = p.y + Math.round((p.h - 5 * sc) / 2), col = on ? '#0d0a1a' : live ? '#f2f0f7' : '#8a80a8';
+        arrow(g, x, y, sc, p.act === 'jump', col);
+        font.text(g, p.label, x + aw + gap, y, col, sc);
+      }
+    }
+    function arrow(g, x, y, sc, up, col) { K.icon(g, up ? 'up' : 'down', x, y, col, sc); }
+    function tile(g, img, off, y) {
+      const w = img.width, o = ((Math.round(off) % w) + w) % w;
+      for (let x = -o; x < W; x += w) g.drawImage(img, x, y);
+    }
+    // the app names, in the pixel font, on the blank neon frames; long names scroll like a ticker
+    function drawSigns(g, off, t) {
+      if (!names.length) return;
+      const w = facade.width, k0 = Math.floor(off / w) - 1, k1 = Math.floor((off + W) / w) + 1;
+      for (let k = k0; k <= k1; k++) {
+        for (let j = 0; j < SIGNS.length; j++) {
+          const [sx, sy, sw, sh] = SIGNS[j], x = Math.round(k * w + sx - off), y = top + sy;
+          if (x + sw < 0 || x > W) continue;
+          const n = names[(((k * SIGNS.length + j) % names.length) + names.length) % names.length];
+          const tw = font.width(n.text), ty = y + Math.floor((sh - 5) / 2);
+          g.save(); g.beginPath(); g.rect(x, y, sw, sh); g.clip();
+          const xs = [x + Math.floor((sw - tw) / 2)];
+          if (tw > sw - 2) { const span = tw + 12, o = Math.floor(t * 14 + j * 9) % span; xs[0] = x + 2 - o; xs.push(xs[0] + span); } // a ticker, end to end
+          const img = signImg(n);
+          for (const tx of xs) g.drawImage(img, tx - 1, ty - 1);
+          g.restore();
+        }
+      }
+    }
+    // a name in neon: a soft one-pixel halo in the app's colour around a near-white core tinted with it
+    const signCache = new Map();
+    function signImg(n) {
+      const key = n.text + n.color;
+      let c = signCache.get(key);
+      if (!c) {
+        c = document.createElement('canvas'); c.width = font.width(n.text) + 2; c.height = 7;
+        const cg = c.getContext('2d');
+        cg.globalAlpha = 0.35; for (const [dx, dy] of [[0, 1], [2, 1], [1, 0], [1, 2]]) font.text(cg, n.text, dx, dy, n.color);
+        cg.globalAlpha = 1; font.text(cg, n.text, 1, 1, '#fff7fb');
+        cg.globalAlpha = 0.55; font.text(cg, n.text, 1, 1, n.color);
+        signCache.set(key, c);
+      }
+      return c;
+    }
+    const sparkY = (e) => GROUND - Math.round(e.y * YPX * 0.75) - 10;
+    function drawEnt(g, e, x, t) {
+      if (e.type === 'barrier') spr(g, at, 'barrier', 0, x, top + GROUND + 1);
+      else if (e.type === 'puddle') spr(g, at, 'puddle', 0, x, top + GROUND + 4);
+      else if (e.type === 'drone') spr(g, at, 'drone', Math.floor(t * 10 + e.ph) % 2, x, top + GROUND - 30 + Math.round(Math.sin(t * 5 + e.ph) * 2));
+      else if (e.type === 'spark') {
+        const fr = Math.floor(t * 8 + e.ph) % 4;
+        const r = at.rects.spark[fr];
+        spr(g, at, 'spark', fr, x, top + sparkY(e) + Math.round(r[3] / 2));
+      }
+    }
+    function drawRunner(g, S, phase) {
+      let name = 'run', i = Math.floor(anim) % 8;
+      if (S.hitT > 0) { name = 'hit'; i = 0; }
+      else if (S.slide > 0) { name = 'slide'; i = Math.floor(S.t * 8) % 2; }
+      else if (S.y > 0) { name = S.air < 0.08 ? 'takeoff' : S.vy > 1.5 ? 'rise' : 'fall'; i = 0; }
+      else if (S.land > 0) { name = 'land'; i = 0; }
+      const fy = top + GROUND - Math.round(S.y * YPX);
+      // reflection on the wet street
+      g.save(); g.globalAlpha = 0.16; g.translate(0, (top + GROUND) * 2 + 1); g.scale(1, -1);
+      spr(g, at, name, i, runX, fy); g.restore();
+      // shadow
+      g.fillStyle = 'rgba(7,6,13,.45)';
+      const sw = Math.max(6, 18 - Math.round(S.y * 4));
+      g.fillRect(runX - (sw >> 1), top + GROUND, sw, 2);
+      spr(g, at, name, i, runX, fy);
+    }
+    return scene;
   }
 
   // ---------- DOM ----------
@@ -393,63 +588,43 @@
   }
   function keysList() {
     const ul = el('ul', 'tr-keys');
-    const rows = [['↑ W Space', 'jump', 'key-only'], ['↓ S', 'slide', 'key-only'], ['← → A D', 'change track (rail run)', 'key-only'], ['P Esc', 'pause', 'key-only'],
-      ['Tap or swipe ↑', 'jump', 'touch-only'], ['Swipe ↓', 'slide', 'touch-only'], ['Swipe ← →', 'change track (rail run)', 'touch-only']];
+    const rows = [['↑ W Space', 'jump', 'key-only'], ['↓ S', 'slide', 'key-only'], ['P Esc', 'pause', 'key-only'], ['M', 'sound', 'key-only'],
+      ['Tap, swipe ↑ or JUMP', 'jump', 'touch-only'], ['Swipe ↓ or SLIDE', 'slide', 'touch-only']];
     for (const [k, v, c] of rows) { const s = el('span', c); const kb = el('kbd', null, k); s.append(kb, el('span', null, v)); ul.append(s); }
     return ul;
   }
   function showTitle() {
     phase = 'title'; hud.hidden = true;
-    const modes = el('div', 'tr-modes');
-    for (const m of MODES) {
-      const b = el('button', 'tr-btn' + (m.id === modeId ? ' go' : '')); b.type = 'button'; b.dataset.mode = m.id;
-      const best = readBest(m.id);
-      b.append(el('span', null, m.label), el('small', null, m.blurb));
-      if (best) b.append(el('em', null, 'Best ' + best));
-      b.setAttribute('aria-label', m.label + (best ? `, best ${best}` : ''));
-      b.addEventListener('click', () => pick(m.id, b));
-      modes.append(b);
-    }
-    const p = panel('Bulevardul Vibe · after midnight', 'Night Line',
-      'Grab the pink sparks, jump the striped barriers and the puddles, slide under the drones.',
-      keysList(), [['Back to the city', () => leave()]]);
-    p.insertBefore(modes, p.querySelector('.tr-acts'));
-    requestAnimationFrame(() => { const b = modes.querySelector('.go') || modes.querySelector('button'); if (b) b.focus({ preventScroll: true }); });
+    const best = readBest();
+    panel('Bulevardul Vibe · after midnight', 'Night Line',
+      'Run the tram rails past the shopfronts. Grab the pink sparks, jump the striped barriers and the puddles, slide under the drones.' + (best ? ` Best: ${best}.` : ''),
+      keysList(), [['Start', () => start(), true], ['Back to the city', () => leave()]]);
   }
-  let picking = false;
-  async function pick(id, btn) {
-    if (picking) return;
-    picking = true;
-    if (btn) btn.setAttribute('aria-busy', 'true');
-    try { await useMode(id); startRun(); } catch (e) { console.warn('[egg]', e.message || e); say('That run could not load.'); } finally { picking = false; if (btn) btn.removeAttribute('aria-busy'); }
-  }
+  function start() { if (M) startRun(); }
   function startRun() {
     newRun(false); phase = 'run'; card.hidden = true; hud.hidden = false; updMute();
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-    say(`${M.label} started. Three hearts.`);
+    say('Run started. Three hearts.');
   }
   function pause() {
     if (phase !== 'run') return;
     phase = 'paused'; pauseB.textContent = 'Resume';
-    const acts = [['Resume', () => resume(), true], ['Run again', () => { pauseB.textContent = 'Pause'; startRun(); }]];
-    if (MODES.length > 1) acts.push(['Change run', () => { pauseB.textContent = 'Pause'; newRun(true); showTitle(); }]);
-    acts.push(['Back to the city', () => leave()]);
-    panel('Paused', 'Hold on', null, null, acts);
+    panel('Paused', 'Hold on', null, null, [['Resume', () => resume(), true], ['Run again', () => { pauseB.textContent = 'Pause'; startRun(); }], ['Back to the city', () => leave()]]);
   }
   function resume() { if (phase !== 'paused') return; phase = 'run'; pauseB.textContent = 'Pause'; card.hidden = true; if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); }
   function gameOver() {
     phase = 'over'; sfx('over'); hud.hidden = true;
-    const best = readBest(M.id), isBest = S.score > best;
-    if (isBest) writeBest(M.id, S.score);
+    const best = readBest(), isBest = S.score > best;
+    if (isBest) writeBest(S.score);
     const st = el('div', 'tr-stats');
     const cell = (k, v, col) => { const d = el('div'); d.append(el('span', null, k), pxText(String(v), col)); d.setAttribute('aria-label', `${k} ${v}`); st.append(d); };
     cell('Score', S.score, '#7cf3ff'); cell(isBest ? 'New best' : 'Best', Math.max(best, S.score), isBest ? '#ffd98a' : '#7cf3ff'); cell('Sparks', S.sparks, '#ff7cc8');
-    panel(`${M.label} · ${Math.round(S.dist)} m`, 'End of the line', null, st, [['Run again', () => startRun(), true], ['Back to the city', () => leave()]]);
+    panel(`${Math.round(S.dist)} m down the boulevard`, 'End of the line', null, st, [['Run again', () => startRun(), true], ['Back to the city', () => leave()]]);
     say(`Game over. Score ${S.score}.${isBest ? ' New best.' : ''}`);
   }
 
   // ---------- input ----------
-  const KEYMAP = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'jump', KeyW: 'jump', Space: 'jump', ArrowDown: 'slide', KeyS: 'slide' };
+  const KEYMAP = { ArrowUp: 'jump', KeyW: 'jump', Space: 'jump', ArrowDown: 'slide', KeyS: 'slide' };
   function onKey(e) {
     if (!root) return;
     const onButton = e.target && e.target.tagName === 'BUTTON';
@@ -460,18 +635,24 @@
     if (e.code === 'Escape' || e.code === 'KeyP') { e.preventDefault(); if (phase === 'run') pause(); else if (phase === 'paused') resume(); else if (phase === 'title' && e.code === 'Escape') leave(); return; }
     if (e.code === 'KeyM') { C.sound.toggle(); updMute(); return; }
     if (phase === 'run' && KEYMAP[e.code]) { e.preventDefault(); if (!e.repeat) act(KEYMAP[e.code]); return; }
-    if (phase === 'title' && (e.code === 'Space' || e.code === 'Enter') && !onButton) { e.preventDefault(); pick(modeId); }
+    if (phase === 'title' && (e.code === 'Space' || e.code === 'Enter') && !onButton) { e.preventDefault(); start(); }
   }
   let sw = null;
   function bindInput() {
     window.addEventListener('keydown', onKey, true);
-    cv.addEventListener('pointerdown', (e) => { sw = { x: e.clientX, y: e.clientY, done: false, id: e.pointerId }; });
+    cv.addEventListener('pointerdown', (e) => {
+      sw = { x: e.clientX, y: e.clientY, done: false, id: e.pointerId };
+      // the JUMP and SLIDE pads under the street on a portrait phone act at once
+      const r = cv.getBoundingClientRect(), lx = ((e.clientX - r.left) / r.width) * W, ly = ((e.clientY - r.top) / r.height) * H;
+      const pad = M && M.padAt(lx, ly);
+      if (pad) { sw.done = true; act(pad); }
+    });
     cv.addEventListener('pointermove', (e) => {
       if (!sw || sw.done || e.pointerId !== sw.id) return;
       const dx = e.clientX - sw.x, dy = e.clientY - sw.y, th = Math.max(22, Math.min(window.innerWidth, window.innerHeight) * 0.05);
       if (Math.abs(dx) < th && Math.abs(dy) < th) return;
       sw.done = true;
-      act(Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : dy < 0 ? 'jump' : 'slide');
+      if (Math.abs(dy) >= Math.abs(dx)) act(dy < 0 ? 'jump' : 'slide'); // sideways swipes do nothing
     });
     cv.addEventListener('pointerup', (e) => { if (sw && !sw.done && e.pointerType !== 'mouse') act('jump'); sw = null; });
     cv.addEventListener('pointercancel', () => { sw = null; });
@@ -486,28 +667,14 @@
     document.removeEventListener('visibilitychange', onVis);
   }
 
-  // ---------- modes: fetched on demand ----------
-  function loadScript(src) {
-    return new Promise((res, rej) => {
-      const s = document.createElement('script');
-      s.src = src; s.async = true;
-      s.onload = res; s.onerror = () => rej(new Error('egg ' + src));
-      document.head.appendChild(s);
-    });
-  }
-  async function useMode(id) {
-    const m = MODES.find((x) => x.id === id) || MODES[0];
-    if (!loaded[m.id]) {
-      if (!TramRun.modes[m.id]) await loadScript(C.base + m.src);
-      const inst = TramRun.modes[m.id](KIT);
-      inst.id = m.id; inst.label = m.label;
-      await inst.load();
-      loaded[m.id] = inst;
-    }
+  // ---------- the street's art: fetched during the ride ----------
+  async function loadScene() {
+    const sc = makeScene(KIT);
+    await sc.load();
     if (!root) return;
-    modeId = m.id; M = loaded[m.id];
+    M = sc;
     resize();
-    if (!S || S.mode !== M.id) newRun(true);
+    newRun(true);
   }
 
   // ---------- the ride in (transition) ----------
@@ -618,9 +785,7 @@
     } catch (e) { /* defaults */ }
     buildDom();
     resize();
-    // the chosen run (?run=rail) or the default loads during the ride; the other one only if it is picked
-    const want = MODES.find((m) => m.id === C.run) ? C.run : MODES[0].id;
-    const ready = useMode(want).catch((e) => { if (want !== MODES[0].id) return useMode(MODES[0].id); throw e; });
+    const ready = loadScene(); // the street's art loads under the ride
     phase = 'ride';
     last = performance.now();
     raf = requestAnimationFrame(loop);
@@ -630,8 +795,14 @@
     return new Promise((res) => { resolveOpen = res; });
   };
   // read-only state and inputs for tools/egg_check.py
-  TramRun.state = () => (S ? { phase, ride: !!ride, mode: M.id, lanes: S.lanes, score: S.score, hearts: S.hearts, sparks: S.sparks, speed: +S.speed.toFixed(2), dist: Math.round(S.dist), lane: S.lane, y: +S.y.toFixed(2), jumps: S.jumps, slides: S.slides, slide: S.slide > 0, best: readBest(M.id), fps, scale: SC, w: W, h: H, dpr: +DPR.toFixed(2), frameMs: frameMs.slice() } : { phase, ride: !!ride });
+  TramRun.state = () => (S ? { phase, ride: !!ride, score: S.score, hearts: S.hearts, sparks: S.sparks, speed: +S.speed.toFixed(2), dist: Math.round(S.dist), y: +S.y.toFixed(2), jumps: S.jumps, slides: S.slides, slide: S.slide > 0, best: readBest(), fps, scale: SC, w: W, h: H, dpr: +DPR.toFixed(2), frameMs: frameMs.slice() } : { phase, ride: !!ride });
   TramRun.act = (a) => act(a);
-  TramRun.peek = (ahead) => (S ? S.ents.filter((e) => !e.hit && e.type !== 'spark' && e.z - S.dist > -0.5 && e.z - S.dist < (ahead || 30)).map((e) => ({ type: e.type, lane: e.lane, dz: +(e.z - S.dist).toFixed(2) })) : []);
+  // the thumb pads (portrait phones) in page coordinates: [{ act, x, y }] at their centres
+  TramRun.pads = () => {
+    if (!M || !cv) return [];
+    const r = cv.getBoundingClientRect();
+    return M.padRects().map((q) => ({ act: q.act, x: r.left + ((q.x + q.w / 2) / W) * r.width, y: r.top + ((q.y + q.h / 2) / H) * r.height }));
+  };
+  TramRun.peek = (ahead) => (S ? S.ents.filter((e) => !e.hit && e.type !== 'spark' && e.z - S.dist > -0.5 && e.z - S.dist < (ahead || 30)).map((e) => ({ type: e.type, dz: +(e.z - S.dist).toFixed(2) })) : []);
   window.TramRun = TramRun;
 })();

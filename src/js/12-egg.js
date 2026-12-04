@@ -1,7 +1,7 @@
 // ============================================================================
 // Tram Easter egg, the part that ships with the page: a discreet hotspot on the
 // tram of the street stop's idle loop, the ?egg=tram deep link, and a loader.
-// The game itself (egg/tram-run.js, a run mode, its pixel art, the interior still)
+// The game itself (egg/tram-run.js, its pixel art in egg/px/, the interior still)
 // is only fetched once the tram is clicked; see src/egg/ and README, "Tram Easter egg".
 // ============================================================================
 (() => {
@@ -21,6 +21,7 @@
   btn.hidden = true;
   btn.setAttribute('aria-label', 'Board the tram');
   document.body.appendChild(btn);
+  const touch = window.matchMedia ? matchMedia('(pointer: coarse)') : { matches: false };
 
   function tramAt(t) {
     if (t < TRAM[0][0] || t > TRAM[TRAM.length - 1][0]) return null;
@@ -36,15 +37,22 @@
     const f = film();
     const v = f && !open && !loading && !HUD.dirOpen ? f.view() : null;
     let pos = null, cls = 'rest';
+    const tap = touch.matches ? 64 : 44; // the smallest target: a thumb's on a touch screen
     if (v && v.stop === 'street') {
       const tr = v.idle && v.idle.w > 0.6 ? tramAt(v.idle.t) : null;
       if (tr) {
         const r = v.idle.rect, x = r.x + tr[0] * r.w, y = r.y + tr[1] * r.h, w = tr[2] * r.w;
         const cx = clamp(x, 28, v.vw - 28), cy = clamp(y, 80, v.sh - 28);
         // on narrow screens most of the tram is past the right edge: hold the hotspot on the part in view
-        pos = [cx, cy, clamp(Math.min(w, (v.vw - cx) * 2), 44, 150)];
+        pos = [cx, cy, clamp(Math.min(w, (v.vw - cx) * 2), tap, 150)];
+        if (touch.matches) {
+          // a phone: the target covers the part of the tram that is on screen (its nose at the right edge for
+          // most of the pass), whole and thumb-sized, so a tap anywhere on the visible tram boards it
+          const x0 = Math.max(0, x - w / 2), x1 = Math.min(v.vw, x + w / 2), size = clamp(x1 - x0, tap, 120);
+          if (x1 > x0) pos = [clamp((x0 + x1) / 2, size / 2, v.vw - size / 2), cy, size];
+        }
         cls = 'live';
-      } else if (v.rect) pos = [v.rect.x + REST_AT[0] * v.rect.w, v.rect.y + REST_AT[1] * v.rect.h, 44];
+      } else if (v.rect) pos = [v.rect.x + REST_AT[0] * v.rect.w, v.rect.y + REST_AT[1] * v.rect.h, tap];
       if (pos && (pos[0] < 0 || pos[0] > v.vw || pos[1] > v.sh)) pos = null;
     }
     const key = pos ? `${cls}|${pos.map(Math.round).join(',')}` : '';
@@ -72,7 +80,7 @@
   async function start() {
     if (loading || open) return;
     loading = true;
-    const y = window.scrollY, f = film(), q = new URLSearchParams(location.search);
+    const y = window.scrollY, f = film();
     if (f) f.hold(true);
     html.classList.add('locked', 'egg-on');
     btn.hidden = true;
@@ -98,7 +106,7 @@
       const lot = PLACE.lot, lotStop = STOPS.find((s) => s.id === 'lot');
       if (lot && lotStop) apps.push({ name: lotStop.label, color: lot.color, domain: null });
       await window.TramRun.open({
-        base, reduceMotion, run: q.get('egg') === 'tram' ? q.get('run') : null, signs: apps, site: SITE.name, veil,
+        base, reduceMotion, signs: apps, site: SITE.name, veil,
         sound: { get on() { return Sound.on; }, toggle() { const on = Sound.toggle(); HUD.setSound(on); return on; } },
         close: () => { done(); requestAnimationFrame(() => { if (!btn.hidden) btn.focus({ preventScroll: true }); }); },
       });
@@ -108,7 +116,7 @@
     } finally { loading = false; }
   }
 
-  // ?egg=tram: land on the street stop and board at once (for testing and sharing); &run=side or &run=rail picks the run
+  // ?egg=tram: land on the street stop and board at once (for testing and sharing). An old &run=… is ignored.
   if (new URLSearchParams(location.search).get('egg') === 'tram') {
     const go = () => {
       if (!(window.__vc && window.__vc.ready)) { setTimeout(go, 100); return; }

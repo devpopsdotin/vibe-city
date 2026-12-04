@@ -86,8 +86,7 @@ it (1600 px wide, WebP q72, ffmpeg) and is the still of the ride into the game; 
 "Tram Easter egg".
 
 `egg/pixel/` (all 2688x1520): the pixel art of the game, as made. `side-street-strip.png` (shopfronts with
-blank neon sign frames, pavement, rails; it tiles), `far-sky-skyline.png` (the far layer), `behind-boulevard.png`
-(the rail run's backdrop), `sprites-side.png` and `sprites-side-extra-tram-lamp.png` (side-view runner poses,
-obstacles, sparks, hearts, the tram and a lamp post), `sprites-behind.png` (back-view runner poses, obstacles,
-sparks, the tram's rear). `target-side.png` and `target-behind.png` are the two layouts the owner picked both of.
+blank neon sign frames, pavement, rails; it tiles), `far-sky-skyline.png` (the far layer), `sprites-side.png`
+and `sprites-side-extra-tram-lamp.png` (runner poses, obstacles, sparks, hearts, the tram; the lamp post on the
+extra sheet is not used). `target-side.png` is the layout the owner picked.
 `tools/egg_pixel.py` turns them into `src/egg/px/`.
