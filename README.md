@@ -249,7 +249,9 @@ cookies set with `SameSite=None; Secure`, or the session won't survive inside th
 ## Hosting
 
 **Cloudflare Workers with static assets** (Workers Builds), connected to this GitHub repository: every push
-to `main` builds and publishes `https://vibecity.run`; other branches get a preview. `wrangler.jsonc` declares an
+to `main` builds and publishes `https://vibecity.run` (`npx wrangler deploy`); every other branch, so every pull
+request, gets its own preview (`npx wrangler preview`, enabled by the `previews` block in `wrangler.jsonc`). Its link
+is in the Cloudflare comment on the pull request and in the "Workers Builds: vibe-city" check's Details. `wrangler.jsonc` declares an
 assets-only Worker named `vibe-city` that serves `dist/` (no Worker script, no account ID in the repo), with
 `not_found_handling: "404-page"` (unknown paths get `dist/404.html` with a 404) and the default
 `html_handling` (`/vibe-city-standalone.html` redirects to `/vibe-city-standalone`).
@@ -287,7 +289,7 @@ Locally, without a Cloudflare login: `npx wrangler deploy --dry-run` lists what 
    | Project name | `vibe-city` (must match `name` in `wrangler.jsonc`) |
    | Build command | `bash deploy/cloudflare-build.sh` |
    | Deploy command | `npx wrangler deploy` |
-   | Non-production branch deploy command (Preview command) | `npx wrangler preview` (the default; if previews fail, use `npx wrangler versions upload`, which gives a Version URL) |
+   | Non-production branch deploy command (Preview command) | `npx wrangler preview` (the default; needs the `previews` block in `wrangler.jsonc`) |
    | Path (root directory) | `/` |
    | Production branch | `main` |
 
