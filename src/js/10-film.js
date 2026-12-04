@@ -152,17 +152,40 @@ function bootFilm() {
     pump(c);
   }
 
+  // The picture of a clip is never drawn straight from its <video>: while a seek is in flight, Gecko
+  // (Firefox, Zen) paints nothing for it (readyState 1), so every draw mid-scrub showed the fill colour.
+  // Each decoded frame is copied into one shared canvas the moment it lands (`seeked`), and the segment
+  // draws that copy until the next frame has landed. One canvas at the clip's size (1280x720: 3.7 MB)
+  // serves every clip; it belongs to the clip that last filled it.
+  const frameCache = { cv: null, cx: null, c: null, f: -1 };
+  function cacheFrame(c) {
+    const v = c.v;
+    if (!v || c.have < 0 || v.seeking || v.readyState < 2) return false;
+    if (frameCache.c === c && frameCache.f === c.have) return true;
+    const w = v.videoWidth || 1280, h = v.videoHeight || 720;
+    if (!frameCache.cv) { frameCache.cv = document.createElement('canvas'); frameCache.cx = frameCache.cv.getContext('2d', { alpha: false }); }
+    if (frameCache.cv.width !== w || frameCache.cv.height !== h) { frameCache.cv.width = w; frameCache.cv.height = h; }
+    try { frameCache.cx.drawImage(v, 0, 0, w, h); } catch (e) { return false; }
+    frameCache.c = c; frameCache.f = c.have;
+    return true;
+  }
+  const cachedFrame = (c) => (frameCache.c === c ? frameCache.f : -1);
+
   // One seek in flight per clip; later requests just move the target.
   function pump(c) {
     if (c.state !== 'ready' || c.want < 0) return;
     if (c.busy) { if (performance.now() - c.seekAt > 1500) c.busy = false; else return; }
-    if (c.want === c.have) return;
+    if (c.want === c.have) { cacheFrame(c); return; }
     const f = c.want, t = (f + 0.5) / c.fps;
     c.busy = true; c.seekAt = performance.now();
-    const done = () => { c.busy = false; c.have = f; dirty = true; pump(c); };
-    if (Math.abs(c.v.currentTime - t) < 1e-4) { done(); return; }
-    c.v.addEventListener('seeked', done, { once: true });
-    c.v.currentTime = t;
+    const v = c.v;
+    let tries = 0;
+    // `seeked` can come before the frame is paintable (readyState < 2); give it a few frames, then move on.
+    const land = () => { if (!cacheFrame(c) && ++tries < 30) { requestAnimationFrame(land); return; } c.busy = false; dirty = true; pump(c); };
+    const done = () => { c.have = f; land(); };
+    if (Math.abs(v.currentTime - t) < 1e-4) { done(); return; }
+    v.addEventListener('seeked', done, { once: true });
+    v.currentTime = t;
   }
 
   // ---------- idle loops (FILM.stops[id].idle): played, not scrubbed ----------
@@ -186,12 +209,33 @@ function bootFilm() {
     v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', ''); v.setAttribute('loop', '');
     v.disablePictureInPicture = true;
     v.src = src;
+    // Some browsers hold back `canplay` on a muted video nobody has played yet; the first frame is enough.
+    // A loop that never gets there gives up after 20 s, so it doesn't hold a load slot forever.
     return new Promise((res, rej) => {
-      v.addEventListener('canplay', () => { r.v = v; r.state = 'ready'; res(); }, { once: true });
-      v.addEventListener('error', () => { r.state = 'error'; rej(new Error('idle ' + r.url)); }, { once: true });
+      let to = 0;
+      const ok = () => { if (r.state !== 'loading') return; clearTimeout(to); r.v = v; r.state = 'ready'; res(); };
+      const fail = (why) => { if (r.state !== 'loading') return; clearTimeout(to); r.state = 'error'; rej(new Error(`idle ${r.url} (${why})`)); };
+      v.addEventListener('canplay', ok, { once: true });
+      v.addEventListener('loadeddata', ok, { once: true });
+      v.addEventListener('error', () => fail('error'), { once: true });
+      to = setTimeout(() => (v.readyState >= 2 ? ok() : fail('timeout')), 20000);
       v.load();
     });
   }
+  // A loop whose play() was refused (autoplay blocked, e.g. iOS Low Power Mode) is retried at the visitor's
+  // next tap, click or key: play() inside the gesture unlocks the element, then idleStep takes over again.
+  let idleBlocked = false;
+  const unblockIdle = () => {
+    if (!idleBlocked) return;
+    idleBlocked = false;
+    for (const h of items) {
+      const r = h.idle;
+      if (!r || !r.v || r.playing) continue;
+      const pr = r.v.play();
+      if (pr && pr.then) pr.then(() => { if (!r.playing) r.v.pause(); }, () => {});
+    }
+  };
+  ['pointerdown', 'touchend', 'keydown'].forEach((ev) => window.addEventListener(ev, unblockIdle, { passive: true, capture: true }));
   // Resting on a stop with an idle loop: fade it in over the still, play it; any scroll fades it out.
   let movedAt = 0;
   ['wheel', 'touchmove', 'keydown'].forEach((ev) => window.addEventListener(ev, () => { movedAt = T; }, { passive: true }));
@@ -203,9 +247,9 @@ function bootFilm() {
     for (const h of items) {
       if (!h.idle) continue;
       const r = h.idle, c = r.cfg;
-      const want = r.state === 'ready' && h === it && !state.ov && !state.travel && !document.hidden && T - movedAt > (c.after || 0.7);
+      const want = r.state === 'ready' && !idleBlocked && h === it && !state.ov && !state.travel && !document.hidden && T - movedAt > (c.after || 0.7);
       r.w = want ? Math.min(1, r.w + dt / (c.fadeIn || 1.2)) : Math.max(0, r.w - dt / (c.fadeOut || 0.25));
-      if ((want || r.w > 0) && !r.playing) { r.playing = true; const pr = r.v.play(); if (pr && pr.catch) pr.catch(() => { r.playing = false; r.state = 'error'; }); }
+      if ((want || r.w > 0) && !r.playing) { r.playing = true; const pr = r.v.play(); if (pr && pr.catch) pr.catch(() => { r.playing = false; r.w = 0; idleBlocked = true; }); }
       else if (!want && r.w === 0 && r.playing) { r.playing = false; r.v.pause(); }
     }
   }
@@ -390,7 +434,9 @@ function bootFilm() {
       out.frame = frame; out.clipReady = true;
       if (c.want !== frame) { c.want = frame; pump(c); }
       const f = lerp2(it.from.focus, it.to.focus, smooth(0, 1, t));
-      if (c.have >= 0) drawSrc(c.v, c.v.videoWidth || 1280, c.v.videoHeight || 720, REST, f, 1);
+      // the last frame that landed (the wanted one once its seek is done); before this clip has
+      // landed any, the nearer stop's still
+      if (cachedFrame(c) >= 0 || cacheFrame(c)) drawSrc(frameCache.cv, frameCache.cv.width, frameCache.cv.height, REST, f, 1);
       else drawStill(t < 0.5 ? it.from : it.to, REST, f, 1);
       // the clip's first/last frames are the stops' keyframes: blend into the sharp stills
       const [E0, E1] = blendOf(it.seg);
@@ -589,6 +635,7 @@ function bootFilm() {
 
   // Has the frame for the current playhead been drawn with its final assets?
   function settled() {
+    if (Math.abs(pS - readP()) > 1e-5) return false; // still easing towards the scroll position
     const it = items.find((x) => pS <= x.p1) || items[items.length - 1];
     const hi = (stop) => stills[stop.still] && stills[stop.still].hi;
     if (it.kind === 'hold') return !!hi(it.stop) && !dirty;
@@ -596,7 +643,7 @@ function bootFilm() {
     const c = it.clip;
     if (!c || c.state === 'error' || STILLS_ONLY) return !dirty;
     if (c.state !== 'ready') return false;
-    return !dirty && c.have === c.want && c.have === frameAt(it, c, clamp((pS - it.p0) / (it.p1 - it.p0), 0, 1));
+    return !dirty && !c.busy && c.have === c.want && cachedFrame(c) === c.have && c.have === frameAt(it, c, clamp((pS - it.p0) / (it.p1 - it.p0), 0, 1));
   }
 
   window.__vc = {
@@ -630,13 +677,25 @@ function bootFilm() {
         tick();
       });
     },
+    // For tools/motion_check.py: how far the cached picture is from the clip's current frame (mean abs RGB, 0-255).
+    frameCheck() {
+      const c = frameCache.c;
+      if (!c || !c.v || c.v.seeking || c.v.readyState < 2) return null;
+      const k = document.createElement('canvas'); k.width = 64; k.height = 36;
+      const kx = k.getContext('2d', { willReadFrequently: true });
+      kx.drawImage(frameCache.cv, 0, 0, 64, 36); const a = kx.getImageData(0, 0, 64, 36).data;
+      kx.drawImage(c.v, 0, 0, 64, 36); const b = kx.getImageData(0, 0, 64, 36).data;
+      let d = 0; for (let i = 0; i < a.length; i += 4) d += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+      return { clip: c.name, frame: frameCache.f, have: c.have, diff: +(d / (a.length / 4) / 3).toFixed(2) };
+    },
     info() {
       const it = lastShown ? lastShown.it : items[0];
       const c = it.clip;
       return {
         p: pS, alt: lastShown ? lastShown.alt : 0, inside: state.inside && state.inside.id, ov: state.ov && state.ov.mode,
         item: it.kind === 'hold' ? 'hold:' + it.id : `seg:${it.fromId}>${it.toId}`, clip: c ? c.name : null,
-        clipState: c ? c.state : null, frame: c ? c.have : -1, want: c ? c.want : -1,
+        clipState: c ? c.state : null, frame: c ? c.have : -1, want: c ? c.want : -1, shown: c ? cachedFrame(c) : -1,
+        cache: frameCache.cv ? { clip: frameCache.c && frameCache.c.name, frame: frameCache.f, w: frameCache.cv.width, h: frameCache.cv.height } : null,
         clips: Object.fromEntries(Object.values(clips).map((x) => [x.name, x.state])),
         stills: Object.keys(stills).filter((k) => stills[k].hi).length, total: TOTAL, dpr, stillsOnly: STILLS_ONLY,
         idle: Object.fromEntries(items.filter((h) => h.idle).map((h) => [h.id, { state: h.idle.state, w: +h.idle.w.toFixed(3), playing: h.idle.playing, t: h.idle.v ? +h.idle.v.currentTime.toFixed(2) : 0 }])),

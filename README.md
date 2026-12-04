@@ -109,6 +109,12 @@ How it is played (`10-film.js`):
   some iOS versions need before frames can be painted into a canvas.
 - One seek in flight per clip; new scroll targets only move the target frame, so fast scrolling never queues
   stale seeks. Seeks land mid-frame (`(n + 0.5) / fps`) so rounding never picks the neighbour.
+- The picture is never drawn straight from the `<video>`: while a seek is in flight, Firefox-engine browsers
+  (Firefox, Zen) paint nothing for a video element (readyState 1), so every frame drawn mid-scrub showed the
+  dark fill, many black flashes per ride. Each frame is copied into one shared canvas the moment its seek lands
+  (`seeked`), and the segment draws that copy, so the screen keeps the last decoded frame until the next one
+  arrives (before a clip's first frame has landed, the nearer stop's still). One canvas at the clips' size
+  (1280x720, 3.7 MB) serves every clip. `tools/motion_check.py` rides the page in motion in all three engines.
 - Scroll is damped before it maps to a frame, the canvas is only redrawn when the frame or playhead changes,
   and a clip's first and last few frames blend into the sharp stills of its stops.
 - Load order: every low-res still (~0.1 MB each) first so the page paints at once, then high-res stills and
@@ -417,7 +423,18 @@ cd tools && npm install --no-save three@0.128.0 @fontsource/teko @fontsource/cha
 .venv/bin/python site_check.py                        # canonical / og / twitter use SITE.url; no stray addresses; no file over 25 MiB
 .venv/bin/python egg_check.py out/egg                 # tram Easter egg: marker findable at 4 sizes, Directory entry, deep links, ride, the run, back to the city
 .venv/bin/playwright install webkit && .venv/bin/python webkit_check.py out/webkit   # scrub + frame times in Safari's engine
+.venv/bin/playwright install firefox && .venv/bin/python motion_check.py out/motion      # the ride in motion, Chromium + Firefox + WebKit
+.venv/bin/python motion_check.py out/motion --engines firefox --headed                   # the same in a visible window (60 Hz; headless Firefox draws ~10 Hz)
 ```
+
+`motion_check.py` is the only check that looks at the picture while it moves: no `__vcTest` (scroll damping on),
+real mouse-wheel input from stop to stop at the owner's pace (about 2 s per clip, the ride in 21 s), fast
+(8 s) and backwards, sampling the film canvas every frame. It fails on any frame inside a segment whose clip is
+ready where the luminance collapses to the fill colour (black) or dips under 55 % for a few frames, and then
+stops in the middle of every segment (one resize while a clip is on screen) and fails unless the settled
+picture is the exact wanted frame. `--size 412x915 --dpr 2` rides the portrait layout (reflection pass);
+`--url` rides a deployed preview. On the main branch before the frame cache, headed Firefox showed about 360
+black frames per ride; Chromium and WebKit none.
 
 Both scripts serve `dist/` on a local port themselves. `window.__vc.settle()` resolves once the frame for
 the current scroll position is decoded and drawn, so screenshots never catch a half-loaded frame.
