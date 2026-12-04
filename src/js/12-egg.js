@@ -18,7 +18,8 @@
   // inside the frame, clear of the top bar and the stop card.
   const REST_AT = [0.6, 0.6];
   const SEEN_TRAM = 28; // px of tram in view before the marker leaves the rails for it
-  const NUDGE_AFTER = 2500, NUDGE_FOR = 5200; // ms at the street stop before the one-time nudge, and how long it shows
+  const NUDGE_FOR = 4200; // ms the one-time nudge shows, from the moment the ride first reaches street level
+  const NUDGED = 'vc-tram-nudged'; // sessionStorage: once per visit
   const base = new URL(String(FILM.assets || 'film/').replace(/film\/?$/, '') + 'egg/', location.href).href;
 
   const btn = document.createElement('button');
@@ -30,6 +31,21 @@
   btn.innerHTML = '<span class="te-dot" aria-hidden="true"><i class="te-ico"></i></span>'
     + '<span class="te-tip" aria-hidden="true"><span class="te-board">Board the tram</span><span class="te-nudge">A tram is waiting…</span></span>';
   document.body.appendChild(btn);
+
+  // The tram stop sign: a HUD chip under the Directory and sound buttons, from street level to the end of the ride,
+  // moving or resting. At the street stop the in-scene marker takes over (the sign gives way while it is up), so
+  // there is never more than one way in on screen. In the HUD's tab order right after the Directory button.
+  const sign = document.createElement('button');
+  sign.type = 'button';
+  sign.id = 'tramSign';
+  sign.className = 'tram-sign';
+  sign.hidden = true;
+  sign.setAttribute('aria-label', 'Board the tram: Night Line, a hidden tram game');
+  sign.innerHTML = '<i class="te-ico" aria-hidden="true"></i><span class="ts-name" aria-hidden="true">Night Line</span>'
+    + '<span class="te-tip" aria-hidden="true"><span class="te-board">Board the tram</span><span class="te-nudge">A tram is waiting…</span></span>';
+  const topActions = document.querySelector('.top-actions');
+  if (topActions) topActions.after(sign); else document.body.appendChild(sign);
+  sign.addEventListener('click', () => start());
   const touch = window.matchMedia ? matchMedia('(pointer: coarse)') : { matches: false };
 
   // The second way in, for anyone who misses the marker: a quiet row at the end of the Directory.
@@ -57,18 +73,19 @@
   // The room the marker may use: under the top bar, above the stop card where it is in the way, inside the frame.
   const rectOf = (sel) => { const e = document.querySelector(sel); return e ? e.getBoundingClientRect() : null; };
 
-  let shown = '', loading = false, open = false, boarded = false;
-  let atStreet = 0, nudged = false, nudgeEnd = 0;
+  let shown = '', signShown = '', loading = false, open = false, boarded = false;
+  let nudged = false, nudgeEnd = 0, nudgeP = null;
+  try { nudged = sessionStorage.getItem(NUDGED) === '1'; } catch (e) { /* storage blocked: nudge once per page load */ }
   function place() {
     requestAnimationFrame(place);
     const f = film();
-    const v = f && !open && !loading && !HUD.dirOpen ? f.view() : null;
+    // view(true): the street hold shows the marker at once, even while the scroll is still moving
+    const v = f && !open && !loading && !HUD.dirOpen ? f.view(true) : null;
     let pos = null, cls = 'rest';
     const size = touch.matches ? 64 : 56, half = size / 2, m = 10;
     const now = performance.now();
     if (v && v.stop === 'street') {
-      if (!atStreet) atStreet = now;
-      const tr = v.idle && v.idle.w > 0.6 ? tramAt(v.idle.t) : null;
+      const tr = v.resting && v.idle && v.idle.w > 0.6 ? tramAt(v.idle.t) : null;
       if (tr) {
         const r = v.idle.rect, x = r.x + tr[0] * r.w, y = r.y + tr[1] * r.h, w = tr[2] * r.w;
         // the part of the tram that is in view
@@ -88,17 +105,22 @@
         }
         pos = [cx, clamp(pos[1], lo, Math.max(lo, hi))];
       }
-    } else atStreet = 0;
-    // the one-time nudge: a few seconds after arriving at the street, the marker bounces once and says why it is there
-    if (pos && !nudged && !boarded && atStreet && now - atStreet > NUDGE_AFTER) { nudged = true; nudgeEnd = now + NUDGE_FOR; }
-    const nudge = !!pos && now < nudgeEnd;
-    if (!pos && nudgeEnd > now) nudgeEnd = 0; // left the stop: the nudge is spent
+    }
+    // the sign: street level onwards, whenever the marker is not up
+    const signOn = !!(v && v.street) && !pos;
+    // the one-time nudge: the first time the ride reaches street level, "A tram is waiting…" for ~4 s on whichever is up
+    if ((pos || signOn) && !nudged && !boarded) {
+      nudged = true; nudgeEnd = now + NUDGE_FOR; nudgeP = window.__vc.info().p;
+      try { sessionStorage.setItem(NUDGED, '1'); } catch (e) { /* ignore */ }
+    }
+    const nudge = now < nudgeEnd;
+    placeSign(signOn, nudge && signOn);
     const tipR = !!pos && pos[0] < v.vw / 2;
     const key = pos ? `${cls}|${nudge}|${tipR}|${pos.map(Math.round).join(',')}` : '';
     if (key === shown) return;
     const wasHidden = btn.hidden;
     shown = key;
-    if (!pos) { btn.hidden = true; return; }
+    if (!pos) { btn.hidden = true; btn.classList.remove('nudge'); return; }
     btn.hidden = false;
     btn.classList.toggle('live', cls === 'live');
     btn.classList.toggle('rest', cls !== 'live');
@@ -107,6 +129,22 @@
     if (wasHidden) btn.style.transition = 'none'; // appear in place, then glide between the rails and the tram
     btn.style.transform = `translate(${Math.round(pos[0] - half)}px, ${Math.round(pos[1] - half)}px)`;
     if (wasHidden) { void btn.offsetWidth; btn.style.transition = ''; }
+  }
+  // The sign sits under the top bar's buttons, right-aligned with them.
+  function placeSign(on, nudge) {
+    const top = on && topActions ? Math.round(topActions.getBoundingClientRect().bottom + 8) : 0;
+    const key = on ? `${top}|${nudge}` : '';
+    if (key === signShown) return;
+    signShown = key;
+    if (!on) {
+      if (document.activeElement === sign) sign.blur();
+      sign.hidden = true;
+      sign.classList.remove('nudge');
+      return;
+    }
+    sign.hidden = false;
+    sign.style.top = `${top}px`;
+    sign.classList.toggle('nudge', nudge);
   }
   btn.addEventListener('click', () => start());
 
@@ -128,6 +166,7 @@
     if (f) f.hold(true);
     html.classList.add('locked', 'egg-on');
     btn.hidden = true;
+    sign.hidden = true; signShown = '';
     const veil = document.createElement('div');
     veil.className = 'egg-veil';
     document.body.appendChild(veil);
@@ -141,7 +180,7 @@
         const u = new URL(location.href);
         if (u.searchParams.has('egg')) { u.searchParams.delete('egg'); u.searchParams.delete('run'); history.replaceState(null, '', u.href); }
       } catch (e) { /* ignore */ }
-      shown = '';
+      shown = ''; signShown = '';
     };
     try {
       if (!window.TramRun) await loadScript(base + 'tram-run.js');
@@ -152,7 +191,7 @@
       await window.TramRun.open({
         base, reduceMotion, signs: apps, site: SITE.name, veil,
         sound: { get on() { return Sound.on; }, toggle() { const on = Sound.toggle(); HUD.setSound(on); return on; } },
-        close: () => { done(); requestAnimationFrame(() => { if (!btn.hidden) btn.focus({ preventScroll: true }); }); },
+        close: () => { done(); requestAnimationFrame(() => requestAnimationFrame(() => { const el = !btn.hidden ? btn : !sign.hidden ? sign : null; if (el) el.focus({ preventScroll: true }); })); },
       });
     } catch (e) {
       console.warn('[egg]', e.message || e);
@@ -170,6 +209,6 @@
     };
     go();
   }
-  window.__vcEgg = { start, get open() { return open; }, get loading() { return loading; } };
+  window.__vcEgg = { start, get open() { return open; }, get loading() { return loading; }, get nudgedAt() { return nudgeP; } };
   requestAnimationFrame(place);
 })();

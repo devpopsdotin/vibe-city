@@ -180,13 +180,36 @@ button { font: inherit; color: inherit; }
 @keyframes egg-bounce { 0%, 100% { transform: translateY(0); } 30% { transform: translateY(-16px); } 55% { transform: translateY(0); } 72% { transform: translateY(-6px); } }
 /* touch screens: a thumb-sized marker */
 @media (pointer: coarse) { .tram-egg { --s: 64px; } }
+/* the tram stop sign (12-egg.js): a HUD chip under the top bar's buttons from street level to the end of the ride */
+.tram-sign {
+  --eg: #ffd56a;
+  position: fixed; right: var(--gr); top: 60px; z-index: 1; display: inline-flex; align-items: center; gap: 9px;
+  min-height: 46px; padding: 0 12px 0 10px; border: 0; cursor: pointer; color: var(--eg);
+  font: 600 10.5px/1 var(--f-mono); letter-spacing: 0.12em; text-transform: uppercase;
+  background: rgba(8, 7, 16, 0.84); box-shadow: inset 0 0 0 1px rgba(255, 213, 106, 0.6), 0 0 16px rgba(255, 196, 90, 0.22);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); -webkit-tap-highlight-color: transparent;
+}
+.tram-sign[hidden] { display: none; }
+.tram-sign::before { /* the stop-sign bar on its left edge, in the HUD's chamfer language */
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--eg); box-shadow: 0 0 8px var(--eg);
+}
+.tram-sign .ts-name { white-space: nowrap; }
+.tram-sign:hover, .tram-sign:focus-visible { box-shadow: inset 0 0 0 1px var(--eg), 0 0 22px rgba(255, 196, 90, 0.5); }
+.tram-sign:focus-visible { outline: 2px solid var(--volt); outline-offset: 3px; }
+.tram-sign .te-tip { top: calc(100% + 8px); right: 0; transform: translateY(-4px); }
+.tram-sign:hover .te-tip, .tram-sign:focus .te-tip, .tram-sign.nudge .te-tip { opacity: 1; transform: translateY(0); }
+.tram-sign.nudge .te-tip .te-nudge { display: inline; }
+.tram-sign.nudge .te-tip .te-board { display: none; }
+.tram-sign.nudge { animation: egg-sway 0.9s cubic-bezier(0.3, 0.6, 0.4, 1) 1; }
+@keyframes egg-sway { 0%, 100% { transform: translateX(0); } 30% { transform: translateX(-12px); } 55% { transform: translateX(0); } 72% { transform: translateX(-5px); } }
+@media (pointer: coarse) { .tram-sign { min-height: 48px; } }
 /* the second way in: a quiet row at the end of the Directory */
 .dir-egg { display: flex; align-items: center; gap: 12px; padding: 14px 0 14px 14px; border-top: 1px solid var(--line-soft); box-shadow: inset 3px 0 0 #ffd56a; --c: #ffd56a; }
 .dir-egg .te-ico { flex: none; }
 .dir-egg .dir-txt { flex: 1 1 auto; }
 .dir-egg .dir-txt b { font-size: 18px; color: #ffd56a; }
 .dir-egg .btn-ghost { flex: none; }
-.egg-on .tram-egg { display: none; }
+.egg-on .tram-egg, .egg-on .tram-sign { display: none; }
 .egg-veil { position: fixed; inset: 0; z-index: 69; background: radial-gradient(circle at 70% 60%, rgba(255, 196, 90, 0.35), rgba(7, 6, 13, 0.96) 60%); animation: egg-veil 0.35s ease both; }
 @keyframes egg-veil { from { opacity: 0; } }
 
@@ -643,7 +666,7 @@ button { font: inherit; color: inherit; }
 }
 @media (prefers-reduced-motion: reduce) {
   .sheet.swap, .door-mark::before, .hint-ico::after, .boot-bar i, .status i, .castle .torch, .castle .flag::after, .blink, .caret,
-  .glitch .g-r, .glitch .g-c, #scan.lock .c, #scan.lock .scan-tag, .interior.jack .bezel, .te-dot::before, .tram-egg.nudge .te-dot, .egg-veil { animation: none !important; }
+  .glitch .g-r, .glitch .g-c, #scan.lock .c, #scan.lock .scan-tag, .interior.jack .bezel, .te-dot::before, .tram-egg.nudge .te-dot, .tram-sign.nudge, .egg-veil { animation: none !important; }
   .te-dot::before { opacity: 0.55; transform: scale(1.18); }
   .tram-egg, .te-tip { transition: none; }
   .pcard { transition: none; }

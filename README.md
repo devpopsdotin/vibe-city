@@ -337,14 +337,20 @@ CDN" if you use it "without such Paid Services to serve video" (Service-Specific
 ## Tram Easter egg
 
 At the street stop a tram passes in the idle loop. A golden marker (a pulsing ring with the game's own pixel
-tram in it, 56 px, 64 px on touch screens) waits on the far rail where the tram arrives, and rides on the part
-of the tram that is in view while it passes (`src/js/12-egg.js`). A portrait screen crops the 16:9 street to
-its middle, so most of the pass happens past the right edge; the marker is always kept whole inside the frame,
-under the top bar and clear of the stop card and rail. "Board the tram" shows on hover and focus, and once per
-visit, 2.5 s after arriving at the street, the marker bounces once with "A tram is waiting…" (reduced motion:
-no pulse, no bounce). The Directory ends with a **Night Line** row that boards too, in every mode. The marker
-icon is `src/img/tram-icon.png` (`tools/egg_icon.py` cuts it from the game's sprite; `build.js` inlines it as a
-data: URI, so nothing under `egg/` is fetched before boarding). Boarding plays a 3.6 s ride inside the
+tram in it, 56 px, 64 px on touch screens) waits on the far rail where the tram arrives, as soon as the ride
+enters the street stop (scrolling or not), and once the visitor rests it rides on the part of the tram that is in
+view while it passes (`src/js/12-egg.js`). A portrait screen crops the 16:9 street to its middle, so most of the
+pass happens past the right edge; the marker is always kept whole inside the frame, under the top bar and clear
+of the stop card and rail. Everywhere else from street level to the end of the ride, moving or resting, a
+**Night Line** tram stop sign sits in the HUD under the Sound and Directory buttons (right after them in the tab
+order). The two hand off: at the street stop the sign gives way to the in-scene marker, so there is only ever one
+way in on screen. Both say "Board the tram" on hover and focus, and the first time a visit reaches street level,
+"A tram is waiting…" shows for about 4 s on whichever is up, even while the visitor keeps scrolling (once per
+visit: sessionStorage `vc-tram-nudged`; reduced motion: no pulse, no bounce). Boarding from anywhere freezes the
+ride where it is, and "Back to the city" returns to that scroll position. The Directory ends with a Night Line row
+that boards too, in every mode (the sign and marker are footage-player only). The icon is
+`src/img/tram-icon.png` (`tools/egg_icon.py` cuts it from the game's sprite; `build.js` inlines it as a data: URI,
+so nothing under `egg/` is fetched before boarding). Boarding plays a 3.6 s ride inside the
 tram (the interior still with a slow push-in, rain on the windows and city lights sliding past; Skip, any key
 or a tap skips it) and opens **Night Line**, a pixel-art endless runner on the tram rails of Bulevardul Vibe:
 the boulevard from the side, running left to right. Parallax layers (far sky and skyline, the shopfronts, the
@@ -421,7 +427,7 @@ cd tools && npm install --no-save three@0.128.0 @fontsource/teko @fontsource/cha
 .venv/bin/python functional.py out/ --mode stills
 .venv/bin/python charset_check.py                     # built pages declare UTF-8; ↗ · ș survive a charset-less server
 .venv/bin/python site_check.py                        # canonical / og / twitter use SITE.url; no stray addresses; no file over 25 MiB
-.venv/bin/python egg_check.py out/egg                 # tram Easter egg: marker findable at 4 sizes, Directory entry, deep links, ride, the run, back to the city
+.venv/bin/python egg_check.py out/egg                 # tram Easter egg: wheel ride with the sign at 4 sizes, marker findable at 4 sizes, Directory entry, deep links, ride, the run, back to the city
 .venv/bin/playwright install webkit && .venv/bin/python webkit_check.py out/webkit   # scrub + frame times in Safari's engine
 .venv/bin/playwright install firefox && .venv/bin/python motion_check.py out/motion      # the ride in motion, Chromium + Firefox + WebKit
 .venv/bin/python motion_check.py out/motion --engines firefox --headed                   # the same in a visible window (60 Hz; headless Firefox draws ~10 Hz)

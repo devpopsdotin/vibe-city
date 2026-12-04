@@ -655,13 +655,16 @@ function bootFilm() {
     exit() { exitInterior(); },
     finish() { if (state.ov) state.ov.t = state.ov.dur; },
     glitch(v) { G.end = v ? T + 99 : 0; },
-    // For the tram Easter egg (12-egg.js): what is on screen while resting at a stop, and a pause while it plays.
+    // For the tram Easter egg (12-egg.js): what is on screen at a stop (view(true): also while the scroll moves, and
+    // whether the ride is at street level), and a pause while it plays.
     egg: {
-      view() {
+      view(moving) {
         const it = lastShown && lastShown.it;
-        if (!it || it.kind !== 'hold' || state.ov || state.inside || state.travel || eggHeld || Math.abs(pS - readP()) > 1e-4) return null;
+        if (!it || state.ov || state.inside || eggHeld) return null;
+        const resting = !state.travel && Math.abs(pS - readP()) <= 1e-4, street = pS >= streetHold.p0 - 1e-4;
+        if (it.kind !== 'hold' || !(resting || moving)) return moving ? { stop: null, street, resting, vw: VW, sh: SH } : null;
         const r = it.idle, v = r && r.v, f = it.stop.focus;
-        return { stop: it.id, vw: VW, sh: SH, idle: v && r.w > 0 ? { t: v.currentTime, w: r.w, rect: fit(v.videoWidth || 1280, v.videoHeight || 720, REST, f[0], f[1]) } : null, rect: lastShown.rect };
+        return { stop: it.id, street, resting, vw: VW, sh: SH, idle: v && r.w > 0 ? { t: v.currentTime, w: r.w, rect: fit(v.videoWidth || 1280, v.videoHeight || 720, REST, f[0], f[1]) } : null, rect: lastShown.rect };
       },
       hold(on) {
         eggHeld = !!on;

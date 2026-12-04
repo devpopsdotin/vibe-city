@@ -2,7 +2,12 @@
 
     python3 egg_check.py <outdir>
 
-First, can it be found: at 1440x900, 1023x1179, 820x1180 (touch) and 412x915 (touch), at the street stop,
+First, a visitor who never stops: the whole ride scrolled with wheel events in ~20 s at each test size. From
+street level on, exactly one way in is up at every sample (the in-scene marker at the street stop, the HUD's
+Night Line sign everywhere else), whole, >= 44 px, on top and clear of the top buttons, place card and its
+buttons, stop bar, altimeter and door marks; "A tram is waiting…" shows once for ~4 s; the sign boards mid-ride
+and "Back to the city" returns to the same scroll position.
+Then, can the marker be found: at 1440x900, 1023x1179, 820x1180 (touch) and 412x915 (touch), at the street stop,
 the marker stays wholly in the viewport through a whole tram pass, at least 44 px, opaque, on top and clear of
 the HUD; rides on the tram while it is in view; nudges once a few seconds after arrival; is a gold ring that
 contrasts with its centre; shows "Board the tram" on focus and hover; boards on a click or tap; and the
@@ -336,7 +341,7 @@ def findable(b, name, w, h, phone):
     ctx, page = at_street(b, w, h, phone)
     page.wait_for_selector("#tramEgg", state="visible", timeout=5000)
     # when the nudge first shows, in s after the marker did
-    page.evaluate("""() => { const b = document.getElementById('tramEgg'), t0 = performance.now(); window.__nudgeAt = null;
+    page.evaluate("""() => { const b = document.getElementById('tramEgg'), t0 = performance.now(); window.__nudgeAt = b.classList.contains('nudge') ? 0 : null;
       new MutationObserver(() => { if (window.__nudgeAt == null && b.classList.contains('nudge')) window.__nudgeAt = (performance.now() - t0) / 1000; })
         .observe(b, { attributes: true, attributeFilter: ['class'] }); }""")
     # a full pass of the idle loop (9.7 s), sampled: on the rails, then on the tram, always whole, visible, uncovered and clear of the HUD
@@ -357,7 +362,7 @@ def findable(b, name, w, h, phone):
     ok(not bad, f"{name}: the marker is always wholly inside the {w}x{h} viewport, at least 44 px, opaque, on top and clear of the top bar, stop card and rail ({bad[:2]})")
     ok(live >= 10, f"{name}: the marker rides on the tram while it is in view ({live} samples)")
     nudge_at = page.evaluate("window.__nudgeAt")
-    ok(nudge_at is not None and 1.5 < nudge_at < 5, f"{name}: a one-time nudge comes a few seconds after arriving ({nudge_at} s)")
+    ok(nudge_at is not None and nudge_at < 2, f"{name}: the one-time nudge shows as soon as the ride reaches the street ({nudge_at} s)")
     # its look: a golden ring that stands out from its dark centre
     page.wait_for_function("!document.getElementById('tramEgg').classList.contains('nudge')", timeout=10000)
     # between two passes, the marker waiting on the rails
@@ -413,6 +418,114 @@ def findable(b, name, w, h, phone):
     ctx.close()
 
 
+# ---- the ride scrolled top to bottom at a normal pace, no stop at the street: the tram stop sign ----
+UPPER = ("hold:sky", "seg:sky>", "hold:smog", "seg:smog>")
+SIGN = """() => { const r = (s) => { const e = document.querySelector(s); if (!e || e.hidden) return null; const b = e.getBoundingClientRect();
+    return b.width ? { left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: b.width, height: b.height } : null; };
+  const sg = document.getElementById('tramSign'), mk = document.getElementById('tramEgg'), i = window.__vc.info();
+  const hit = (e) => { const b = e.getBoundingClientRect(), h = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return !!h && e.contains(h); };
+  const doorOn = !document.getElementById('doorMark').hidden && getComputedStyle(document.getElementById('doorMark')).display !== 'none';
+  return { p: i.p, y: scrollY, item: i.item, inside: !!i.inside || !!i.ov,
+    sign: r('#tramSign'), signHit: !sg.hidden && hit(sg), signOp: sg.hidden ? 0 : +getComputedStyle(sg).opacity,
+    mark: r('#tramEgg'), nudge: (!sg.hidden && sg.classList.contains('nudge')) || (!mk.hidden && mk.classList.contains('nudge')),
+    hud: { 'top buttons': r('.top-actions'), 'place card': r('#sheet'), 'stop bar': r('#rail'), altimeter: r('.alt'), 'door mark': doorOn ? r('#doorMark') : null,
+      'card buttons': [...document.querySelectorAll('#sheet a, #sheet button')].map((e) => e.getBoundingClientRect()).filter((b) => b.width).map((b) => ({ left: b.left, top: b.top, right: b.right, bottom: b.bottom, width: b.width })) } }; }"""
+
+
+def overlaps(a, b):
+    return b and b["width"] and a["left"] < b["right"] and a["right"] > b["left"] and a["top"] < b["bottom"] and a["bottom"] > b["top"]
+
+
+def scroll_ride(b, name, w, h, phone):
+    print(f"--- scrolled ride {name} {w}x{h}")
+    ctx = b.new_context(viewport={"width": w, "height": h}, device_scale_factor=2 if phone else 1, has_touch=phone)
+    page = ctx.new_page()
+    route(page, logs)
+    reqs = []
+    page.on("request", lambda r: reqs.append(r.url))
+    page.goto(serve())
+    page.wait_for_function("window.__vc && window.__vc.ready", timeout=T)
+    total = page.evaluate("document.documentElement.scrollHeight - innerHeight")
+    page.mouse.move(w * 0.6, h * 0.45)
+    # the nudge, timed in the page: how long "A tram is waiting…" is on screen, and how many times it comes up
+    page.evaluate("""() => { const g = document.getElementById('tramSign'), m = document.getElementById('tramEgg'); window.__nudge = { ms: 0, runs: 0, on: false };
+      let t = performance.now(); setInterval(() => { const now = performance.now(), n = window.__nudge;
+        const on = (!g.hidden && g.classList.contains('nudge')) || (!m.hidden && m.classList.contains('nudge'));
+        if (on) n.ms += now - t; if (on && !n.on) n.runs++; n.on = on; t = now; }, 50); }""")
+    steps, bad, street, shots, boarded = 100, [], 0, set(), False
+    for i in range(steps + 4):
+        page.mouse.wheel(0, total / steps)  # about 1 % of the ride every 0.2 s: the whole ride in ~20 s
+        page.wait_for_timeout(200)
+        s = page.evaluate(SIGN)
+        if s["item"].startswith(UPPER) or s["inside"]:
+            if s["sign"]:
+                bad.append((round(s["p"], 4), s["item"], "sign above street level"))
+            continue
+        street += 1
+        if s["nudge"] and (s["sign"] or s["mark"]) and "nudge" not in shots:
+            page.screenshot(path=str(OUT / f"scroll-{name}-{w}x{h}-nudge.png")); shots.add("nudge")
+        if s["item"] == "hold:street":
+            # the street stop: the in-scene marker shows at once, scrolling or not, and the sign gives way to it
+            if not s["mark"] or s["sign"]:
+                bad.append((round(s["p"], 4), s["item"], f"street stop: marker {bool(s['mark'])}, sign {bool(s['sign'])}"))
+            elif "handoff" not in shots:
+                page.screenshot(path=str(OUT / f"scroll-{name}-{w}x{h}-street-handoff.png")); shots.add("handoff")
+            continue
+        g = s["sign"]
+        why = []
+        if not g:
+            why.append("no sign")
+        else:
+            if not (g["left"] >= 0 and g["top"] >= 0 and g["right"] <= w and g["bottom"] <= h):
+                why.append("outside the viewport")
+            if g["height"] < 44 or g["width"] < 44 or (phone and g["height"] < 48):
+                why.append(f"small {g['width']:.0f}x{g['height']:.0f}")
+            if s["signOp"] < 0.95 or not s["signHit"]:
+                why.append("faded or covered")
+            for k, r in s["hud"].items():
+                if any(overlaps(g, q) for q in (r if isinstance(r, list) else [r])):
+                    why.append(f"over the {k}")
+            if s["mark"]:
+                why.append("marker and sign both up")
+        if why:
+            bad.append((round(s["p"], 4), s["item"], ", ".join(why)))
+        if s["item"].startswith("seg:devpops>") and g and "between" not in shots:
+            page.screenshot(path=str(OUT / f"scroll-{name}-{w}x{h}-between-buildings.png")); shots.add("between")
+        # board mid-scroll, between two buildings, and come back to the same place
+        if not boarded and s["item"].startswith("seg:agilestate>") and g:
+            boarded = True
+            y0 = None  # the visitor stops the wheel to click: wait for the scroll to come to rest
+            for _ in range(40):
+                y_ = page.evaluate("scrollY"); page.wait_for_timeout(100)
+                if page.evaluate("scrollY") == y_:
+                    y0 = y_; break
+            # where the ride was at the moment of boarding (a wheel event can still land between the read above and the tap)
+            page.evaluate("document.getElementById('tramSign').addEventListener('click', () => { window.__y0 = scrollY; }, { capture: true, once: true })")
+            box = page.locator("#tramSign").bounding_box()
+            (page.touchscreen.tap if phone else page.mouse.click)(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+            page.wait_for_function("window.TramRun && window.TramRun.state().ride !== undefined", timeout=T)
+            ok(page.evaluate("document.documentElement.classList.contains('egg-on')"), f"{name}: the sign boards mid-scroll, between buildings ({s['item']})")
+            page.wait_for_timeout(500)
+            page.touchscreen.tap(w / 2, h / 2) if phone else page.keyboard.press("Space")  # skip the ride
+            phase_is(page, "title", 30000)
+            press(page, phone, page.get_by_role("button", name="Back to the city"))
+            page.wait_for_function("!document.getElementById('tramRun') && !window.__vc.egg.held", timeout=5000)
+            page.wait_for_timeout(600)
+            y1, y0 = page.evaluate("scrollY"), page.evaluate("window.__y0")
+            ok(abs(y1 - y0) < 2 and page.evaluate("window.__vc.info().item").startswith("seg:agilestate>"), f"{name}: Back to the city returns to the same scroll position ({y0} → {y1})")
+            page.mouse.move(w * 0.6, h * 0.45)
+    nd = page.evaluate("window.__nudge")
+    ok(street >= 50, f"{name}: the wheel ride reaches the end of the street ({street} samples at street level, p {s['p']:.3f})")
+    ok(not bad, f"{name}: from street level on, one way in is always up: the marker at the street stop, the sign elsewhere, whole, >= 44 px, on top and clear of the HUD ({len(bad)} bad: {bad[:3]})")
+    ok(nd["runs"] == 1 and 3000 <= nd["ms"] <= 6500, f"{name}: \"A tram is waiting…\" shows once while scrolling, for ~4 s ({nd['ms'] / 1000:.1f} s, {nd['runs']} time)")
+    ok(page.evaluate("sessionStorage.getItem('vc-tram-nudged')") == "1", f"{name}: the nudge is remembered for the visit")
+    page.evaluate("window.scrollTo(0, 0)"); page.wait_for_timeout(300)
+    page.evaluate(f"window.__vc.setP({page.evaluate('window.__vc.stops()')['knights']})"); page.wait_for_timeout(1500)
+    ok(not page.evaluate("document.getElementById('tramSign').classList.contains('nudge')"), f"{name}: no second nudge in the same visit")
+    ok(len(shots) == 3, f"{name}: screenshots of the sign between buildings, the nudge and the street stop hand-off ({sorted(shots)})")
+    ctx.close()
+
+
 def still_marker(b):
     """Reduced motion: no pulse, no bounce, a static marker; the keyboard boards with Enter."""
     ctx, page = at_street(b, 1023, 1179, False, reduced=True)
@@ -436,6 +549,8 @@ def still_marker(b):
 
 with sync_playwright() as pw:
     b = launch(pw)
+    for sz in SIZES:
+        scroll_ride(b, *sz)
     for sz in SIZES:
         findable(b, *sz)
     still_marker(b)
