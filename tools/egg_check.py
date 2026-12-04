@@ -190,11 +190,17 @@ def device(b, name, w, h, phone):
     page.evaluate(f"window.__vc.setP({S['street']})"); page.evaluate("window.__vc.settle(30000)"); page.wait_for_timeout(400)
     hot = page.locator("#tramEgg")
     ok(hot.is_visible() and "Board the tram" in (hot.get_attribute("aria-label") or ""), f"{name}: a marker named \"Board the tram\" waits at the street stop")
-    page.wait_for_function("window.__vc.info().idle.street && window.__vc.info().idle.street.w === 1", timeout=T)
-    page.wait_for_function("document.getElementById('tramEgg').classList.contains('live')", timeout=15000, polling=50)
-    page.wait_for_function("Math.abs(window.__vc.info().idle.street.t - 4.4) < 0.15", timeout=15000, polling=16)
+    # with a street idle loop (footage v2) the hotspot follows the passing tram; without one (footage v1) the
+    # tram stands in the street still and the hotspot rests on it
+    loop = page.evaluate("!!(window.__vc.info().idle || {}).street")
+    if loop:
+        page.wait_for_function("window.__vc.info().idle.street && window.__vc.info().idle.street.w === 1", timeout=T)
+        page.wait_for_function("document.getElementById('tramEgg').classList.contains('live')", timeout=15000, polling=50)
+        page.wait_for_function("Math.abs(window.__vc.info().idle.street.t - 4.4) < 0.15", timeout=15000, polling=16)
+    else:
+        page.wait_for_timeout(1200)
     box = hot.bounding_box()
-    ok(box is not None and box["x"] + box["width"] / 2 < w and box["y"] < h * 0.8, f"{name}: the hotspot follows the tram while it passes ({box})")
+    ok(box is not None and box["x"] + box["width"] / 2 < w and box["y"] < h * 0.8, f"{name}: the hotspot {'follows the tram while it passes' if loop else 'sits on the tram'} ({box})")
     if phone:
         ok(box["width"] >= 64 and box["x"] >= -8 and box["x"] + box["width"] <= w + 8,  # (its size eases, so allow a few px)
            f"{name}: on a touch screen the target over the passing tram is thumb-sized and wholly on screen ({box})")
@@ -208,12 +214,15 @@ def device(b, name, w, h, phone):
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2) if not phone else None
     page.mouse.wheel(0, 600) if not phone else page.evaluate("window.scrollBy(0, 600)")
     page.wait_for_function(f"window.__vc.info().p > {S['street']} + 0.004", timeout=8000)
-    ok(page.locator("#tramEgg").is_hidden() or not page.evaluate("document.getElementById('tramEgg').classList.contains('live')"), f"{name}: scrolling over the hotspot moves on down the street")
+    ok(page.locator("#tramEgg").is_hidden() or (loop and not page.evaluate("document.getElementById('tramEgg').classList.contains('live')")), f"{name}: scrolling over the hotspot moves on down the street")
     page.evaluate(f"window.__vc.setP({S['street']})"); page.evaluate("window.__vc.settle(30000)"); page.wait_for_timeout(500)
     # 2. board: click the hotspot (desktop), or tap the tram's nose at the right edge while it passes (phone)
     y_before = page.evaluate("scrollY")
     if phone:
-        page.wait_for_function("Math.abs(window.__vc.info().idle.street.t - 5.5) < 0.2 && document.getElementById('tramEgg').classList.contains('live')", timeout=20000, polling=16)
+        if loop:
+            page.wait_for_function("Math.abs(window.__vc.info().idle.street.t - 5.5) < 0.2 && document.getElementById('tramEgg').classList.contains('live')", timeout=20000, polling=16)
+        else:
+            page.wait_for_selector("#tramEgg", state="visible", timeout=5000)
         hb = page.locator("#tramEgg").bounding_box()
         page.touchscreen.tap(hb["x"] + hb["width"] * 0.7, hb["y"] + hb["height"] / 2)
     else:
@@ -260,8 +269,12 @@ def device(b, name, w, h, phone):
     page.wait_for_timeout(300)
     ok(abs(page.evaluate("scrollY") - y_before) < 2 and abs(page.evaluate("window.__vc.info().p") - S["street"]) < 0.002, f"{name}: Back to the city returns to the street stop")
     ok(not page.evaluate("document.documentElement.classList.contains('locked')"), f"{name}: scrolling is unlocked again")
-    page.wait_for_function("window.__vc.info().idle.street && window.__vc.info().idle.street.playing", timeout=10000)
-    ok(True, f"{name}: the street comes back to life (idle loop plays again)")
+    if loop:
+        page.wait_for_function("window.__vc.info().idle.street && window.__vc.info().idle.street.playing", timeout=10000)
+        ok(True, f"{name}: the street comes back to life (idle loop plays again)")
+    else:
+        page.wait_for_selector("#tramEgg", state="visible", timeout=5000)
+        ok(True, f"{name}: the marker is back on the tram")
     ctx.close()
 
 
@@ -340,7 +353,9 @@ def findable(b, name, w, h, phone):
       new MutationObserver(() => { if (window.__nudgeAt == null && b.classList.contains('nudge')) window.__nudgeAt = (performance.now() - t0) / 1000; })
         .observe(b, { attributes: true, attributeFilter: ['class'] }); }""")
     # a full pass of the idle loop (9.7 s), sampled: on the rails, then on the tram, always whole, visible, uncovered and clear of the HUD
-    page.wait_for_function("window.__vc.info().idle.street && window.__vc.info().idle.street.w === 1", timeout=T)
+    loop = page.evaluate("!!(window.__vc.info().idle || {}).street")
+    if loop:
+        page.wait_for_function("window.__vc.info().idle.street && window.__vc.info().idle.street.w === 1", timeout=T)
     seen, bad, live = [], [], 0
     for i in range(110):
         m = page.evaluate(MARK)
@@ -355,13 +370,18 @@ def findable(b, name, w, h, phone):
         page.wait_for_timeout(90)
     ok(len(seen) >= 105, f"{name}: the marker stays up at the street stop through a whole tram pass ({len(seen)}/110 samples)")
     ok(not bad, f"{name}: the marker is always wholly inside the {w}x{h} viewport, at least 44 px, opaque, on top and clear of the top bar, stop card and rail ({bad[:2]})")
-    ok(live >= 10, f"{name}: the marker rides on the tram while it is in view ({live} samples)")
+    if loop:
+        ok(live >= 10, f"{name}: the marker rides on the tram while it is in view ({live} samples)")
+    else:
+        spots = {(round(m["x"]), round(m["y"])) for m in seen}
+        ok(len(spots) == 1, f"{name}: no idle loop, so the marker rests in one place, on the tram of the street still ({sorted(spots)[:3]})")
     nudge_at = page.evaluate("window.__nudgeAt")
     ok(nudge_at is not None and 1.5 < nudge_at < 5, f"{name}: a one-time nudge comes a few seconds after arriving ({nudge_at} s)")
     # its look: a golden ring that stands out from its dark centre
     page.wait_for_function("!document.getElementById('tramEgg').classList.contains('nudge')", timeout=10000)
     # between two passes, the marker waiting on the rails
-    page.wait_for_function("(({ t }) => t > 0.4 && t < 2)(window.__vc.info().idle.street)", timeout=12000, polling=50)
+    if loop:
+        page.wait_for_function("(({ t }) => t > 0.4 && t < 2)(window.__vc.info().idle.street)", timeout=12000, polling=50)
     page.wait_for_timeout(400)
     m = page.evaluate(MARK)
     import base64
@@ -381,7 +401,8 @@ def findable(b, name, w, h, phone):
     ok(tp["op"] > 0.95 and tp["txt"].lower() == "board the tram" and tp["x0"] >= 0 and tp["x1"] <= w, f"{name}: focus shows the label 'Board the tram', on screen ({tp})")
     if not phone:
         page.locator("#tramEgg").blur()
-        page.wait_for_function("(({ t }) => t > 0.3 && t < 2.2)(window.__vc.info().idle.street)", timeout=12000, polling=50)
+        if loop:
+            page.wait_for_function("(({ t }) => t > 0.3 && t < 2.2)(window.__vc.info().idle.street)", timeout=12000, polling=50)
         page.wait_for_timeout(400)
         hb = page.locator("#tramEgg").bounding_box()
         page.mouse.move(hb["x"] + hb["width"] / 2, hb["y"] + hb["height"] / 2)

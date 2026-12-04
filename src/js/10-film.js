@@ -99,6 +99,10 @@ function bootFilm() {
     const f1 = tr[1] != null ? clamp(Math.round(tr[1] * c.fps), f0, c.frames - 1) : c.frames - 1;
     return f0 + Math.round(t * (f1 - f0));
   }
+  // FILM.noReverse: going up through these clips' segments shows a stills dissolve instead of the clip run
+  // backwards. upW eases to 1 while the playhead moves up and back to 0 while it moves down (UP_FADE s).
+  const NO_REVERSE = new Set(FILM.noReverse || []), UP_FADE = 0.35;
+  let upW = 0, upDir = 0, dirAt = -1;
   // How much of the segment, at each end, crossfades between the clip and the stops' stills.
   function blendOf(seg) {
     const b = seg.blend == null ? 0.035 : seg.blend;
@@ -434,6 +438,10 @@ function bootFilm() {
       out.frame = frame; out.clipReady = true;
       if (c.want !== frame) { c.want = frame; pump(c); }
       const f = lerp2(it.from.focus, it.to.focus, smooth(0, 1, t));
+      // portrait screens see a narrow middle strip of the 16:9 clip: pan toward what passes on one side
+      // (seg.portraitPan [t0, peak, t1, du]) and back, so both ends still line up with the stills
+      const pp = it.seg.portraitPan;
+      if (pp && VW < VH) f[0] += pp[3] * (t < pp[1] ? smooth(pp[0], pp[1], t) : 1 - smooth(pp[1], pp[2], t));
       // the last frame that landed (the wanted one once its seek is done); before this clip has
       // landed any, the nearer stop's still
       if (cachedFrame(c) >= 0 || cacheFrame(c)) drawSrc(frameCache.cv, frameCache.cv.width, frameCache.cv.height, REST, f, 1);
@@ -442,6 +450,15 @@ function bootFilm() {
       const [E0, E1] = blendOf(it.seg);
       if (t < E0) drawStill(it.from, REST * (1 + 0.04 * t / E0), it.from.focus, 1 - smooth(0, E0, t));
       if (t > 1 - E1) out.rect = drawStill(it.to, REST, it.to.focus, smooth(1 - E1, 1, t));
+      // going up a noReverse segment: the two stills (pushed as without a clip) cross over the clip, weight
+      // upW; the cross is kept to the middle 40% so most of the way up shows one clean picture
+      if (upW > 0 && NO_REVERSE.has(c.name)) {
+        const e = smooth(0.3, 0.7, t), w = upW, push = it.seg.push || it.to.focus;
+        const aT = w * e, aF = aT < 1 ? (w * (1 - e)) / (1 - aT) : 0;
+        drawStill(it.from, REST * (1 + 0.42 * Math.pow(t, 1.6)), lerp2(it.from.focus, push, smooth(0, 1, t)), aF);
+        const r = drawStill(it.to, lerp(1, REST, smooth(0.15, 1, t)), it.to.focus, aT);
+        if (t > 1 - E1) out.rect = r;
+      }
       return out;
     }
     // no clip (yet): push into the first still while the next one fades in
@@ -566,8 +583,18 @@ function bootFilm() {
     if (reduceMotion) glitch *= 0.25;
     if (glitch > 0) dirty = true;
 
+    if (NO_REVERSE.size) {
+      const w = clamp(upW + (upDir > 0 ? 1 : -1) * dt / UP_FADE, 0, 1);
+      if (w !== upW) { upW = w; dirty = true; }
+    }
     const covered = state.inside && state.ov && state.ov.mode === 'held' && T - state.ov.heldAt > 0.6 && !TEST;
-    if (pT !== lastPT) { lastPT = pT; movedAt = T; }
+    if (pT !== lastPT) {
+      // which way the visitor scrolls (kept while resting), for FILM.noReverse: 4 px away from where the
+      // direction was last settled, so rounding jitter is not a move and a slow trackpad still counts
+      if (dirAt < 0) dirAt = pT;
+      else if (Math.abs(pT - dirAt) * scrollMax() >= 4) { upDir = pT < dirAt ? 1 : -1; dirAt = pT; }
+      lastPT = pT; movedAt = T;
+    }
     const here = items.find((x) => pS <= x.p1) || items[items.length - 1];
     idleStep(dt, here);
     const idleOn = !!(here.idle && here.idle.w > 0) || (lastShown && lastShown.it.idle && lastShown.it.idle.w > 0);
@@ -699,7 +726,7 @@ function bootFilm() {
         clips: Object.fromEntries(Object.values(clips).map((x) => [x.name, x.state])),
         stills: Object.keys(stills).filter((k) => stills[k].hi).length, total: TOTAL, dpr, stillsOnly: STILLS_ONLY,
         idle: Object.fromEntries(items.filter((h) => h.idle).map((h) => [h.id, { state: h.idle.state, w: +h.idle.w.toFixed(3), playing: h.idle.playing, t: h.idle.v ? +h.idle.v.currentTime.toFixed(2) : 0 }])),
-        fx: fx.info(),
+        fx: fx.info(), up: +upW.toFixed(3),
       };
     },
   };
