@@ -197,7 +197,8 @@ button { font: inherit; color: inherit; }
 .tram-sign:hover, .tram-sign:focus-visible { box-shadow: inset 0 0 0 1px var(--eg), 0 0 22px rgba(255, 196, 90, 0.5); }
 .tram-sign:focus-visible { outline: 2px solid var(--volt); outline-offset: 3px; }
 .tram-sign .te-tip { top: calc(100% + 8px); right: 0; transform: translateY(-4px); }
-.tram-sign:hover .te-tip, .tram-sign:focus .te-tip, .tram-sign.nudge .te-tip { opacity: 1; transform: translateY(0); }
+/* :focus-visible: keyboard focus shows the label; the focus handed back after the game (mouse or touch) does not */
+.tram-sign:hover .te-tip, .tram-sign:focus-visible .te-tip, .tram-sign.nudge .te-tip { opacity: 1; transform: translateY(0); }
 .tram-sign.nudge .te-tip .te-nudge { display: inline; }
 .tram-sign.nudge .te-tip .te-board { display: none; }
 .tram-sign.nudge { animation: egg-sway 0.9s cubic-bezier(0.3, 0.6, 0.4, 1) 1; }
