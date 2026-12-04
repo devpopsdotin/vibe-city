@@ -76,7 +76,19 @@ All seven segments (sky → … → reserved lot) now have clips (a–g). To rep
 
 If a clip does not start or end on its keyframe, `trim: [inSec, outSec]` plays only that window of it and
 `blend: [start, end]` (fraction of the segment, default 0.035) sets how long it crossfades with the stops'
-stills. The current (v2, 1280x720) clips all start and end on their keyframes, so none needs either.
+stills. Of the current clips (footage v1, see `ai/README.md`), d starts at 5.5 s (past a misspelled sign) and
+g at 1.5 s, each with a longer crossfade in from the still.
+
+`noReverse` (in `FILM`) lists clips that must never play backwards: clips b and c show a train and a tram,
+which would drive backwards when the visitor scrolls back up toward the clouds. Moving up through those
+segments, the player crossfades (over 0.35 s) from the clip to the stills dissolve it uses when a clip is
+missing (the two stills crossing over in the middle 40% of the segment), and back to the clip as soon as the
+visitor scrolls down again. The direction is the scroll's, settled after 4 px, and kept while resting.
+`noReverse: []` brings back plain reverse scrubbing.
+
+`portraitPan: [t0, peak, t1, du]` on a segment shifts the crop of portrait screens by `du` (in u) between `t0`
+and `t1` and back, for something that passes on one side of the 16:9 clip: on a phone, clip c follows the
+tram as it passes on the right. Both ends of the segment keep the stills' framing.
 
 If a clip file is missing or fails to load, that segment silently uses a crossfade with a slow push-in
 between the two stills instead.
@@ -127,12 +139,11 @@ How it is played (`10-film.js`):
 
 | Asset | Size |
 |---|---|
-| 7 clips, all-intra CRF 23, 1280x720, 241 frames each | 11.2–13.7 MB each, 85.1 MB (sources: 51.9 MB) |
+| 7 clips, all-intra CRF 23, 1280x720, 241 frames each | 12.9–13.9 MB each, 95.0 MB (sources: 69.4 MB, upscaled from 854x480) |
 | sky idle loop, H.264 GOP 2 s CRF 23, 1280x720, 9.3 s | 2.0 MB |
-| street idle loop (tram), H.264 GOP 2 s CRF 23, 1280x720, 9.7 s | 2.2 MB |
 | 8 stills, WebP 1920x1086 q80 | 0.5–0.6 MB each, 4.1 MB |
 | 8 stills, WebP 960x543 q70 (first paint) | ~0.1 MB each, 0.9 MB |
-| total | 94.4 MB |
+| total | 102.7 MB |
 
 Clips load nearest-first and each segment shows the stills crossfade until its clip is in, so the page is
 usable long before everything has arrived; on a phone connection the full ride is still a lot of data.
@@ -196,12 +207,11 @@ costs 1.7 MB (the sky bed, the street rain and the street music).
 Once the scroll has rested on that stop for `after` seconds (no scroll, wheel, touch or key, no travel, not
 walking in), the player plays the loop (`ai/clips/idle-*.mp4`, a plain muted, inline, looping `<video>`)
 and crossfades it in over the still in `fadeIn` s; the first scroll fades it back out in `fadeOut` s. The
-sky stop has one (`idle-sky-loop`: traffic, rain, drifting smog, flickering screens, camera locked off), and
-so does the street stop (`idle-street-loop`: a tram arrives and passes; the scroll clips have no vehicles).
-A loop always plays forward and resumes where it paused, so the tram arrives the same way whether the visitor
-came down or scrolled back up. `film_assets.py` encodes idle clips with a normal 2 s GOP (they are played, not
-scrubbed) and makes the loop seamless by dissolving its last 0.75 s into its first (0.4 s for the street loop,
-`LOOP_XF`, so the dissolve starts after the tram has left frame at ~9.6 s). The loop is a separate render of keyframe 00,
+sky stop has one (`idle-sky-loop`: traffic, rain, drifting smog, flickering screens, camera locked off). The
+current street has none (footage v2's `idle-street-loop`, a tram passing, showed another street). A loop always
+plays forward and resumes where it paused. `film_assets.py` encodes idle clips with a normal 2 s GOP (they are
+played, not scrubbed) and makes the loop seamless by dissolving its last 0.75 s into its first (`LOOP_XF` sets
+another length per loop). The sky loop is a separate render of keyframe 00,
 so it is not pixel-identical to the still (≈1.5% vertical offset and small detail differences); the 1.2 s
 dissolve covers that. Not loaded under reduced motion or in `?mode=stills`.
 
@@ -269,7 +279,7 @@ works). It installs the `imageio-ffmpeg` wheel (the build image has Python and p
 about 1.5 minutes on an 8-core laptop; Workers Builds time out after 20 minutes. `.github/workflows/build.yml`
 runs the same command on every pull request.
 
-`dist/` is about 59 files and 110 MB (94 MB of clips and stills, 16 MB of audio); the largest file is a 13 MiB
+`dist/` is about 66 files and 120 MB (103 MB of clips and stills, 16 MB of audio); the largest file is a 13 MiB
 clip, under the 25 MiB per-file limit for static assets (`site_check.py` fails the build past it; the Free plan
 allows 20,000 files). `dist/_headers` (from `src/_headers`; parsed, not served) sets the HTML charset and 30-day
 caching on `film/clips`, `film/stills`, `film/audio` and the share card; pages and `film/manifest.json` keep the
@@ -336,9 +346,9 @@ CDN" if you use it "without such Paid Services to serve video" (Service-Specific
 
 ## Tram Easter egg
 
-At the street stop a tram passes in the idle loop. A golden marker (a pulsing ring with the game's own pixel
-tram in it, 56 px, 64 px on touch screens) waits on the far rail where the tram arrives, and rides on the part
-of the tram that is in view while it passes (`src/js/12-egg.js`). A portrait screen crops the 16:9 street to
+At the street stop a tram stands on the rails under the viaduct. A golden marker (a pulsing ring with the game's
+own pixel tram in it, 56 px, 64 px on touch screens) sits on it (`REST_AT` in `src/js/12-egg.js`). With a street
+idle loop (footage v2 had one) the marker also rides on the part of the passing tram that is in view. A portrait screen crops the 16:9 street to
 its middle, so most of the pass happens past the right edge; the marker is always kept whole inside the frame,
 under the top bar and clear of the stop card and rail. "Board the tram" shows on hover and focus, and once per
 visit, 2.5 s after arriving at the street, the marker bounces once with "A tram is waiting…" (reduced motion:
@@ -388,15 +398,13 @@ Details:
 - **Controls:** ↑ / W / Space jump, ↓ / S slide, P / Esc pause, M sound. On a phone tap or swipe up to jump,
   swipe down to slide, or use the JUMP and SLIDE pads under the street; sideways swipes do nothing. Pause,
   Run again and Back to the city on screen.
-- **Finding it on a phone:** at 412x915 the tram crosses the frame and leaves mostly off the right edge, so on
-  touch screens (`pointer: coarse`) the hotspot is thumb-sized: while the tram is in frame it covers the
-  visible part of the tram (64-120 px), and at rest the glint's tap target is 64 px with a slightly warmer
-  glow. A mouse gets the small 44 px ring, so the secret stays quiet on desktop.
+- **Finding it on a phone:** on touch screens (`pointer: coarse`) the hotspot is thumb-sized: its tap target
+  is 64 px with a slightly warmer glow. A mouse gets the small 44 px ring, so the secret stays quiet on desktop.
 - **Sound:** the game's Sound button is the site's sound setting (`vc-sound`). The street's rain and music
   keep playing under the game; its effects are a tiny square-wave synth, only when sound is on.
 - **Reduced motion:** no animated ride (straight to the start screen) and no screen shake.
-- **Modes:** the hotspot needs the footage player (the tram is in its street idle loop). In `?mode=stills` and
-  under reduced motion no tram passes, so only the glint on the rails is there; `?mode=3d` has the deep link only.
+- **Modes:** the hotspot needs the footage player or `?mode=stills` (it sits on the tram in the street still);
+  `?mode=3d` has the deep link only.
 - **Art:** `ai/egg/interior.png` is the source of the ride still (`interior.webp`: 1600 px, WebP q72, made
   with ffmpeg). The pixel art is `ai/egg/pixel/` (sheets and backgrounds, 2688x1520 each);
   `tools/egg_pixel.py` slices the sheets into frames (cut at transparent gaps, feet on a common baseline,

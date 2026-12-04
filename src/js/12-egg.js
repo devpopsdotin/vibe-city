@@ -16,7 +16,9 @@
   // 16:9 street to its middle (at 1023x1179 only u 0.27..0.73 is in view), so most of the pass happens past
   // the right edge: the marker then rides on the part of the tram that is in view, and is always kept whole
   // inside the frame, clear of the top bar and the stop card.
-  const REST_AT = [0.6, 0.6];
+  // Footage v1 has no street idle loop, so the marker always rests here: on the tram standing on the
+  // rails under the viaduct in the v1 street still (02-street.png, 854x480 footage).
+  const REST_AT = [0.605, 0.645];
   const SEEN_TRAM = 28; // px of tram in view before the marker leaves the rails for it
   const NUDGE_AFTER = 2500, NUDGE_FOR = 5200; // ms at the street stop before the one-time nudge, and how long it shows
   const base = new URL(String(FILM.assets || 'film/').replace(/film\/?$/, '') + 'egg/', location.href).href;

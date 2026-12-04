@@ -244,6 +244,8 @@ const MEGAS = [
 //            dist (m walked, for "120 m ahead"), push [u, v] where stills zoom to
 //            when there is no clip, trim [in, out] seconds of the clip to use (out
 //            optional), blend fraction (or [start, end]) crossfaded with the stills.
+//            portraitPan [t0, peak, t1, du]: on portrait screens, shift the crop by du (in u) between t0 and t1.
+// noReverse: clip names that never play backwards; going up, their segment is a stills dissolve.
 // labels[id]: [u, v] on the first stop's still where the fly-to label sits (labelsTall: portrait).
 // (u, v) run 0 → 1 across the still, left → right and top → bottom.
 // ============================================================================
@@ -252,10 +254,9 @@ const FILM = {
   stops: {
     sky: { still: '00-sky', alt: 950, hold: 0.55, focus: [0.55, 0.6], idle: { clip: 'idle-sky-loop', after: 0.7, fadeIn: 1.2, fadeOut: 0.25 } },
     smog: { still: '01-smog', alt: 300, hold: 0.45, focus: [0.62, 0.62] },
-    // a locked-off street shot where a tram arrives and passes (it leaves frame at ~9.6 s); only plays
-    // forward while the visitor rests here, so it looks the same coming down or scrolling back up
-    street: { still: '02-street', alt: 1.7, hold: 0.45, focus: [0.5, 0.6], idle: { clip: 'idle-street-loop', after: 0.6, fadeIn: 0.9, fadeOut: 0.3 } },
-    devpops: { still: '03-devpops', alt: 1.7, hold: 0.7, side: 1, focus: [0.7, 0.62], door: [0.6, 0.84], scan: [0.4, 0.6, 0.73, 0.87] },
+    // footage v1 has no street idle loop; the still has a tram on its rails and a train on the viaduct
+    street: { still: '02-street', alt: 1.7, hold: 0.45, focus: [0.5, 0.6] },
+    devpops: { still: '03-devpops', alt: 1.7, hold: 0.7, side: 1, focus: [0.6, 0.62], door: [0.565, 0.75], scan: [0.4, 0.6, 0.73, 0.87] },
     agilestate: { still: '04-agilestate', alt: 1.7, hold: 0.7, focus: [0.57, 0.6], door: [0.56, 0.73], scan: [0.41, 0.47, 0.74, 0.82] },
     knights: { still: '05-knightsquest', alt: 1.7, hold: 0.7, side: 0, focus: [0.5, 0.58], door: [0.5, 0.64], scan: [0.4, 0.32, 0.6, 0.8] },
     sergiu: { still: '06-sergiupopa', alt: 1.7, hold: 0.7, side: 0, focus: [0.5, 0.6], door: [0.5, 0.89], scan: [0.39, 0.77, 0.61, 0.96] },
@@ -264,12 +265,20 @@ const FILM = {
   segments: [
     { from: 'sky', to: 'smog', clip: 'a-sky-to-smog', len: 1.5 },
     { from: 'smog', to: 'street', clip: 'b-smog-to-street', len: 1.5 },
-    { from: 'street', to: 'devpops', clip: 'c-street-to-devpops', len: 1.5, dist: 140 },
-    { from: 'devpops', to: 'agilestate', clip: 'd-devpops-to-agilestate', len: 1.5, dist: 90, push: [0.3, 0.62] },
+    // the tram passes close on the right (~3-5 s): on portrait screens the crop follows it and comes back
+    { from: 'street', to: 'devpops', clip: 'c-street-to-devpops', len: 1.5, dist: 140, portraitPan: [0.16, 0.4, 0.6, 0.28] },
+    // d opens on a close-up of a misspelled "DEVPOS" sign and dollies back out; a cut-off edge of the
+    // sign ("DEVI", "DE", "D") is in frame until ~5.4 s. Start at 5.5 s, once it has left the frame, and
+    // crossfade in from the still over the first 20% (len 0.86 keeps the pace of the old 4.75 s start).
+    { from: 'devpops', to: 'agilestate', clip: 'd-devpops-to-agilestate', trim: [5.5], blend: [0.2, 0.035], len: 0.86, dist: 90, push: [0.3, 0.62] },
     { from: 'agilestate', to: 'knights', clip: 'e-agilestate-to-knightsquest', len: 1.5, dist: 90, push: [0.2, 0.7] },
     { from: 'knights', to: 'sergiu', clip: 'f-knightsquest-to-sergiupopa', len: 1.5, dist: 90, push: [0.5, 0.6] },
-    { from: 'sergiu', to: 'lot', clip: 'g-sergiupopa-to-nextapp', len: 1.5, dist: 90, push: [0.45, 0.75] },
+    // g starts lower and closer than the end of f; its frame at 1.5 s lines up best
+    { from: 'sergiu', to: 'lot', clip: 'g-sergiupopa-to-nextapp', trim: [1.5], blend: [0.08, 0.035], len: 1.35, dist: 90, push: [0.45, 0.75] },
   ],
+  // Clips whose vehicles must not drive backwards: scrolling back up through them shows a dissolve between the
+  // two stops' stills instead of the clip in reverse (the train in b, the tram in c). [] = plain reverse scrub.
+  noReverse: ['b-smog-to-street', 'c-street-to-devpops'],
   labels: {
     devpops: [0.47, 0.74], agilestate: [0.62, 0.62], knights: [0.8, 0.5], sergiu: [0.66, 0.4], lot: [0.555, 0.31],
   },
