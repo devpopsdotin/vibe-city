@@ -127,19 +127,30 @@ def wheel_to(page, p, secs):
         time.sleep(1 / 60)
 
 
+def rest(page):
+    """Wheel scrolling can still be gliding (smooth scrolling): wait until the page has not moved for 400 ms."""
+    page.evaluate("window.__mcY = { y: -1, t: 0 }")
+    page.wait_for_function("""() => { const w = window.__mcY, n = performance.now();
+        if (scrollY !== w.y) { w.y = scrollY; w.t = n; } return n - w.t > 400; }""", polling=50, timeout=15000)
+
+
 def stop_checks(page, eng):
     """Stop in the middle of every segment: once the scroll rests, the picture must be the exact wanted frame."""
     stops = sorted(page.evaluate("window.__vc.stops()").items(), key=lambda kv: kv[1])
     out = []
     for k in range(len(stops) - 1):
         name = f"{stops[k][0]}>{stops[k + 1][0]}"
-        wheel_to(page, stops[k][1] + 0.5 * (stops[k + 1][1] - stops[k][1]), 0.8)
+        target = stops[k][1] + 0.5 * (stops[k + 1][1] - stops[k][1])
+        wheel_to(page, target, 0.8)
+        rest(page)
+        # Firefox turns wheel deltas into a smooth scroll of its own and can stop short or long of a big jump
+        # (the first one, from the last stop up, ended in the sky stop's hold): finish the way exactly
+        if abs(page.evaluate("window.__vc.info().p") - target) > 0.002:
+            page.evaluate(f"window.scrollTo(0, {target} * (document.documentElement.scrollHeight - innerHeight))")
         if k == 3:  # a resize while a clip is on screen: portrait (reflection pass) and back
             page.set_viewport_size({"width": 600, "height": 900}); time.sleep(0.4)
             page.set_viewport_size({"width": W, "height": H})
-        # wheel scrolling can still be gliding (smooth scrolling): wait for the page to come to rest
-        page.wait_for_function("""() => { const w = window.__mcY || (window.__mcY = { y: -1, t: 0 }); const n = performance.now();
-            if (scrollY !== w.y) { w.y = scrollY; w.t = n; } return n - w.t > 400; }""", polling=50, timeout=15000)
+        rest(page)
         settled = page.evaluate("window.__vc.settle(15000)")
         time.sleep(0.2)
         i = page.evaluate("window.__vc.info()")
