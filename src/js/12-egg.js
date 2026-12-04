@@ -1,6 +1,7 @@
 // ============================================================================
-// Tram Easter egg, the part that ships with the page: a discreet hotspot on the
-// tram of the street stop's idle loop, the ?egg=tram deep link, and a loader.
+// Tram Easter egg, the part that ships with the page: a golden marker on the tram
+// of the street stop's idle loop (on the rails between passes), a row in the
+// Directory, the ?egg=tram deep link, and a loader.
 // The game itself (egg/tram-run.js, its pixel art in egg/px/, the interior still)
 // is only fetched once the tram is clicked; see src/egg/ and README, "Tram Easter egg".
 // ============================================================================
@@ -11,7 +12,13 @@
   // far away at ~3.4 s, its long body passes on the right, its tail leaves frame at ~8.9 s.
   // [t s, u, v, width u]
   const TRAM = [[3.3, 0.6, 0.6, 0.06], [4.25, 0.67, 0.63, 0.17], [5, 0.76, 0.63, 0.3], [6, 0.8, 0.63, 0.36], [7, 0.82, 0.63, 0.34], [8, 0.86, 0.63, 0.26], [8.5, 0.9, 0.66, 0.17], [8.9, 0.95, 0.66, 0.08]];
-  const REST_AT = [0.6, 0.6]; // where the tram first shows on the street still: a faint glint waits there
+  // Between passes the marker waits on the far rail where the tram first shows. A portrait screen crops the
+  // 16:9 street to its middle (at 1023x1179 only u 0.27..0.73 is in view), so most of the pass happens past
+  // the right edge: the marker then rides on the part of the tram that is in view, and is always kept whole
+  // inside the frame, clear of the top bar and the stop card.
+  const REST_AT = [0.6, 0.6];
+  const SEEN_TRAM = 28; // px of tram in view before the marker leaves the rails for it
+  const NUDGE_AFTER = 2500, NUDGE_FOR = 5200; // ms at the street stop before the one-time nudge, and how long it shows
   const base = new URL(String(FILM.assets || 'film/').replace(/film\/?$/, '') + 'egg/', location.href).href;
 
   const btn = document.createElement('button');
@@ -19,9 +26,25 @@
   btn.id = 'tramEgg';
   btn.className = 'tram-egg';
   btn.hidden = true;
-  btn.setAttribute('aria-label', 'Board the tram');
+  btn.setAttribute('aria-label', 'Board the tram: Night Line, a hidden tram game');
+  btn.innerHTML = '<span class="te-dot" aria-hidden="true"><i class="te-ico"></i></span>'
+    + '<span class="te-tip" aria-hidden="true"><span class="te-board">Board the tram</span><span class="te-nudge">A tram is waiting…</span></span>';
   document.body.appendChild(btn);
   const touch = window.matchMedia ? matchMedia('(pointer: coarse)') : { matches: false };
+
+  // The second way in, for anyone who misses the marker: a quiet row at the end of the Directory.
+  const dirFoot = document.getElementById('dirFoot');
+  if (dirFoot) {
+    const row = document.createElement('div');
+    row.className = 'dir-egg';
+    row.innerHTML = '<i class="te-ico" aria-hidden="true"></i><div class="dir-txt"><b>Night Line</b><span class="mono">Hidden tram game · a pixel-art night run</span></div>'
+      + '<button class="btn-ghost sm" id="dirEgg" type="button">Board the tram</button>';
+    dirFoot.parentNode.insertBefore(row, dirFoot);
+    row.querySelector('#dirEgg').addEventListener('click', () => {
+      HUD.closeDir();
+      start();
+    });
+  }
 
   function tramAt(t) {
     if (t < TRAM[0][0] || t > TRAM[TRAM.length - 1][0]) return null;
@@ -31,39 +54,59 @@
     return [lerp(a[1], b[1], k), lerp(a[2], b[2], k), lerp(a[3], b[3], k)];
   }
 
-  let shown = '', loading = false, open = false;
+  // The room the marker may use: under the top bar, above the stop card where it is in the way, inside the frame.
+  const rectOf = (sel) => { const e = document.querySelector(sel); return e ? e.getBoundingClientRect() : null; };
+
+  let shown = '', loading = false, open = false, boarded = false;
+  let atStreet = 0, nudged = false, nudgeEnd = 0;
   function place() {
     requestAnimationFrame(place);
     const f = film();
     const v = f && !open && !loading && !HUD.dirOpen ? f.view() : null;
     let pos = null, cls = 'rest';
-    const tap = touch.matches ? 64 : 44; // the smallest target: a thumb's on a touch screen
+    const size = touch.matches ? 64 : 56, half = size / 2, m = 10;
+    const now = performance.now();
     if (v && v.stop === 'street') {
+      if (!atStreet) atStreet = now;
       const tr = v.idle && v.idle.w > 0.6 ? tramAt(v.idle.t) : null;
       if (tr) {
         const r = v.idle.rect, x = r.x + tr[0] * r.w, y = r.y + tr[1] * r.h, w = tr[2] * r.w;
-        const cx = clamp(x, 28, v.vw - 28), cy = clamp(y, 80, v.sh - 28);
-        // on narrow screens most of the tram is past the right edge: hold the hotspot on the part in view
-        pos = [cx, cy, clamp(Math.min(w, (v.vw - cx) * 2), tap, 150)];
-        if (touch.matches) {
-          // a phone: the target covers the part of the tram that is on screen (its nose at the right edge for
-          // most of the pass), whole and thumb-sized, so a tap anywhere on the visible tram boards it
-          const x0 = Math.max(0, x - w / 2), x1 = Math.min(v.vw, x + w / 2), size = clamp(x1 - x0, tap, 120);
-          if (x1 > x0) pos = [clamp((x0 + x1) / 2, size / 2, v.vw - size / 2), cy, size];
+        // the part of the tram that is in view
+        const x0 = Math.max(m, x - w / 2), x1 = Math.min(v.vw - m, x + w / 2);
+        if (x1 - x0 >= SEEN_TRAM) { pos = [(x0 + x1) / 2, y]; cls = 'live'; }
+      }
+      const R = v.rect || (v.idle && v.idle.rect);
+      if (!pos && R) pos = [R.x + REST_AT[0] * R.w, R.y + REST_AT[1] * R.h];
+      if (pos) {
+        const box = { top: rectOf('.top'), sheet: rectOf('#sheet'), rail: rectOf('#rail') };
+        const lo = (box.top ? box.top.bottom : 0) + m + half;
+        let hi = Math.min(v.sh, window.innerHeight) - m - half;
+        let cx = clamp(pos[0], m + half, v.vw - m - half);
+        for (const q of [box.sheet, box.rail]) {
+          // keep clear of the stop card and the stop rail when they are under the marker
+          if (q && q.width && cx + half > q.left - m && cx - half < q.right + m) hi = Math.min(hi, q.top - m - half);
         }
-        cls = 'live';
-      } else if (v.rect) pos = [v.rect.x + REST_AT[0] * v.rect.w, v.rect.y + REST_AT[1] * v.rect.h, tap];
-      if (pos && (pos[0] < 0 || pos[0] > v.vw || pos[1] > v.sh)) pos = null;
-    }
-    const key = pos ? `${cls}|${pos.map(Math.round).join(',')}` : '';
+        pos = [cx, clamp(pos[1], lo, Math.max(lo, hi))];
+      }
+    } else atStreet = 0;
+    // the one-time nudge: a few seconds after arriving at the street, the marker bounces once and says why it is there
+    if (pos && !nudged && !boarded && atStreet && now - atStreet > NUDGE_AFTER) { nudged = true; nudgeEnd = now + NUDGE_FOR; }
+    const nudge = !!pos && now < nudgeEnd;
+    if (!pos && nudgeEnd > now) nudgeEnd = 0; // left the stop: the nudge is spent
+    const tipR = !!pos && pos[0] < v.vw / 2;
+    const key = pos ? `${cls}|${nudge}|${tipR}|${pos.map(Math.round).join(',')}` : '';
     if (key === shown) return;
+    const wasHidden = btn.hidden;
     shown = key;
     if (!pos) { btn.hidden = true; return; }
     btn.hidden = false;
     btn.classList.toggle('live', cls === 'live');
     btn.classList.toggle('rest', cls !== 'live');
-    btn.style.transform = `translate(${Math.round(pos[0] - pos[2] / 2)}px, ${Math.round(pos[1] - pos[2] / 2)}px)`;
-    btn.style.width = btn.style.height = `${Math.round(pos[2])}px`;
+    btn.classList.toggle('nudge', nudge);
+    btn.classList.toggle('tip-r', tipR);
+    if (wasHidden) btn.style.transition = 'none'; // appear in place, then glide between the rails and the tram
+    btn.style.transform = `translate(${Math.round(pos[0] - half)}px, ${Math.round(pos[1] - half)}px)`;
+    if (wasHidden) { void btn.offsetWidth; btn.style.transition = ''; }
   }
   btn.addEventListener('click', () => start());
 
@@ -80,6 +123,7 @@
   async function start() {
     if (loading || open) return;
     loading = true;
+    boarded = true;
     const y = window.scrollY, f = film();
     if (f) f.hold(true);
     html.classList.add('locked', 'egg-on');

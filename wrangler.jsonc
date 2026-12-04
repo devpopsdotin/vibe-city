@@ -11,5 +11,11 @@
     "not_found_handling": "404-page",
     // /vibe-city-standalone.html → /vibe-city-standalone and so on (the default, written out).
     "html_handling": "auto-trailing-slash"
-  }
+  },
+  // Worker Previews (`npx wrangler preview`, the non-production branch deploy command): every pull request gets its own
+  // preview URL on workers.dev. Empty on purpose: an assets-only Worker has no vars or bindings to override, and
+  // assets / compatibility settings stay at the top level. Routes and custom domains (vibecity.run, www, set in the
+  // dashboard) target production only; previews never take them over.
+  // https://developers.cloudflare.com/workers/previews/configuration/#wrangler-configuration-file
+  "previews": {}
 }
