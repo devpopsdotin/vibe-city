@@ -2,7 +2,12 @@
 
     python3 egg_check.py <outdir>
 
-Desktop (1440x900, mouse and keys) and phone (412x915, touch, swipes and the thumb pads). Checks that the
+First, can it be found: at 1440x900, 1023x1179, 820x1180 (touch) and 412x915 (touch), at the street stop,
+the marker stays wholly in the viewport through a whole tram pass, at least 44 px, opaque, on top and clear of
+the HUD; rides on the tram while it is in view; nudges once a few seconds after arrival; is a gold ring that
+contrasts with its centre; shows "Board the tram" on focus and hover; boards on a click or tap; and the
+Directory's Night Line row boards too. Reduced motion: a static marker, and Tab + Enter board.
+Then desktop (1440x900, mouse and keys) and phone (412x915, touch, swipes and the thumb pads). Checks that the
 page loads no egg file before the tram is boarded, that the hotspot sits on the street stop only, is
 keyboard-focusable and never stops the scroll ride, that on a phone it is a thumb-sized target over the
 part of the passing tram in view, that ?egg=tram opens the ride and the game (an old &run=rail
@@ -184,7 +189,7 @@ def device(b, name, w, h, phone):
     ok(page.locator("#tramEgg").is_hidden(), f"{name}: no hotspot away from the street stop")
     page.evaluate(f"window.__vc.setP({S['street']})"); page.evaluate("window.__vc.settle(30000)"); page.wait_for_timeout(400)
     hot = page.locator("#tramEgg")
-    ok(hot.is_visible() and hot.get_attribute("aria-label") and not hot.inner_text().strip(), f"{name}: a hotspot with an accessible name and no visible label waits at the street stop")
+    ok(hot.is_visible() and "Board the tram" in (hot.get_attribute("aria-label") or ""), f"{name}: a marker named \"Board the tram\" waits at the street stop")
     page.wait_for_function("window.__vc.info().idle.street && window.__vc.info().idle.street.w === 1", timeout=T)
     page.wait_for_function("document.getElementById('tramEgg').classList.contains('live')", timeout=15000, polling=50)
     page.wait_for_function("Math.abs(window.__vc.info().idle.street.t - 4.4) < 0.15", timeout=15000, polling=16)
@@ -275,8 +280,165 @@ def deep(b, name, w, h, phone, reduced=False, broken_storage=False, query="?egg=
     return ctx, page
 
 
+# ---- the marker can be found: every test size, at the street stop ----
+SIZES = [("desk", 1440, 900, False), ("tall", 1023, 1179, False), ("tablet", 820, 1180, True), ("phone", 412, 915, True)]
+
+# pixels of the marker, from a screenshot of it: the golden ring against its dark inside, and how much of the ring is gold
+RING = """async ([b64, s]) => {
+  const img = new Image(); img.src = 'data:image/png;base64,' + b64; await img.decode();
+  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+  const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height).data, k = c.width / s, R = s / 2;
+  const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  const L = (i) => 0.2126 * lin(d[i]) + 0.7152 * lin(d[i + 1]) + 0.0722 * lin(d[i + 2]);
+  const ring = [], inner = []; let gold = 0;
+  for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) {
+    const r = Math.hypot(x / k - R, y / k - R), i = (y * c.width + x) * 4;
+    if (r >= R - 2 && r <= R - 0.5) { ring.push(L(i)); if (d[i] > 200 && d[i + 1] > 150 && d[i + 2] < 170) gold++; }
+    else if (r >= R - 9 && r <= R - 5) inner.push(L(i));
+  }
+  const med = (a) => a.sort((p, q) => p - q)[a.length >> 1];
+  const lr = med(ring), li = med(inner);
+  return { contrast: +((Math.max(lr, li) + 0.05) / (Math.min(lr, li) + 0.05)).toFixed(2), gold: +(gold / ring.length).toFixed(2) };
+}"""
+
+MARK = """() => { const b = document.getElementById('tramEgg'); if (!b || b.hidden) return null;
+  const r = b.getBoundingClientRect(), cs = getComputedStyle(b), dot = b.querySelector('.te-dot');
+  const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+  const rect = (s) => { const e = document.querySelector(s); return e ? e.getBoundingClientRect().toJSON() : null; };
+  return { x: r.x, y: r.y, w: r.width, h: r.height, op: +cs.opacity * +getComputedStyle(dot).opacity, vis: cs.visibility,
+    hit: !!hit && b.contains(hit), live: b.classList.contains('live'), nudge: b.classList.contains('nudge'),
+    t: window.__vc.info().idle.street ? window.__vc.info().idle.street.t : 0,
+    hud: [rect('.top'), rect('#sheet'), rect('#rail')] }; }"""
+
+
+def clear_of(m, r):
+    return r is None or not r["width"] or m["x"] + m["w"] <= r["left"] or m["x"] >= r["right"] or m["y"] + m["h"] <= r["top"] or m["y"] >= r["bottom"]
+
+
+def at_street(b, w, h, phone, reduced=False):
+    ctx = b.new_context(viewport={"width": w, "height": h}, device_scale_factor=2 if phone else 1, is_mobile=phone, has_touch=phone,
+                        reduced_motion="reduce" if reduced else "no-preference")
+    page = ctx.new_page()
+    route(page, logs)
+    reqs = []
+    page.on("request", lambda r: reqs.append(r.url))
+    page.goto(serve())
+    page.wait_for_function("window.__vc && window.__vc.ready", timeout=T)
+    page.evaluate(f"window.__vc.setP({page.evaluate('window.__vc.stops()')['street']})")
+    page.evaluate("window.__vc.settle(30000)")
+    page.reqs = reqs
+    return ctx, page
+
+
+def findable(b, name, w, h, phone):
+    print(f"--- marker {name} {w}x{h}")
+    ctx, page = at_street(b, w, h, phone)
+    page.wait_for_selector("#tramEgg", state="visible", timeout=5000)
+    # when the nudge first shows, in s after the marker did
+    page.evaluate("""() => { const b = document.getElementById('tramEgg'), t0 = performance.now(); window.__nudgeAt = null;
+      new MutationObserver(() => { if (window.__nudgeAt == null && b.classList.contains('nudge')) window.__nudgeAt = (performance.now() - t0) / 1000; })
+        .observe(b, { attributes: true, attributeFilter: ['class'] }); }""")
+    # a full pass of the idle loop (9.7 s), sampled: on the rails, then on the tram, always whole, visible, uncovered and clear of the HUD
+    page.wait_for_function("window.__vc.info().idle.street && window.__vc.info().idle.street.w === 1", timeout=T)
+    seen, bad, live = [], [], 0
+    for i in range(110):
+        m = page.evaluate(MARK)
+        if m:
+            seen.append(m)
+            live += m["live"]
+            inside = m["x"] >= 0 and m["y"] >= 0 and m["x"] + m["w"] <= w and m["y"] + m["h"] <= h
+            if not (inside and m["w"] >= 44 and m["h"] >= 44 and m["op"] > 0.95 and m["vis"] == "visible" and m["hit"] and all(clear_of(m, r) for r in m["hud"])):
+                bad.append({k: (round(v) if isinstance(v, float) else v) for k, v in m.items() if k != "hud"})
+        if i == 25 and seen and not seen[-1]["live"]:
+            page.screenshot(path=str(OUT / f"marker-{name}-{w}x{h}-rails.png"))
+        page.wait_for_timeout(90)
+    ok(len(seen) >= 105, f"{name}: the marker stays up at the street stop through a whole tram pass ({len(seen)}/110 samples)")
+    ok(not bad, f"{name}: the marker is always wholly inside the {w}x{h} viewport, at least 44 px, opaque, on top and clear of the top bar, stop card and rail ({bad[:2]})")
+    ok(live >= 10, f"{name}: the marker rides on the tram while it is in view ({live} samples)")
+    nudge_at = page.evaluate("window.__nudgeAt")
+    ok(nudge_at is not None and 1.5 < nudge_at < 5, f"{name}: a one-time nudge comes a few seconds after arriving ({nudge_at} s)")
+    # its look: a golden ring that stands out from its dark centre
+    page.wait_for_function("!document.getElementById('tramEgg').classList.contains('nudge')", timeout=10000)
+    # between two passes, the marker waiting on the rails
+    page.wait_for_function("(({ t }) => t > 0.4 && t < 2)(window.__vc.info().idle.street)", timeout=12000, polling=50)
+    page.wait_for_timeout(400)
+    m = page.evaluate(MARK)
+    import base64
+    png = page.screenshot(clip={"x": m["x"], "y": m["y"], "width": m["w"], "height": m["h"]})
+    (OUT / f"marker-{name}-ring.png").write_bytes(png)
+    px = page.evaluate(RING, [base64.b64encode(png).decode(), m["w"]])
+    ok(px["contrast"] >= 3 and px["gold"] >= 0.5, f"{name}: the ring is gold and contrasts with its centre ({px})")
+    tip = "() => { const t = document.querySelector('#tramEgg .te-tip'), r = t.getBoundingClientRect(); return { op: +getComputedStyle(t).opacity, txt: t.innerText.trim(), x0: r.left, x1: r.right }; }"
+    ok(page.evaluate(tip)["op"] < 0.05, f"{name}: no label once the nudge is over")
+    shows = "+getComputedStyle(document.querySelector('#tramEgg .te-tip')).opacity > 0.95"
+    page.locator("#tramEgg").focus()
+    try:
+        page.wait_for_function(shows, timeout=3000)
+    except Exception:
+        pass
+    tp = page.evaluate(tip)
+    ok(tp["op"] > 0.95 and tp["txt"].lower() == "board the tram" and tp["x0"] >= 0 and tp["x1"] <= w, f"{name}: focus shows the label 'Board the tram', on screen ({tp})")
+    if not phone:
+        page.locator("#tramEgg").blur()
+        page.wait_for_function("(({ t }) => t > 0.3 && t < 2.2)(window.__vc.info().idle.street)", timeout=12000, polling=50)
+        page.wait_for_timeout(400)
+        hb = page.locator("#tramEgg").bounding_box()
+        page.mouse.move(hb["x"] + hb["width"] / 2, hb["y"] + hb["height"] / 2)
+        try:
+            page.wait_for_function(shows, timeout=3000)
+        except Exception:
+            pass
+        ok(page.evaluate(tip)["op"] > 0.95, f"{name}: hovering shows the label")
+    page.screenshot(path=str(OUT / f"marker-{name}-{w}x{h}-label.png"))
+    ok(not [u for u in page.reqs if "/egg/" in u] and not page.evaluate("!!window.TramRun"), f"{name}: nothing of the game is fetched before boarding")
+    # it boards: a tap on a touch screen, a click otherwise
+    hb = page.locator("#tramEgg").bounding_box()
+    (page.touchscreen.tap if phone else page.mouse.click)(hb["x"] + hb["width"] / 2, hb["y"] + hb["height"] / 2)
+    page.wait_for_function("window.TramRun && window.TramRun.state().ride !== undefined", timeout=T)
+    ok(page.evaluate("document.documentElement.classList.contains('egg-on')"), f"{name}: {'tapping' if phone else 'clicking'} the marker starts the game")
+    ctx.close()
+    # the second way in: Directory → Night Line
+    ctx, page = at_street(b, w, h, phone)
+    page.evaluate(f"window.__vc.setP({page.evaluate('window.__vc.stops()')['devpops']})")
+    press(page, phone, page.locator("#dirBtn"))
+    row = page.locator(".dir-egg")
+    row.scroll_into_view_if_needed()
+    ok(row.is_visible() and "night line" in row.inner_text().lower() and "tram game" in row.inner_text().lower(), f"{name}: the Directory lists Night Line, the hidden tram game")
+    page.screenshot(path=str(OUT / f"marker-{name}-{w}x{h}-directory.png"))
+    ok(not [u for u in page.reqs if "/egg/" in u], f"{name}: opening the Directory fetches nothing of the game")
+    press(page, phone, page.locator("#dirEgg"))
+    page.wait_for_function("window.TramRun && window.TramRun.state().ride !== undefined", timeout=T)
+    ok(page.evaluate("document.getElementById('directory').hidden && document.documentElement.classList.contains('egg-on')"), f"{name}: Directory → Board the tram closes the Directory and starts the game")
+    ctx.close()
+
+
+def still_marker(b):
+    """Reduced motion: no pulse, no bounce, a static marker; the keyboard boards with Enter."""
+    ctx, page = at_street(b, 1023, 1179, False, reduced=True)
+    page.wait_for_selector("#tramEgg", state="visible", timeout=5000)
+    page.wait_for_function("document.getElementById('tramEgg').classList.contains('nudge')", timeout=8000)
+    anims = page.evaluate("document.getAnimations().filter((a) => a.effect && a.effect.target && (a.effect.target.closest ? a.effect.target.closest('#tramEgg') : a.effect.target === document.querySelector('#tramEgg .te-dot'))).length")
+    pseudo = page.evaluate("getComputedStyle(document.querySelector('#tramEgg .te-dot'), '::before').animationName + '|' + getComputedStyle(document.querySelector('#tramEgg .te-dot')).animationName")
+    ok(anims == 0 and pseudo == "none|none", f"reduced motion: the marker does not pulse or bounce ({anims} animations, {pseudo})")
+    page.screenshot(path=str(OUT / "marker-reduced-1023x1179.png"))
+    page.keyboard.press("Tab")
+    for _ in range(30):
+        if page.evaluate("document.activeElement && document.activeElement.id") == "tramEgg":
+            break
+        page.keyboard.press("Tab")
+    ok(page.evaluate("document.activeElement && document.activeElement.id") == "tramEgg", "keyboard: Tab reaches the marker")
+    page.keyboard.press("Enter")
+    page.wait_for_function("window.TramRun && window.TramRun.state().phase !== undefined", timeout=T)
+    ok(page.evaluate("document.documentElement.classList.contains('egg-on')"), "keyboard: Enter on the marker starts the game")
+    ctx.close()
+
+
 with sync_playwright() as pw:
     b = launch(pw)
+    for sz in SIZES:
+        findable(b, *sz)
+    still_marker(b)
     device(b, "desk", 1440, 900, False)
     device(b, "phone", 412, 915, True)
     # deep link, played through on its own: the ride ends by itself, the run ends, back to the street

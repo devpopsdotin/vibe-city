@@ -24,9 +24,11 @@ const siteUrl = new URL(field('url'));
 if (siteUrl.protocol !== 'https:' || siteUrl.pathname !== '/' || /\/$/.test(field('url'))) throw new Error('SITE.url must be https://host with no path or trailing slash');
 const SITE_NAME = htmlEsc(field('name')), OWNER = htmlEsc(field('owner')), DESC = htmlEsc(field('description'));
 const URL_ = htmlEsc(siteUrl.origin + '/'), IMAGE = htmlEsc(new URL(field('image'), siteUrl.origin + '/').href);
+// The tram Easter egg's marker icon (tools/egg_icon.py, 747 bytes), inlined so nothing under egg/ is fetched before boarding.
+const TRAM_ICON = 'data:image/png;base64,' + fs.readFileSync(path.join(__dirname, 'src', 'img', 'tram-icon.png')).toString('base64');
 const page = src('shell.html').replace(/\{\{SITE\}\}/g, SITE_NAME).replace(/\{\{OWNER\}\}/g, OWNER)
   .replace(/\{\{DESC\}\}/g, DESC).replace(/\{\{URL\}\}/g, URL_).replace(/\{\{IMAGE\}\}/g, IMAGE)
-  .replace('/*@CSS*/', () => src('style.css'))
+  .replace('/*@CSS*/', () => src('style.css').replace(/@TRAM_ICON@/g, TRAM_ICON))
   .replace('/*@JS*/', () => bundle);
 const [headPart, bodyPart] = page.split('<!--@BODY-->');
 const standalone = `<!doctype html>\n<html lang="en">\n<head>\n${headPart.trim()}\n</head>\n<body>\n${bodyPart.trim()}\n</body>\n</html>\n`;

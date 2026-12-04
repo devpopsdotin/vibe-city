@@ -328,9 +328,15 @@ CDN" if you use it "without such Paid Services to serve video" (Service-Specific
 
 ## Tram Easter egg
 
-At the street stop a tram passes in the idle loop. A faint golden glint waits on the rails where it arrives,
-and while the tram is in frame a soft golden ring rides along on it, with no label (`src/js/12-egg.js`; for
-keyboard and screen readers it is a button named "Board the tram"). Boarding plays a 3.6 s ride inside the
+At the street stop a tram passes in the idle loop. A golden marker (a pulsing ring with the game's own pixel
+tram in it, 56 px, 64 px on touch screens) waits on the far rail where the tram arrives, and rides on the part
+of the tram that is in view while it passes (`src/js/12-egg.js`). A portrait screen crops the 16:9 street to
+its middle, so most of the pass happens past the right edge; the marker is always kept whole inside the frame,
+under the top bar and clear of the stop card and rail. "Board the tram" shows on hover and focus, and once per
+visit, 2.5 s after arriving at the street, the marker bounces once with "A tram is waiting…" (reduced motion:
+no pulse, no bounce). The Directory ends with a **Night Line** row that boards too, in every mode. The marker
+icon is `src/img/tram-icon.png` (`tools/egg_icon.py` cuts it from the game's sprite; `build.js` inlines it as a
+data: URI, so nothing under `egg/` is fetched before boarding). Boarding plays a 3.6 s ride inside the
 tram (the interior still with a slow push-in, rain on the windows and city lights sliding past; Skip, any key
 or a tap skips it) and opens **Night Line**, a pixel-art endless runner on the tram rails of Bulevardul Vibe:
 the boulevard from the side, running left to right. Parallax layers (far sky and skyline, the shopfronts, the
@@ -341,7 +347,7 @@ Details:
 
 - **Deep link:** `?egg=tram` lands on the street stop and boards at once (works in every mode). An old
   `&run=side` / `&run=rail` from when there were two runs is ignored and dropped on the way back to the city.
-- **Nothing loads before boarding.** The page carries only the hotspot, the loader and a small hook in
+- **Nothing loads before boarding.** The page carries only the marker, its 747-byte icon, the Directory row, the loader and a small hook in
   `10-film.js` (`__vc.egg.view()` / `hold()`), no extra request. The game is `src/egg/` (copied to
   `dist/egg/` by `build.js`, which clears `dist/egg/` first), all fetched on boarding, the art during the ride:
 
@@ -407,7 +413,7 @@ cd tools && npm install --no-save three@0.128.0 @fontsource/teko @fontsource/cha
 .venv/bin/python functional.py out/ --mode stills
 .venv/bin/python charset_check.py                     # built pages declare UTF-8; ↗ · ș survive a charset-less server
 .venv/bin/python site_check.py                        # canonical / og / twitter use SITE.url; no stray addresses; no file over 25 MiB
-.venv/bin/python egg_check.py out/egg                 # tram Easter egg: hotspot, deep links, ride, the run (desk + phone), back to the city
+.venv/bin/python egg_check.py out/egg                 # tram Easter egg: marker findable at 4 sizes, Directory entry, deep links, ride, the run, back to the city
 .venv/bin/playwright install webkit && .venv/bin/python webkit_check.py out/webkit   # scrub + frame times in Safari's engine
 ```
 
