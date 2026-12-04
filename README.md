@@ -326,6 +326,73 @@ after installing the config; Caddy gets it itself. Keep the DNS records for that
 in Cloudflare: Cloudflare's CDN terms for Free/Pro/Business let it "disable or limit your access to or use of the
 CDN" if you use it "without such Paid Services to serve video" (Service-Specific Terms, CDN section).
 
+## Tram Easter egg
+
+At the street stop a tram passes in the idle loop. A faint golden glint waits on the rails where it arrives,
+and while the tram is in frame a soft golden ring rides along on it, with no label (`src/js/12-egg.js`; for
+keyboard and screen readers it is a button named "Board the tram"). Boarding plays a 3.6 s ride inside the
+tram (the interior still with a slow push-in, rain on the windows and city lights sliding past; Skip, any key
+or a tap skips it) and opens **Night Line**, a pixel-art endless runner on the tram rails of Bulevardul Vibe:
+the boulevard from the side, running left to right. Parallax layers (far sky and skyline, the shopfronts, the
+pavement and rails), a tram passing on the far rail, and the apps' names on the blank neon signs over the
+shops. The start screen has one Start button (and Back to the city).
+
+Details:
+
+- **Deep link:** `?egg=tram` lands on the street stop and boards at once (works in every mode). An old
+  `&run=side` / `&run=rail` from when there were two runs is ignored and dropped on the way back to the city.
+- **Nothing loads before boarding.** The page carries only the hotspot, the loader and a small hook in
+  `10-film.js` (`__vc.egg.view()` / `hold()`), no extra request. The game is `src/egg/` (copied to
+  `dist/egg/` by `build.js`, which clears `dist/egg/` first), all fetched on boarding, the art during the ride:
+
+  | File | Size |
+  |---|---|
+  | `tram-run.js` (the whole game) | 48 KB (16 KB gzipped) |
+  | `interior.webp` (the ride still), `egg.json` | 206 KB |
+  | `px/side-far.png`, `side-facade.png`, `side-ground.png`, `side-sprites.png` + `.json` | 158 KB |
+  | **Boarding, 8 files** | **406 KB** |
+
+  While it is open the footage player draws nothing and pauses its idle loop, the page scroll is locked, and
+  "Back to the city" returns to the same scroll position.
+- **Pixels:** the street is drawn on a small canvas (304 rows of art; 480x300 at 1440x900, about 240 columns
+  on a portrait phone) scaled up by a whole number of device pixels with `image-rendering: pixelated`. Score
+  and hearts are drawn on it in a 5-pixel font made for the game (`GLYPHS` in `tram-run.js`); the menus stay
+  HTML (buttons, focus, screen readers), their titles in the same font. On a tall phone (412x915) the street
+  sits low: above it the night sky carries on, dithered from the far layer's colour to black with a few stars;
+  below it a kerb, the wet glow of the street, and two thumb pads, JUMP and SLIDE. The canvas is small enough
+  that the scale-up is the only real GPU work.
+- **The ride is data:** `egg.json` → `transition` (`still`, `clip`, `seconds`, `focus`, `push`). To swap in a
+  clip, put it in `src/egg/` and set `"clip": "ride.mp4"` (and `seconds`); the still stays its fallback. Game
+  tuning (`startSpeed`, `maxSpeed`, `accel`, `hearts`) is in `egg.json` → `game`.
+- **The rules** (in `tram-run.js`): speed rising from 12 to 29 m/s. Striped barriers (jump), hovering drones
+  (slide), puddles (jump, or splash and lose speed and the spark streak), pink vibe sparks (+10). Three hearts,
+  score (distance + sparks), a best score in `localStorage` (`vc-tram-best`; a blocked storage just keeps no
+  best). The signs are the apps in `PLACES` (short name and colour) plus the reserved lot's stop label;
+  nothing else is written on the street.
+- **Code layout:** `tram-run.js` is the whole game: the core (ride, menus, input, rules, sound, font, HUD) and
+  `makeScene()`, the street (art loading, layers, sprites, the phone's sky and pads).
+- **Controls:** ↑ / W / Space jump, ↓ / S slide, P / Esc pause, M sound. On a phone tap or swipe up to jump,
+  swipe down to slide, or use the JUMP and SLIDE pads under the street; sideways swipes do nothing. Pause,
+  Run again and Back to the city on screen.
+- **Finding it on a phone:** at 412x915 the tram crosses the frame and leaves mostly off the right edge, so on
+  touch screens (`pointer: coarse`) the hotspot is thumb-sized: while the tram is in frame it covers the
+  visible part of the tram (64-120 px), and at rest the glint's tap target is 64 px with a slightly warmer
+  glow. A mouse gets the small 44 px ring, so the secret stays quiet on desktop.
+- **Sound:** the game's Sound button is the site's sound setting (`vc-sound`). The street's rain and music
+  keep playing under the game; its effects are a tiny square-wave synth, only when sound is on.
+- **Reduced motion:** no animated ride (straight to the start screen) and no screen shake.
+- **Modes:** the hotspot needs the footage player (the tram is in its street idle loop). In `?mode=stills` and
+  under reduced motion no tram passes, so only the glint on the rails is there; `?mode=3d` has the deep link only.
+- **Art:** `ai/egg/interior.png` is the source of the ride still (`interior.webp`: 1600 px, WebP q72, made
+  with ffmpeg). The pixel art is `ai/egg/pixel/` (sheets and backgrounds, 2688x1520 each);
+  `tools/egg_pixel.py` slices the sheets into frames (cut at transparent gaps, feet on a common baseline,
+  stray pixels and specks detached from the body dropped), downsizes everything onto a true pixel grid (box
+  filter, hard alpha; ÷5 for the backgrounds, ÷8 for the sprites), keys out the strip's sky so the far layer
+  shows through, and writes palette PNGs and frame rectangles to `src/egg/px/`. Its output is the same on
+  every run. Re-run it after changing the art: `tools/.venv/bin/python tools/egg_pixel.py`. The concept
+  pictures and screenshots (`side-desk.jpg`, `side-phone.jpg`, `start-desk.jpg`, `phone-hotspot.jpg`) are in
+  `docs/egg/`.
+
 ## Test
 
 ```
@@ -340,6 +407,7 @@ cd tools && npm install --no-save three@0.128.0 @fontsource/teko @fontsource/cha
 .venv/bin/python functional.py out/ --mode stills
 .venv/bin/python charset_check.py                     # built pages declare UTF-8; ↗ · ș survive a charset-less server
 .venv/bin/python site_check.py                        # canonical / og / twitter use SITE.url; no stray addresses; no file over 25 MiB
+.venv/bin/python egg_check.py out/egg                 # tram Easter egg: hotspot, deep links, ride, the run (desk + phone), back to the city
 .venv/bin/playwright install webkit && .venv/bin/python webkit_check.py out/webkit   # scrub + frame times in Safari's engine
 ```
 

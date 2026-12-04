@@ -77,3 +77,16 @@ Known footage issues (v2, checked frame by frame and at every seam):
   are straight ahead (the 3D city puts them elsewhere), so `FILM.stops.*.side` overrides the side for film mode.
 - idle-street-loop: the tram enters at ~3.5 s and leaves frame at ~9.6 s of 10.04 s; `film_assets.py` dissolves
   only the last 0.4 s into the start (`LOOP_XF`) so no ghost of the tram fades into the loop point.
+
+## Tram Easter egg
+
+`egg/interior.png` (2688x1520): the warm tram interior with the cold neon city outside, one of the concept
+pictures the owner approved the egg from (the others are in `docs/egg/`). `src/egg/interior.webp` is made from
+it (1600 px wide, WebP q72, ffmpeg) and is the still of the ride into the game; see the main README,
+"Tram Easter egg".
+
+`egg/pixel/` (all 2688x1520): the pixel art of the game, as made. `side-street-strip.png` (shopfronts with
+blank neon sign frames, pavement, rails; it tiles), `far-sky-skyline.png` (the far layer), `sprites-side.png`
+and `sprites-side-extra-tram-lamp.png` (runner poses, obstacles, sparks, hearts, the tram; the lamp post on the
+extra sheet is not used). `target-side.png` is the layout the owner picked.
+`tools/egg_pixel.py` turns them into `src/egg/px/`.

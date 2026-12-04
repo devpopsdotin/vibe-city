@@ -139,6 +139,31 @@ button { font: inherit; color: inherit; }
 }
 @keyframes pulse { 0%, 100% { transform: rotate(45deg) scale(0.9); opacity: 0.75; } 50% { transform: rotate(45deg) scale(1.1); opacity: 1; } }
 
+/* tram Easter egg hotspot (12-egg.js): a warm glint on the street stop's tram, no label */
+.tram-egg {
+  position: fixed; left: 0; top: 0; z-index: 7; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(255, 214, 120, 0.42), rgba(255, 190, 80, 0.16) 55%, transparent);
+  cursor: pointer; transition: width 0.25s linear, height 0.25s linear, opacity 0.4s ease;
+}
+.tram-egg::before {
+  content: ""; position: absolute; inset: 22%; border-radius: 50%; border: 1.5px solid rgba(255, 215, 130, 0.7);
+  box-shadow: 0 0 16px rgba(255, 196, 90, 0.65), inset 0 0 12px rgba(255, 196, 90, 0.4);
+  animation: egg-pulse 2.4s ease-in-out infinite;
+}
+.tram-egg.rest { background: radial-gradient(closest-side, rgba(255, 214, 120, 0.5), rgba(255, 190, 80, 0.1) 22%, transparent 60%); }
+.tram-egg.rest::before { inset: 43%; border: 0; background: #ffe3a3; box-shadow: 0 0 8px 2px rgba(255, 196, 90, 0.6); animation-duration: 3.6s; }
+.tram-egg:hover::before { border-color: #ffd98a; box-shadow: 0 0 22px rgba(255, 196, 90, 0.85), inset 0 0 14px rgba(255, 196, 90, 0.5); }
+.tram-egg:focus-visible { outline: 2px solid #ffd98a; outline-offset: 2px; }
+@keyframes egg-pulse { 0%, 100% { opacity: 0.45; transform: scale(0.92); } 50% { opacity: 1; transform: scale(1.06); } }
+/* touch screens: a thumb-sized target (64 px) around the same small glint */
+@media (pointer: coarse) {
+  .tram-egg.rest { background: radial-gradient(closest-side, rgba(255, 214, 120, 0.5), rgba(255, 190, 80, 0.1) 15%, transparent 42%); }
+  .tram-egg.rest::before { inset: 45.5%; }
+}
+.egg-on .tram-egg { display: none; }
+.egg-veil { position: fixed; inset: 0; z-index: 69; background: radial-gradient(circle at 70% 60%, rgba(255, 196, 90, 0.35), rgba(7, 6, 13, 0.96) 60%); animation: egg-veil 0.35s ease both; }
+@keyframes egg-veil { from { opacity: 0; } }
+
 /* ---------- altimeter ---------- */
 .alt {
   position: fixed; z-index: 11; left: var(--gl); top: 42%; transform: translateY(-50%);
@@ -592,7 +617,7 @@ button { font: inherit; color: inherit; }
 }
 @media (prefers-reduced-motion: reduce) {
   .sheet.swap, .door-mark::before, .hint-ico::after, .boot-bar i, .status i, .castle .torch, .castle .flag::after, .blink, .caret,
-  .glitch .g-r, .glitch .g-c, #scan.lock .c, #scan.lock .scan-tag, .interior.jack .bezel { animation: none !important; }
+  .glitch .g-r, .glitch .g-c, #scan.lock .c, #scan.lock .scan-tag, .interior.jack .bezel, .tram-egg::before, .egg-veil { animation: none !important; }
   .pcard { transition: none; }
   .interior { transition: none; }
 }
