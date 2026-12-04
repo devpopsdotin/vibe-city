@@ -191,9 +191,12 @@ def stale(src, dst, force):
     return force or not dst.exists() or dst.stat().st_mtime < src.stat().st_mtime
 
 
-# Seconds of each idle loop's end that dissolve into its start. The street loop's tram leaves frame at
-# ~9.6 s of 10.04 s, so its dissolve has to start after that, or a ghost of the tram fades into the start.
-LOOP_XF = {"idle-street-loop": 0.4}
+# Seconds of each idle loop's end that dissolve into its start. The street loop (tools/street_tram.py) is
+# rendered seamless with its first 0.5 s repeated at the end, so its dissolve blends identical frames.
+LOOP_XF = {"idle-street-loop": 0.5}
+# Keyframe interval (frames) per idle loop. Loops are only ever played forward and resume where they paused,
+# never seeked, so a long GOP costs nothing: the street loop's 8 s GOP makes it 1.7 MB instead of 4.4 MB.
+LOOP_GOP = {"idle-street-loop": 192}
 
 
 def main():
@@ -225,7 +228,7 @@ def main():
                          f"[a][b]xfade=transition=fade:duration={xf}:offset={d - 2 * xf:.3f}")
                 print("idle ", src.name, "→ H.264 loop")
                 run(ff, ["-i", str(src), "-i", str(src), "-filter_complex", graph, "-an", "-c:v", "libx264", "-preset", "slow",
-                         "-crf", str(a.crf), "-g", "48", "-pix_fmt", "yuv420p", "-profile:v", "high", "-level", "4.0",
+                         "-crf", str(a.crf), "-g", str(LOOP_GOP.get(src.stem, 48)), "-pix_fmt", "yuv420p", "-profile:v", "high", "-level", "4.0",
                          "-movflags", "+faststart", str(dst)])
         elif stale(src, dst, a.force):
             print("clip ", src.name, "→ all-intra H.264")

@@ -8,16 +8,17 @@
 (() => {
   const html = document.documentElement;
   const film = () => (window.__vc && window.__vc.egg) || null; // footage player only (10-film.js)
-  // Where the tram is in idle-street-loop.mp4 (fractions of the 1280x720 frame), from tools: it enters
-  // far away at ~3.4 s, its long body passes on the right, its tail leaves frame at ~8.9 s.
-  // [t s, u, v, width u]
-  const TRAM = [[3.3, 0.6, 0.6, 0.06], [4.25, 0.67, 0.63, 0.17], [5, 0.76, 0.63, 0.3], [6, 0.8, 0.63, 0.36], [7, 0.82, 0.63, 0.34], [8, 0.86, 0.63, 0.26], [8.5, 0.9, 0.66, 0.17], [8.9, 0.95, 0.66, 0.08]];
-  // Between passes the marker waits on the far rail where the tram first shows. A portrait screen crops the
-  // 16:9 street to its middle (at 1023x1179 only u 0.27..0.73 is in view), so most of the pass happens past
-  // the right edge: the marker then rides on the part of the tram that is in view, and is always kept whole
-  // inside the frame, clear of the top bar and the stop card.
-  // Footage v1 has no street idle loop, so the marker always rests here: on the tram standing on the
-  // rails under the viaduct in the v1 street still (02-street.png, 854x480 footage).
+  // Where the tram is in idle-street-loop.mp4 (fractions of the 1280x720 frame), printed by tools/street_tram.py,
+  // which renders that loop: the tram stands, pulls out at ~0.7 s (the marker leaves the rails for it at 3 s),
+  // passes close on the right and leaves frame at ~9.4 s; the next one comes from far away and stops where the
+  // first stood (~13.7 s).
+  // [t s, u, v, width u]; width 0 = no moving tram in view, the marker rests on the rails (REST_AT).
+  const TRAM = [[0, 0, 0, 0], [0.25, 0, 0, 0], [0.5, 0, 0, 0], [0.75, 0, 0, 0], [1, 0, 0, 0], [1.25, 0, 0, 0], [1.5, 0, 0, 0], [1.75, 0, 0, 0], [2, 0, 0, 0], [2.25, 0, 0, 0], [2.5, 0, 0, 0], [2.75, 0, 0, 0], [3, 0.615, 0.647, 0.039], [3.25, 0.617, 0.647, 0.041], [3.5, 0.619, 0.646, 0.042], [3.75, 0.620, 0.646, 0.045], [4, 0.623, 0.645, 0.047], [4.25, 0.625, 0.645, 0.050], [4.5, 0.628, 0.644, 0.054], [4.75, 0.632, 0.643, 0.059], [5, 0.636, 0.642, 0.064], [5.25, 0.641, 0.641, 0.071], [5.5, 0.647, 0.639, 0.080], [5.75, 0.655, 0.637, 0.093], [6, 0.665, 0.634, 0.109], [6.25, 0.679, 0.630, 0.131], [6.5, 0.699, 0.625, 0.164], [6.75, 0.728, 0.617, 0.216], [7, 0.778, 0.604, 0.308], [7.25, 0.815, 0.594, 0.370], [7.5, 0.818, 0.593, 0.364], [7.75, 0.822, 0.592, 0.356], [8, 0.827, 0.590, 0.345], [8.25, 0.835, 0.588, 0.331], [8.5, 0.845, 0.586, 0.310], [8.75, 0.862, 0.581, 0.277], [9, 0.892, 0.573, 0.217], [9.25, 0.963, 0.554, 0.073], [9.5, 0.596, 0.650, 0.030], [9.75, 0.597, 0.650, 0.031], [10, 0.598, 0.649, 0.031], [10.25, 0.599, 0.649, 0.032], [10.5, 0.601, 0.649, 0.033], [10.75, 0.602, 0.648, 0.034], [11, 0.603, 0.648, 0.035], [11.25, 0.604, 0.648, 0.035], [11.5, 0.604, 0.648, 0.036], [11.75, 0.605, 0.647, 0.037], [12, 0, 0, 0], [12.25, 0, 0, 0], [12.5, 0.607, 0.647, 0.038], [12.75, 0.608, 0.647, 0.039], [13, 0.608, 0.647, 0.039], [13.25, 0.609, 0.646, 0.039], [13.5, 0.609, 0.646, 0.039], [13.75, 0, 0, 0], [14, 0, 0, 0], [14.25, 0, 0, 0], [14.5, 0, 0, 0], [14.75, 0, 0, 0], [15, 0, 0, 0], [15.25, 0, 0, 0], [15.5, 0, 0, 0], [15.75, 0, 0, 0], [16, 0, 0, 0]];
+  // A portrait screen crops the 16:9 street to its middle (at 1023x1179 only u 0.27..0.73 is in view), so the
+  // close part of the pass happens past the right edge: the marker then rides on the part of the tram that is
+  // in view, and is always kept whole inside the frame, clear of the top bar and the stop card.
+  // Otherwise it rests on the tram standing on the rails under the viaduct in the street still (02-street.png),
+  // which is also where the loop starts and ends.
   const REST_AT = [0.605, 0.645];
   const SEEN_TRAM = 28; // px of tram in view before the marker leaves the rails for it
   const NUDGE_AFTER = 2500, NUDGE_FOR = 5200; // ms at the street stop before the one-time nudge, and how long it shows
@@ -49,10 +50,11 @@
   }
 
   function tramAt(t) {
-    if (t < TRAM[0][0] || t > TRAM[TRAM.length - 1][0]) return null;
     let i = 0;
     while (i < TRAM.length - 2 && t > TRAM[i + 1][0]) i++;
-    const a = TRAM[i], b = TRAM[i + 1], k = clamp((t - a[0]) / (b[0] - a[0]), 0, 1);
+    const a = TRAM[i], b = TRAM[i + 1];
+    if (t < a[0] || t > b[0] || !a[3] || !b[3]) return null;
+    const k = clamp((t - a[0]) / (b[0] - a[0]), 0, 1);
     return [lerp(a[1], b[1], k), lerp(a[2], b[2], k), lerp(a[3], b[3], k)];
   }
 
