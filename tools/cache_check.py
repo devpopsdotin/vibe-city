@@ -4,11 +4,12 @@
 
 Serves <old dist> on one localhost origin with the response headers of its _headers file (the 30-day max-age on
 film media, revalidation for everything else, as Cloudflare sends them), visits it in a persistent browser profile
-until every clip and still has loaded, then serves <new dist> (default: ../dist) on the same origin and visits it
+until every clip and still has loaded (?load=all: the player otherwise fetches footage as you ride), then serves <new dist> (default: ../dist) on the same origin and visits it
 again in the same profile, and a third time. Every film file the new page uses must be the new build's file: the check compares the
 body size of each film/ response (resource timing, cached or not) with the file on disk in <new dist>. A film file
 that is still the old build's copy is a mixed ride (old footage in the new page) and fails the check. On the third visit every film file must come from the cache (versioned addresses stay cached).
-Without arguments for <new dist> it checks ../dist, the build of this checkout.
+Without arguments for <new dist> it checks ../dist, the build of this checkout. Each engine runs twice: at
+1280x720 (the full clips) and at 412x915 (a phone screen: the phone clips, film/phone/).
 """
 import hashlib
 import http.server
@@ -92,7 +93,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 srv = type("S", (http.server.ThreadingHTTPServer,), {"request_queue_size": 128})(("127.0.0.1", 0), Handler)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
-PAGE = f"http://127.0.0.1:{srv.server_address[1]}/vibe-city-standalone.html"
+PAGE = f"http://127.0.0.1:{srv.server_address[1]}/vibe-city-standalone.html?load=all"
 
 # every clip ready and every still's hi-res image in (the player loads them nearest-first in the background)
 LOADED = "(() => { const i = window.__vc && window.__vc.ready && window.__vc.info(); return !!i && Object.values(i.clips).every((s) => s === 'ready') && i.stills >= 8; })()"
@@ -121,19 +122,21 @@ def visit(ctx, tag, name):
 
 
 with sync_playwright() as pw:
-    for eng in ENGINES:
-        print(f"== {eng}: {OLD.name} then {NEW.name}, one profile, one origin")
+    for eng, (vw, vh) in [(e, v) for e in ENGINES for v in ((1280, 720), (412, 915))]:
+        view = "phone" if vw < vh else "desktop"
+        print(f"== {eng} {vw}x{vh}: {OLD.name} then {NEW.name}, one profile, one origin")
         prof = tempfile.mkdtemp(prefix=f"vc-cache-{eng}-")
         try:
-            ctx = getattr(pw, eng).launch_persistent_context(prof, viewport={"width": 1280, "height": 720})
+            ctx = getattr(pw, eng).launch_persistent_context(prof, viewport={"width": vw, "height": vh})
             state["root"] = OLD
-            visit(ctx, "1-old", eng)
+            visit(ctx, "1-old", f"{eng}-{view}")
             state["root"] = NEW
-            got = visit(ctx, "2-new", eng)
-            again = visit(ctx, "3-new-again", eng)
+            got = visit(ctx, "2-new", f"{eng}-{view}")
+            again = visit(ctx, "3-new-again", f"{eng}-{view}")
             ctx.close()
         finally:
             shutil.rmtree(prof, ignore_errors=True)
+        eng = f"{eng} {view}"
         stale, fresh, cached = [], 0, 0
         for e in got:
             rel = re.sub(r"\?.*$", "", e["url"].split("/film/", 1)[1])
@@ -144,7 +147,9 @@ with sync_playwright() as pw:
             else:
                 fresh += 1
         print(f"   {len(got)} film responses on the second visit, {cached} from the browser cache")
-        (OUT / f"{eng}-film.json").write_text(json.dumps(got, indent=1))
+        sets = sorted({e["url"].split("/film/", 1)[1].split("/", 1)[0] for e in got if ".mp4" in e["url"]})
+        ok(sets == (["phone"] if view == "phone" else ["clips"]), f"{eng}: the clips come from film/{'phone' if view == 'phone' else 'clips'}/ ({sets})")
+        (OUT / f"{eng.replace(' ', '-')}-film.json").write_text(json.dumps(got, indent=1))
         ok(len(got) >= 15, f"{eng}: the second visit loaded the film files ({len(got)})")
         ok(not stale, f"{eng}: every film file of the new page is the new build's ({len(stale)} stale: {stale[:6]})")
         bare = [e["url"].split("/film/", 1)[1] for e in got if "?v=" not in e["url"]]

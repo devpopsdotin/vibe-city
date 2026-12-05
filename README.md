@@ -129,9 +129,14 @@ How it is played (`10-film.js`):
   (1280x720, 3.7 MB) serves every clip. `tools/motion_check.py` rides the page in motion in all three engines.
 - Scroll is damped before it maps to a frame, the canvas is only redrawn when the frame or playhead changes,
   and a clip's first and last few frames blend into the sharp stills of its stops.
-- Load order: every low-res still (~0.1 MB each) first so the page paints at once, then high-res stills and
-  clips, always the one closest to where the reader is. Until a clip is ready, its segment shows the stills
-  crossfade.
+- Load order: every low-res still (~0.1 MB each) first so the page paints at once, then the footage, nearest
+  first, one clip at a time, the high-res stills filling the other slots. On a touch screen (`pointer: coarse`:
+  phones, tablets) footage loads as you go: the clip the visitor is in and the next two in the direction they
+  ride (with the idle loops of the stops on the way). A visitor who never scrolls stops after the first two
+  clips; fetched clips stay in memory, so riding back fetches nothing again. A desktop fetches every clip, as
+  before (measured on a 30 Mbps line, loading as you go made a visitor who waits and then rides briskly meet
+  stills crossfades that loading everything avoids). Until a clip is ready, its segment shows the stills
+  crossfade. `?load=all` / `?load=go` force one or the other (the checks use them).
 - On tall screens the picture fills the top 78% (the HUD sheet covers the rest) with a wet-street reflection
   below; `focus` per stop chooses which part of the 16:9 frame stays in view.
 - WebKit (Safari's engine) reports the first seek after a clip's play-and-pause as done but keeps painting the
@@ -146,6 +151,18 @@ How it is played (`10-film.js`):
   it is never stretched.
 - **Turning the phone** (or resizing the window) changes the page's height in vh; the player puts the visitor
   back on the same frame (before, turning a phone mid-ride landed on another stop).
+- **Phone clips.** A portrait phone sees only a strip of each 16:9 clip (at 412x915 about 30% of its width), so
+  phones get a second set, `film/phone/`, cut to that strip by `tools/film_assets.py`: the same pixels at the
+  same resolution and encoding (no quality drop on a 3x screen), 39 MB for the 7 clips and 2 idle loops instead
+  of 99 MB. Each scrubbed clip's strip follows its segment's focus and `portraitPan` frame by frame, as wide as
+  the widest phone needs (stage width / height up to `PHONE_AMAX` 0.75: 360x640 is 0.72) plus 1% of the frame
+  on each side; frames outside a segment's `trim` are left out. The manifest records where each frame's strip
+  sat, and the player draws it there, so the picture is the full clip's (`phone_check` compares the two at every
+  stop and at a quarter, half and three quarters of every segment). Tablets (768x1024 is 0.96), landscape and
+  desktop get the full clips. Turning a phone to landscape mid-ride shows the stills crossfade in that segment
+  until its full clip is in, at the same scroll position; turning back uses the phone clip again at once.
+  `?clips=full` keeps the full clips on any screen. A change to a segment's focus, pan or trim in `FILM`
+  re-cuts its phone clip on the next `film_assets.py` run.
 - **Data Saver.** With `navigator.connection.saveData` (Chrome's Data Saver / Lite mode) or
   `prefers-reduced-data`, the ride uses the stills, as with reduced motion but with the push-in: about 5 MB
   instead of about 105 MB, no clips and no idle loops.
@@ -169,9 +186,11 @@ How it is played (`10-film.js`):
 | 8 stills, WebP 1920x1086 q80 | 0.5–0.6 MB each, 4.1 MB |
 | 8 stills, WebP 960x543 q70 (first paint) | ~0.1 MB each, 0.9 MB |
 | total | 104.5 MB |
+| phone set (`film/phone/`): 7 clips cut to 544x720, 5.1–6.2 MB each (d 2.9 MB: only the frames after its trim), 37.1 MB; both idle loops 1.0 + 0.7 MB | 38.9 MB |
 
-Clips load nearest-first and each segment shows the stills crossfade until its clip is in, so the page is
-usable long before everything has arrived; on a phone connection the full ride is still a lot of data.
+Each segment shows the stills crossfade until its clip is in, so the page is usable long before everything has
+arrived. A phone that rides the whole way fetches about 45 MB (phone clips, idle loops, stills), and one that
+never scrolls about 20 MB; a desktop about 105 MB.
 `--crf 26` cuts the clips by about a quarter (SSIM 0.93 vs 0.95). Each new 10 s 720p clip adds about 12 MB.
 
 ## Sound
@@ -521,7 +540,8 @@ cd tools && npm install --no-save three@0.128.0 @fontsource/teko @fontsource/cha
 .venv/bin/python version_check.py                     # a changed film file gets a new ?v= address, unchanged ones keep theirs
 .venv/bin/python cache_check.py <old dist>            # a returning visitor: old build then this one in one browser profile, no stale film file
 .venv/bin/playwright install webkit && .venv/bin/python webkit_check.py out/webkit   # scrub + frame times in Safari's engine
-.venv/bin/python phone_check.py out/phone                # phones: no sideways scroll, 44 px thumb targets, safe areas, subject in the crop, address bar, rotation, Data Saver
+.venv/bin/python phone_check.py out/phone                # phones: no sideways scroll, 44 px thumb targets, safe areas, subject in the crop, address bar, rotation, Data Saver,
+                                                         # which clips a screen gets, nothing fetched far ahead, phone clips = full clips' picture
 .venv/bin/playwright install firefox && .venv/bin/python motion_check.py out/motion      # the ride in motion, Chromium + Firefox + WebKit
 .venv/bin/python motion_check.py out/motion --engines firefox --headed                   # the same in a visible window (60 Hz; headless Firefox draws ~10 Hz)
 ```
