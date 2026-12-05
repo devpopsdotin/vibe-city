@@ -13,7 +13,9 @@ keyboard-focusable and never stops the scroll ride, that on a phone it is a thum
 part of the passing tram in view, that ?egg=tram opens the ride and the game (an old &run=rail
 too), that the canvas is scaled by a whole number, that the controls work and a run can be played, ended and
 left, that "Back to the city" returns to the street stop, reduced motion, a localStorage that throws, and
-0 console errors. Screenshots land in <outdir>. Exits non-zero on a failure.
+0 console errors. The pixel effects: a hit is acted out (white frame, freeze, flare, sparks, the obstacle knocked
+away, red edges), particles stay under their cap, the way back closes an iris; with reduced motion a hit has no
+freeze, shake, flash or flare, nothing dims or flies, and the way back is immediate. Screenshots land in <outdir>. Exits non-zero on a failure.
 """
 import sys, pathlib, json
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -151,8 +153,36 @@ def controls(page, ctx, name, phone, w, h):
     ok(True, f"{name}: Escape resumes")
 
 
+# The pixel effects, watched every frame: the most particles alive at once, and what was on in the frame of the
+# first hit and of the game over (TramRun.fx()).
+FXWATCH = """() => { const w = window.__fxw = { max: 0, hit: null, over: null }; let h = window.TramRun.state().hearts;
+  const f = () => { const s = window.TramRun.state(), x = window.TramRun.fx(); if (!x) return;
+    w.max = Math.max(w.max, x.parts);
+    if (s.hearts < h && !w.hit) w.hit = { ...x, white: x.white };
+    if (s.phase === 'over' && !w.over) w.over = x;
+    h = s.hearts; if (s.phase !== 'closed') requestAnimationFrame(f); };
+  requestAnimationFrame(f); }"""
+FX_MAX = 260
+
+
+def fx_seen(page, name, calm=False):
+    """After a run ended by hits: the first hit was acted out (or, with reduced motion, kept calm), the particles stayed under the cap."""
+    page.wait_for_function("window.__fxw.over", timeout=3000)
+    w = page.evaluate("window.__fxw")
+    hit = w["hit"] or {}
+    if calm:
+        ok(not hit.get("freeze") and not hit.get("shake") and not hit.get("vig") and not hit.get("white") and hit.get("flares") == 0 and hit.get("hud") == 0,
+           f"{name}: reduced motion, a hit has no freeze, shake, flash or flare ({hit})")
+        ok(w["max"] <= 12, f"{name}: reduced motion keeps the effects calm (at most {w['max']} particles)")
+    else:
+        ok(hit.get("freeze") and hit.get("white") and hit.get("flares", 0) >= 1 and hit.get("bodies", 0) >= 1 and hit.get("parts", 0) >= 10 and hit.get("vig"),
+           f"{name}: a hit is acted out: white frame, freeze on contact, flare, sparks, the obstacle knocked away, red edges ({hit})")
+        ok(w["max"] <= FX_MAX, f"{name}: particles stay under the cap ({w['max']} <= {FX_MAX})")
+
+
 def play(page, name, s0):
     """The careful bot plays 160 m (obstacles can be cleared), then steers into trouble until the run ends."""
+    page.evaluate(FXWATCH)
     page.evaluate(BOT)
     h0, d0 = st(page)["hearts"], st(page)["dist"]
     page.wait_for_function(f"window.TramRun.state().dist > {d0 + 160} || window.TramRun.state().phase !== 'run'", timeout=120000)
@@ -166,6 +196,7 @@ def play(page, name, s0):
     page.screenshot(path=str(OUT / f"{NAME[0]}-5-over.png"))
     best = page.evaluate("localStorage.getItem('vc-tram-best')")
     ok(s2["hearts"] == 0 and best is not None and int(best) >= s2["score"] > 0, f"{name}: the run ends, its best score kept ({s2['score']}, best {best})")
+    fx_seen(page, name)
 
 
 NAME = [""]
@@ -265,6 +296,7 @@ def device(b, name, w, h, phone):
         page.locator(".tr-tools .tr-btn", has_text="Pause").click()
     phase_is(page, "paused", 2000)
     (page.get_by_role("button", name="Back to the city").tap() if phone else page.get_by_role("button", name="Back to the city").click())
+    ok(page.evaluate("!!(window.TramRun.fx() && window.TramRun.fx().iris)"), f"{name}: on the way back the picture closes in on the runner (iris)")
     page.wait_for_function("!document.getElementById('tramRun') && !window.__vc.egg.held", timeout=5000)
     page.wait_for_timeout(300)
     ok(abs(page.evaluate("scrollY") - y_before) < 2 and abs(page.evaluate("window.__vc.info().p") - S["street"]) < 0.002, f"{name}: Back to the city returns to the street stop")
@@ -492,6 +524,16 @@ with sync_playwright() as pw:
     ctx, page = deep(b, "reduced", 1280, 800, False, reduced=True)
     phase_is(page, "title", 20000)
     ok(page.locator(".tr-ride").count() == 0, "reduced motion skips the animated ride and offers the game")
+    # reduced motion in play: calm effects, and the run still ends the same way
+    page.keyboard.press("Enter"); phase_is(page, "run", 3000)
+    page.evaluate(FXWATCH)
+    page.evaluate("localStorage.setItem('vc-tram-best', '1')")
+    end_run(page)
+    fx_seen(page, "reduced", calm=True)
+    ok(st(page)["hearts"] == 0 and page.evaluate("window.TramRun.fx().dim") == 0, "reduced motion: the run ends, no dimming, no confetti for the new best")
+    page.get_by_role("button", name="Back to the city").click()
+    page.wait_for_function("!document.getElementById('tramRun')", timeout=1000)
+    ok(True, "reduced motion: Back to the city closes at once (no iris)")
     ctx.close()
     # a localStorage that throws: the game still runs and ends
     ctx, page = deep(b, "nostore", 412, 915, True, broken_storage=True)
@@ -512,7 +554,7 @@ with sync_playwright() as pw:
     ctx.close()
     b.close()
 
-sizes = {str(p.relative_to(DIST / "egg")): p.stat().st_size for p in sorted((DIST / "egg").rglob("*")) if p.is_file()}
+sizes = {str(p.relative_to(DIST / "egg")): p.stat().st_size for p in sorted((DIST / "egg").rglob("*")) if p.is_file() and p.suffix != ".md"}  # the licence notice is never fetched
 print("egg files:", json.dumps(sizes), f"total {sum(sizes.values()) / 1024:.1f} KB")
 print(f"boarding downloads {sum(sizes.values()) / 1024:.1f} KB in {len(sizes)} files (pixel art {sum(v for k, v in sizes.items() if k.startswith('px/')) / 1024:.1f} KB)")
 errs = [l for l in logs if "error" in l.lower()]
