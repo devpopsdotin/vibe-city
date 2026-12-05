@@ -19,9 +19,19 @@ window). In WebKit: the first frame scrubbed in a clip is the wanted frame, not 
 Data Saver on (navigator.connection.saveData) the ride uses the stills and fetches no clip. Touch screens can't
 pull the page down to reload it (overscroll-behavior).
 
+Footage: a portrait phone gets the phone clips (film/phone/), landscape and a tablet the full ones (film/clips/);
+a phone that never scrolls fetches only the first two clips, and a jump fetches the clips there and the next ones
+on, never one further ahead; turning the phone mid-ride falls back to the full clip at the same frame. The phone
+clips show the full clips' picture: at 360x640 (the widest phone that gets them) and 412x915, at every stop
+(with its idle loop paused at the same moment) and at a quarter, half and three quarters of every segment, the
+stage is compared with the same page on the full clips (?clips=full): no shift, and the difference stays at
+encoding level.
+
 Serves dist/ itself unless --url is given. Exits non-zero on a failure. Screenshots land in <outdir>.
 """
-import argparse, pathlib, sys
+import argparse, io, pathlib, sys
+import numpy as np
+from PIL import Image
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from shoot import route, serve
 from playwright.sync_api import sync_playwright
@@ -209,18 +219,19 @@ with sync_playwright() as pw:
 
         # ---------- address bar and rotation, mid-ride ----------
         ctx, page = phone(b, eng, "412x859", 2.625)
-        open_ride(page, clips=3)
+        open_ride(page, qs="?load=all", clips=7)
         S, order = stops_and_mid(page)
         p = S["street"] + (S["devpops"] - S["street"]) * 0.3
         go(page, p)
-        INFO = "() => { const c = document.getElementById('city'), i = window.__vc.info(); return { item: i.item, frame: i.frame, cw: c.width, ch: c.height, iw: innerWidth, ih: innerHeight, dpr: i.dpr }; }"
+        INFO = "() => { const c = document.getElementById('city'), i = window.__vc.info(); return { item: i.item, frame: i.frame, set: i.clipSet, cw: c.width, ch: c.height, iw: innerWidth, ih: innerHeight, dpr: i.dpr }; }"
         a0 = page.evaluate(INFO)
         steps = [("the address bar hides (window 56 px taller)", 412, 915), ("the address bar shows again", 412, 859),
                  ("the phone turns to landscape", 859, 412), ("the phone turns back", 412, 859)]
         for what, w, h in steps:
             page.set_viewport_size({"width": w, "height": h}); page.wait_for_timeout(400); page.evaluate("window.__vc.settle(30000)")
             a1 = page.evaluate(INFO)
-            ok(a1["item"] == a0["item"] and abs(a1["frame"] - a0["frame"]) <= 1, f"{eng}: {what}: the same frame stays on screen ({a0['item']} #{a0['frame']} → {a1['item']} #{a1['frame']})")
+            ok(a1["item"] == a0["item"] and abs(a1["frame"] - a0["frame"]) <= 1, f"{eng}: {what}: the same frame stays on screen ({a0['item']} #{a0['frame']} {a0['set']} → {a1['item']} #{a1['frame']} {a1['set']})")
+            ok(a1["set"] == ("full" if w > h else "phone"), f"{eng}: {what}: the {'full' if w > h else 'phone'} clip is on screen ({a1['set']})")
             ok(abs(a1["ch"] - round(a1["ih"] * a1["dpr"])) <= 1 and abs(a1["cw"] - round(a1["iw"] * a1["dpr"])) <= 1,
                f"{eng}: {what}: the picture is not stretched (canvas {a1['cw']}x{a1['ch']} for {a1['iw']}x{a1['ih']} @{a1['dpr']:.2f})")
         page.screenshot(path=str(OUT / f"{eng}-turned-back.jpg"), type="jpeg", quality=70)
@@ -231,13 +242,13 @@ with sync_playwright() as pw:
             ctx, page = phone(b, eng, "390x844", 3)
             page.add_init_script("""window.__vids = []; { const ce = document.createElement.bind(document);
               document.createElement = function (t, o) { const e = ce(t, o); if (String(t).toLowerCase() === 'video') window.__vids.push(e); return e; }; }""")
-            open_ride(page, clips=7)
+            open_ride(page, qs="?load=all", clips=7)
             S, order = stops_and_mid(page)
             for i in (3, 4):  # straight into the middle of clips d and e, with no seek in them before
                 go(page, (order[i][1] + order[i + 1][1]) / 2)
                 d = page.evaluate("""async () => {
                   const info = window.__vc.info(), name = info.clip;
-                  const v = window.__vids.find((x) => x.src && !x.loop && Math.abs(x.currentTime - (info.frame + 0.5) / 24) < 0.01);
+                  const v = window.__vids.find((x) => x.src && !x.loop && Math.abs(x.currentTime - (info.frame - info.first + 0.5) / 24) < 0.01);
                   if (!v) return null;
                   const ref = document.createElement('video'); ref.muted = true; ref.playsInline = true; ref.src = v.src;
                   await new Promise((r) => ref.addEventListener('loadeddata', r, { once: true }));
@@ -251,11 +262,103 @@ with sync_playwright() as pw:
                 ok(d is not None and d["diff"] < 4, f"webkit: the first frame scrubbed in a clip is the wanted one ({d})")
             ctx.close()
 
+        # ---------- which clips a screen gets, and nothing fetched far ahead ----------
+        for size, dpr, want in (("360x640", 3, "phone"), ("390x844", 3, "phone"), ("412x915", 2.625, "phone"), ("844x390", 3, "full"), ("768x1024", 2, "full")):
+            ctx, page = phone(b, eng, size, dpr)
+            got = []
+            page.on("request", lambda r: got.append(r.url.split("?")[0].split("/film/")[1]) if "/film/" in r.url and r.url.split("?")[0].endswith(".mp4") else None)
+            open_ride(page, clips=2)
+            page.wait_for_timeout(5000)  # time enough to start a third clip, if it were going to
+            i = page.evaluate("window.__vc.info()")
+            dirs = sorted({u.split("/")[0] for u in got})
+            ok(i["set"] == want and dirs == [want if want == "phone" else "clips"], f"{eng} {size}: gets the {want} clips ({i['set']}, fetched from {dirs})")
+            scrubbed = sorted(u.split("/")[1][0] for u in got if "/idle-" not in u)
+            ok(scrubbed == ["a", "b"], f"{eng} {size}: without scrolling only the first two clips are fetched ({scrubbed})")
+            if size == "412x915":
+                S, order = stops_and_mid(page)
+                go(page, S["agilestate"]); page.wait_for_function("Object.values(window.__vc.info().clips).filter((s) => s === 'ready').length >= 4", timeout=T)
+                page.wait_for_timeout(3000)
+                scrubbed = sorted(u.split("/")[1][0] for u in got if "/idle-" not in u)
+                ok(scrubbed == ["a", "b", "e", "f"], f"{eng} {size}: a jump to Agile State fetches the next two clips down from there, nothing further ({scrubbed})")
+                go(page, S["agilestate"] - 0.01); page.wait_for_timeout(3000)
+                scrubbed = sorted(u.split("/")[1][0] for u in got if "/idle-" not in u)
+                ok("d" in scrubbed and "c" in scrubbed and "g" not in scrubbed, f"{eng} {size}: riding back up fetches the clips above ({scrubbed})")
+                n = len(got); go(page, S["devpops"]); go(page, S["agilestate"]); page.wait_for_timeout(1500)
+                ok(len(got) == n, f"{eng} {size}: riding over fetched clips again fetches nothing again ({got[n:]})")
+            ctx.close()
+
+        # ---------- the phone clips show the full clips' picture ----------
+        PAUSE_LOOPS = """async () => { const vs = window.__vids.filter((v) => v.loop && v.readyState >= 2);
+          for (const v of vs) { v.pause(); await new Promise((r) => { v.addEventListener('seeked', r, { once: true }); v.currentTime = 2; }); }
+          await new Promise((r) => setTimeout(r, 300)); return vs.length; }"""
+        for size, dpr in (("360x640", 3), ("412x915", 2.625)):
+            w, h = map(int, size.split("x"))
+            pages = []
+            for qs in ("?fx=off&load=all", "?fx=off&load=all&clips=full"):  # phone clips, full clips
+                ctx, page = phone(b, eng, size, dpr)
+                page.add_init_script("window.__vcTest = true;")  # no random glitch frames on the canvas
+                page.add_init_script("""window.__vids = []; { const ce = document.createElement.bind(document);
+                  document.createElement = function (t, o) { const e = ce(t, o); if (String(t).toLowerCase() === 'video') window.__vids.push(e); return e; }; }""")
+                open_ride(page, qs=qs, clips=7)
+                page.add_style_tag(content="body > *:not(#city):not(canvas) { visibility: hidden !important; }")
+                pages.append((ctx, page))
+            S, order = stops_and_mid(pages[0][1])
+            spots = []
+            for k, (n, p0) in enumerate(order):
+                spots.append((n, p0))
+                if k + 1 < len(order):
+                    spots += [(f"{n}+{q}", p0 + (order[k + 1][1] - p0) * q) for q in (0.25, 0.5, 0.75)]
+            sh = round(h * 0.78)
+            def shot(page):
+                i = page.evaluate("window.__vc.info()")
+                img = Image.open(io.BytesIO(page.screenshot(clip={"x": 0, "y": 0, "width": w, "height": sh}))).convert("RGB")
+                return np.asarray(img).astype(float), i.get("clipSet"), i["frame"], i["item"]
+            worst, bad, stale = 0.0, [], {"phone": 0, "full": 0}
+            for n, p0 in spots:
+                for _, page in pages:
+                    go(page, p0)
+                if "+" not in n:  # a stop: let the idle loop fade in, then hold both at the same moment
+                    for _, page in pages:
+                        page.wait_for_timeout(1300)
+                    for _, page in pages:
+                        page.evaluate(PAUSE_LOOPS)
+                prev = None
+                for attempt in range(3):
+                    (A, sa, fa, item), (B, sb, fb, _) = shot(pages[0][1]), shot(pages[1][1])
+                    if prev is not None:  # which side's picture changed after scrubbing away and back: that one was stale
+                        for side, X, Y in (("phone", prev[0], A), ("full", prev[1], B)):
+                            if np.abs(X - Y).mean() > 7:
+                                stale[side] += 1
+                    m = 12
+                    d = {dx: np.abs(A[:, m:-m] - B[:, m + dx:B.shape[1] - m + dx]).mean() for dx in (-3, 0, 3)}
+                    good = fa == fb and d[0] <= 7 and d[0] < min(d[-3], d[3])
+                    if good or "+" not in n:
+                        break
+                    # Headless WebKit sometimes paints a <video>'s earlier frame after a seek reports done (the
+                    # cache then holds that stale paint): scrub both a few frames away and back, and look again.
+                    Image.fromarray(np.concatenate([B, np.full((B.shape[0], 8, 3), 255.0), A], 1).astype(np.uint8)).save(OUT / f"{eng}-{size}-mismatch-{n.replace('+', '-')}-{attempt}.jpg", quality=80)
+                    prev = (A, B)
+                    for _, page in pages:
+                        go(page, p0 - 0.004)
+                    for _, page in pages:
+                        go(page, p0)
+                worst = max(worst, d[0])
+                if item.startswith("seg:") and (sa, sb) != ("phone", "full"):
+                    bad.append(f"{n}: sets {sa}/{sb}")
+                if not good:
+                    bad.append(f"{n}: frames {fa}/{fb}, mean diff {d[0]:.1f} (shifted 3 px: {d[-3]:.1f} / {d[3]:.1f})")
+                if n in ("street", "street+0.5", "devpops+0.25", "devpops+0.5"):
+                    Image.fromarray(np.concatenate([B, np.full((B.shape[0], 8, 3), 255.0), A], 1).astype(np.uint8)).save(OUT / f"{eng}-{size}-match-{n.replace('+', '-')}.jpg", quality=80)
+            for ctx, _ in pages:
+                ctx.close()
+            ok(not bad, f"{eng} {size}: the phone clips show the full clips' picture at {len(spots)} spots (worst mean difference {worst:.1f} of 255"
+               + (f"; stale video paints scrubbed away: {stale['full']} on the full clips, {stale['phone']} on the phone clips" if any(stale.values()) else "") + ")" + "".join("\n     " + x for x in bad[:10]))
+
         # ---------- Data Saver ----------
         ctx, page = phone(b, eng, "390x844", 3)
         page.add_init_script("Object.defineProperty(navigator, 'connection', { value: { saveData: true, effectiveType: '4g', addEventListener() {} }, configurable: true });")
         clips = []
-        page.on("request", lambda r: clips.append(r.url) if "/clips/" in r.url else None)
+        page.on("request", lambda r: clips.append(r.url) if "/clips/" in r.url or "/phone/" in r.url else None)
         open_ride(page)
         page.wait_for_timeout(4000)
         ok(page.evaluate("window.__vc.stillsOnly && window.__vc.saveData") and not clips, f"{eng}: with Data Saver on, the ride uses the stills and fetches no clip ({len(clips)} clip requests)")

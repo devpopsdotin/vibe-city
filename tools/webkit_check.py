@@ -15,7 +15,7 @@ with sync_playwright() as pw:
     page = ctx.new_page()
     route(page, logs)
     page.add_init_script("window.__vcTest = true;")
-    page.goto(serve())
+    page.goto(serve() + "?load=all")
     page.wait_for_function("window.__vc && window.__vc.ready", timeout=60000)
     page.wait_for_function("Object.values(window.__vc.info().clips).every(s => s === 'ready') && Object.keys(window.__vc.info().clips).length === 7", timeout=120000)
     S = page.evaluate("window.__vc.stops()")

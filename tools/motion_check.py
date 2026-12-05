@@ -202,7 +202,8 @@ with sync_playwright() as pw:
         page = b.new_context(viewport={"width": W, "height": H}, device_scale_factor=DPR).new_page()
         logs = []
         shoot.route(page, logs)
-        page.goto(URL or shoot.serve())
+        u = URL or shoot.serve()
+        page.goto(u + ("&" if "?" in u else "?") + "load=all")  # every clip first (the player otherwise fetches as you ride)
         page.wait_for_function("window.__vc && window.__vc.ready", timeout=60000)
         page.wait_for_function("(() => { const c = Object.values(window.__vc.info().clips); return c.length >= 7 && c.every((s) => s === 'ready' || s === 'error'); })()", timeout=300000)
         clips = page.evaluate("window.__vc.info().clips")

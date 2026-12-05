@@ -35,6 +35,13 @@ function bootFilm() {
   const SAVE_DATA = !!((navigator.connection && navigator.connection.saveData) || (window.matchMedia && matchMedia('(prefers-reduced-data: reduce)').matches));
   const STILLS_ONLY = reduceMotion || SAVE_DATA || Q.get('mode') === 'stills' || !H264;
   const REST = 1.06; // stills and clips sit slightly zoomed so the push-in has room
+  // On touch screens (phones, tablets: mobile data) footage is fetched as you go: the clip you are in and the next
+  // AHEAD in the direction you ride (with the idle loops on the way), nearest first; fetched clips stay in memory.
+  // A desktop fetches every clip up front, nearest first, as before: on a 30 Mbps line a full clip takes ~4 s, so
+  // fetching as you go made a visitor who waits and then rides at the owner's pace meet stills crossfades near the
+  // end that loading everything avoids. ?load=all / ?load=go force one or the other (the checks use them).
+  const AHEAD = 2;
+  const LOAD_ALL = Q.get('load') === 'all' || (Q.get('load') !== 'go' && !(window.matchMedia && matchMedia('(pointer: coarse)').matches));
 
   // ---------- timeline: hold, segment, hold, segment, ... ----------
   const segs = FILM.segments;
@@ -112,12 +119,27 @@ function bootFilm() {
     return Array.isArray(b) ? b : [b, b];
   }
 
-  function clipRec(name) {
-    if (!clips[name]) {
-      const m = MAN.clips[name] || {};
-      clips[name] = { name, url: filmUrl(`clips/${name}.mp4`), fps: m.fps || 24, frames: m.frames || 0, bytes: m.bytes || 0, got: 0, v: null, state: 'idle', want: -1, have: -1, busy: false, seekAt: 0 };
+  // Two sets of clips (tools/film_assets.py): the full 16:9 clips, and for tall screens (stage width / height up
+  // to MAN.phone.aMax: portrait phones) the same clips cut to the strip such a screen shows, phone/<name>.mp4.
+  // A phone clip keeps only the frames its segment uses (from `first`) and records where each frame's strip
+  // sat in the full frame (crop.x), so it is drawn exactly where the full frame would be.
+  // ?clips=full keeps the full set on any screen (tools/phone_check.py compares the two).
+  const phoneView = () => Q.get('clips') !== 'full' && !!(MAN.phone && MAN.phone.clips) && VW / SH <= MAN.phone.aMax;
+  function clipRec(name, phone) {
+    const key = phone ? name + '@phone' : name;
+    if (!clips[key]) {
+      const m = MAN.clips[name] || {}, ph = phone ? MAN.phone.clips[name] : null;
+      clips[key] = { name, key, phone: !!phone, url: filmUrl(`${phone ? 'phone' : 'clips'}/${name}.mp4`), fps: m.fps || 24, frames: m.frames || 0,
+        first: ph ? ph.first : 0, crop: ph ? { w: ph.w, fullW: ph.fullW, x: ph.x } : null, bytes: (ph || m).bytes || 0,
+        got: 0, v: null, state: 'idle', want: -1, have: -1, busy: false, seekAt: 0 };
     }
-    return clips[name];
+    return clips[key];
+  }
+  // The clip a segment draws: on a phone screen the phone clip, unless only the full one is in (it covers any
+  // screen); elsewhere the full clip (a phone strip is too narrow for it).
+  function clipFor(it) {
+    if (it.pclip && phoneView() && (it.pclip.state === 'ready' || !(it.clip && it.clip.state === 'ready'))) return it.pclip;
+    return it.clip;
   }
 
   // Whole file into memory first (a blob URL makes every seek local, which matters
@@ -151,7 +173,7 @@ function bootFilm() {
       v.addEventListener('error', () => rej(new Error('video ' + c.url)), { once: true });
       v.load();
     });
-    if (!c.frames) c.frames = Math.max(2, Math.round(v.duration * c.fps));
+    if (!c.frames) c.frames = Math.max(2, Math.round(v.duration * c.fps) + c.first);
     // Some iOS versions paint nothing into a canvas until the element has played once.
     try { await v.play(); } catch (e) { /* autoplay refused: seeking still works */ }
     v.pause();
@@ -191,7 +213,7 @@ function bootFilm() {
     if (c.state !== 'ready' || c.want < 0) return;
     if (c.busy) { if (performance.now() - c.seekAt > 1500) c.busy = false; else return; }
     if (c.want === c.have) { cacheFrame(c); return; }
-    const f = c.want, t = (f + 0.5) / c.fps;
+    const f = c.want, t = (f - c.first + 0.5) / c.fps;
     c.busy = true; c.seekAt = performance.now();
     const v = c.v;
     let tries = 0;
@@ -206,13 +228,18 @@ function bootFilm() {
   // ---------- idle loops (FILM.stops[id].idle): played, not scrubbed ----------
   function idleRec(it) {
     const cfg = it.stop.idle;
-    return (it.idle = it.idle || { cfg, name: cfg.clip, url: filmUrl(`clips/${cfg.clip}.mp4`), v: null, state: 'idle', w: 0, playing: false });
+    return (it.idle = it.idle || { cfg, name: cfg.clip, url: '', crop: null, bytes: 0, v: null, state: 'idle', w: 0, playing: false });
   }
+  // A loop fetched for a phone screen is the phone cut; it only covers a phone screen (idleFits).
+  const idleFits = (r) => !r.crop || phoneView();
   // Into memory first, like the scrubbed clips: hosts that answer Range requests with a plain 200
   // (Cloudflare Workers static assets and Pages, python -m http.server) are enough for a blob, while Safari won't stream a
   // <video> from them.
   async function loadIdle(r) {
     r.state = 'loading';
+    const ph = phoneView() && MAN.phone.clips[r.name];
+    r.url = filmUrl(`${ph ? 'phone' : 'clips'}/${r.name}.mp4`);
+    r.crop = ph ? { w: ph.w, fullW: ph.fullW, x: ph.x } : null;
     let src = r.url;
     try {
       const resp = await fetch(r.url);
@@ -262,10 +289,12 @@ function bootFilm() {
     for (const h of items) {
       if (!h.idle) continue;
       const r = h.idle, c = r.cfg;
-      const want = r.state === 'ready' && !idleBlocked && h === it && !state.ov && !state.travel && !document.hidden && T - movedAt > (c.after || 0.7);
+      const want = r.state === 'ready' && idleFits(r) && !idleBlocked && h === it && !state.ov && !state.travel && !document.hidden && T - movedAt > (c.after || 0.7);
       r.w = want ? Math.min(1, r.w + dt / (c.fadeIn || 1.2)) : Math.max(0, r.w - dt / (c.fadeOut || 0.25));
       if ((want || r.w > 0) && !r.playing) { r.playing = true; const pr = r.v.play(); if (pr && pr.catch) pr.catch(() => { r.playing = false; r.w = 0; idleBlocked = true; }); }
       else if (!want && r.w === 0 && r.playing) { r.playing = false; r.v.pause(); }
+      // a phone loop on a screen it does not cover (the phone was turned): fetch the full loop instead
+      if (r.state === 'ready' && !idleFits(r) && r.w === 0 && !r.playing) { r.v.removeAttribute('src'); r.v.load(); r.v = null; r.state = 'idle'; }
     }
   }
 
@@ -278,37 +307,69 @@ function bootFilm() {
     for (const it of items) {
       if (it.kind === 'hold') {
         jobs.push({ pri: 1, it, run: () => loadImage(stillUrl(it.stop.still, false)).then((im) => { stillRec(it.stop.still).hi = im; dirty = true; }) });
-        if (it.stop.idle && !STILLS_ONLY && MAN.clips[it.stop.idle.clip]) { const r = idleRec(it); jobs.push({ pri: 1, it, run: () => loadIdle(r) }); }
+        if (it.stop.idle && !STILLS_ONLY && MAN.clips[it.stop.idle.clip]) idleRec(it);
       }
-      else if (it.seg.clip && !STILLS_ONLY) {
-        const c = clipRec(it.seg.clip);
-        it.clip = c;
-        bytesWant += c.bytes;
-        jobs.push({ pri: 1, it, clip: true, run: () => loadClip(c) });
+      else if (it.seg.clip && !STILLS_ONLY && MAN.clips[it.seg.clip]) {
+        it.clip = clipRec(it.seg.clip);
+        it.pclip = MAN.phone && MAN.phone.clips && MAN.phone.clips[it.seg.clip] ? clipRec(it.seg.clip, true) : null;
       }
     }
     showLoad();
   }
-  let running = 0, clipRunning = 0;
-  function nextJobs() {
-    while (running < 3 && jobs.length) {
-      let best = -1;
-      for (let i = 0; i < jobs.length; i++) {
-        const j = jobs[i];
-        if (j.clip && clipRunning >= 1) continue;
-        if (best < 0 || j.pri < jobs[best].pri || (j.pri === jobs[best].pri && distTo(j.it) < distTo(jobs[best].it))) best = i;
-      }
-      if (best < 0) return;
-      const j = jobs.splice(best, 1)[0];
-      running++; if (j.clip) clipRunning++;
-      j.run().catch((e) => { if (j.clip) { j.it.clip.state = 'error'; } console.warn('[film]', e.message || e); })
-        .finally(() => { running--; if (j.clip) clipRunning--; dirty = true; showLoad(); nextJobs(); });
+  // What to fetch footage for: the item the playhead is in, then on in the riding direction up to AHEAD more
+  // segments (and the stops between them).
+  function fetchWindow() {
+    if (LOAD_ALL) return items;
+    const here = items.find((x) => pS <= x.p1) || items[items.length - 1], dir = upDir > 0 ? -1 : 1, out = [here];
+    for (let i = here.i + dir, n = 0; i >= 0 && i < items.length; i += dir) {
+      if (items[i].kind === 'seg' && n++ === AHEAD) break;
+      out.push(items[i]);
     }
+    return out;
+  }
+  // The clip a segment still needs for this screen, if any.
+  function clipToLoad(it) {
+    const c = clipFor(it);
+    if (!c || c.state === 'ready') return null;
+    const want = phoneView() && it.pclip ? it.pclip : it.clip;
+    return want && want.state === 'idle' ? want : null;
+  }
+  let running = 0, clipRunning = 0;
+  function start(run, clip, fail) {
+    running++; if (clip) clipRunning++;
+    run().catch((e) => { if (fail) fail(); console.warn('[film]', e.message || e); })
+      .finally(() => { running--; if (clip) clipRunning--; dirty = true; showLoad(); nextJobs(); });
+  }
+  // Every low-res still first (the page paints at once); then the footage in the fetch window, nearest first (one
+  // clip at a time, the idle loops beside it); the high-res stills, nearest first, fill the other slots.
+  function nextJobs() {
+    const stillJobs = (pri) => {
+      while (running < 3) {
+        let best = -1;
+        for (let i = 0; i < jobs.length; i++) if (jobs[i].pri === pri && (best < 0 || distTo(jobs[i].it) < distTo(jobs[best].it))) best = i;
+        if (best < 0) return;
+        start(jobs.splice(best, 1)[0].run);
+      }
+    };
+    stillJobs(0);
+    if (jobs.some((j) => j.pri === 0)) return;
+    if (!STILLS_ONLY) {
+      const win = fetchWindow().slice().sort((a, b) => distTo(a) - distTo(b));
+      if (clipRunning < 1 && running < 3) {
+        const it = win.find((x) => x.kind === 'seg' && clipToLoad(x)), c = it && clipToLoad(it);
+        if (c) { bytesWant += c.bytes; start(() => loadClip(c), true, () => { c.state = 'error'; }); }
+      }
+      for (const it of win) {
+        const r = it.idle;
+        if (r && r.state === 'idle' && running < 3) start(() => loadIdle(r));
+      }
+    }
+    stillJobs(1);
   }
   function showLoad() {
     if (!loadEl) return;
     const k = bytesWant ? clamp(bytesGot / bytesWant, 0, 1) : 1;
-    const pending = jobs.some((j) => j.clip) || clipRunning > 0;
+    const pending = clipRunning > 0;
     loadEl.style.setProperty('--k', k.toFixed(3));
     loadEl.hidden = !pending;
   }
@@ -431,6 +492,19 @@ function bootFilm() {
     ctx.drawImage(src, r.x, r.y, r.w, r.h);
     return r;
   }
+  // A phone clip's frame (or a phone idle loop): a strip `w` px wide whose left edge sat at x in the full frame
+  // (fullW wide). Drawn where it sits in the full frame, so the picture is the full clip's. A frame drawn while
+  // the next one is still decoding can belong to a slightly different focus: the view is then kept inside the
+  // strip (moved by a few pixels at most) rather than showing past its edge.
+  function drawCut(src, crop, x, f, alpha) {
+    if (!src || alpha <= 0.002) return null;
+    const h = src.videoHeight || src.height || 720, r = fit(crop.fullW, h, REST, f[0], f[1]), k = r.w / crop.fullW;
+    const a = -r.x / k, b = (VW - r.x) / k;
+    if (a < x) r.x -= (x - a) * k; else if (b > x + crop.w) r.x += (b - x - crop.w) * k;
+    ctx.globalAlpha = Math.min(1, alpha);
+    ctx.drawImage(src, r.x + x * k, r.y, crop.w * k, r.h);
+    return r;
+  }
   function drawStill(stop, scale, f, alpha) {
     const im = stillImg(stop.still);
     return im ? drawSrc(im, im.naturalWidth, im.naturalHeight, scale, f, alpha) : null;
@@ -461,14 +535,17 @@ function bootFilm() {
     if (it.kind === 'hold') {
       out.rect = drawStill(it.stop, REST, it.stop.focus, 1);
       const r = it.idle;
-      if (r && r.w > 0 && r.v && r.v.readyState >= 2) drawSrc(r.v, r.v.videoWidth || 1280, r.v.videoHeight || 720, REST, it.stop.focus, smooth(0, 1, r.w));
+      if (r && r.w > 0 && r.v && r.v.readyState >= 2 && idleFits(r)) {
+        if (r.crop) drawCut(r.v, r.crop, r.crop.x[0], it.stop.focus, smooth(0, 1, r.w));
+        else drawSrc(r.v, r.v.videoWidth || 1280, r.v.videoHeight || 720, REST, it.stop.focus, smooth(0, 1, r.w));
+      }
       out.alt = it.stop.alt;
       return out;
     }
     const t = clamp((p - it.p0) / (it.p1 - it.p0), 0, 1);
     out.t = t;
     out.alt = Math.exp(lerp(Math.log(it.from.alt + 1), Math.log(it.to.alt + 1), t)) - 1;
-    const c = it.clip;
+    const c = clipFor(it);
     if (c && c.state === 'ready') {
       const frame = frameAt(it, c, t);
       out.frame = frame; out.clipReady = true;
@@ -480,7 +557,10 @@ function bootFilm() {
       if (pp && VW < VH) f[0] += pp[3] * (t < pp[1] ? smooth(pp[0], pp[1], t) : 1 - smooth(pp[1], pp[2], t));
       // the last frame that landed (the wanted one once its seek is done); before this clip has
       // landed any, the nearer stop's still
-      if (cachedFrame(c) >= 0 || cacheFrame(c)) drawSrc(frameCache.cv, frameCache.cv.width, frameCache.cv.height, REST, f, 1);
+      if (cachedFrame(c) >= 0 || cacheFrame(c)) {
+        if (c.crop) drawCut(frameCache.cv, c.crop, c.crop.x[clamp(cachedFrame(c) - c.first, 0, c.crop.x.length - 1)], f, 1);
+        else drawSrc(frameCache.cv, frameCache.cv.width, frameCache.cv.height, REST, f, 1);
+      }
       else drawStill(t < 0.5 ? it.from : it.to, REST, f, 1);
       // the clip's first/last frames are the stops' keyframes: blend into the sharp stills
       const [E0, E1] = blendOf(it.seg);
@@ -703,7 +783,7 @@ function bootFilm() {
     const hi = (stop) => stills[stop.still] && stills[stop.still].hi;
     if (it.kind === 'hold') return !!hi(it.stop) && !dirty;
     if (!hi(it.from) || !hi(it.to)) return false;
-    const c = it.clip;
+    const c = clipFor(it);
     if (!c || c.state === 'error' || STILLS_ONLY) return !dirty;
     if (c.state !== 'ready') return false;
     return !dirty && !c.busy && c.have === c.want && cachedFrame(c) === c.have && c.have === frameAt(it, c, clamp((pS - it.p0) / (it.p1 - it.p0), 0, 1));
@@ -725,7 +805,7 @@ function bootFilm() {
         const it = lastShown && lastShown.it;
         if (!it || it.kind !== 'hold' || state.ov || state.inside || state.travel || eggHeld || Math.abs(pS - readP()) > 1e-4) return null;
         const r = it.idle, v = r && r.v, f = it.stop.focus;
-        return { stop: it.id, vw: VW, sh: SH, idle: v && r.w > 0 ? { t: v.currentTime, w: r.w, rect: fit(v.videoWidth || 1280, v.videoHeight || 720, REST, f[0], f[1]) } : null, rect: lastShown.rect };
+        return { stop: it.id, vw: VW, sh: SH, idle: v && r.w > 0 ? { t: v.currentTime, w: r.w, rect: fit(r.crop ? r.crop.fullW : v.videoWidth || 1280, v.videoHeight || 720, REST, f[0], f[1]) } : null, rect: lastShown.rect };
       },
       hold(on) {
         eggHeld = !!on;
@@ -759,13 +839,15 @@ function bootFilm() {
     },
     info() {
       const it = lastShown ? lastShown.it : items[0];
-      const c = it.clip;
+      const c = it.kind === 'seg' ? clipFor(it) : null, set = phoneView() ? 'phone' : 'full';
+      const states = (ph) => Object.fromEntries(Object.values(clips).filter((x) => x.phone === ph).map((x) => [x.name, x.state]));
       return {
         p: pS, alt: lastShown ? lastShown.alt : 0, inside: state.inside && state.inside.id, ov: state.ov && state.ov.mode,
         item: it.kind === 'hold' ? 'hold:' + it.id : `seg:${it.fromId}>${it.toId}`, clip: c ? c.name : null,
-        clipState: c ? c.state : null, frame: c ? c.have : -1, want: c ? c.want : -1, shown: c ? cachedFrame(c) : -1,
+        clipState: c ? c.state : null, first: c ? c.first : 0, frame: c ? c.have : -1, want: c ? c.want : -1, shown: c ? cachedFrame(c) : -1,
         cache: frameCache.cv ? { clip: frameCache.c && frameCache.c.name, frame: frameCache.f, w: frameCache.cv.width, h: frameCache.cv.height } : null,
-        clips: Object.fromEntries(Object.values(clips).map((x) => [x.name, x.state])),
+        // clips: the set this screen uses (phone or full); phone / full: both sets
+        set, clipSet: c ? (c.phone ? 'phone' : 'full') : null, clips: states(set === 'phone'), phone: states(true), full: states(false), loadAll: LOAD_ALL,
         stills: Object.keys(stills).filter((k) => stills[k].hi).length, total: TOTAL, dpr, stillsOnly: STILLS_ONLY,
         idle: Object.fromEntries(items.filter((h) => h.idle).map((h) => [h.id, { state: h.idle.state, w: +h.idle.w.toFixed(3), playing: h.idle.playing, t: h.idle.v ? +h.idle.v.currentTime.toFixed(2) : 0 }])),
         fx: fx.info(), up: +upW.toFixed(3),
