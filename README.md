@@ -371,10 +371,12 @@ Details:
 
   | File | Size |
   |---|---|
-  | `tram-run.js` (the whole game) | 48 KB (16 KB gzipped) |
+  | `tram-run.js` (the whole game, effects included) | 76 KB (25 KB gzipped) |
   | `interior.webp` (the ride still), `egg.json` | 206 KB |
   | `px/side-far.png`, `side-facade.png`, `side-ground.png`, `side-sprites.png` + `.json` | 158 KB |
-  | **Boarding, 8 files** | **406 KB** |
+  | **Boarding, 8 files** | **433 KB** |
+
+  (`NOTICE-pixelfx.md` sits next to them in `dist/egg/` and is never fetched.)
 
   While it is open the footage player draws nothing and pauses its idle loop, the page scroll is locked, and
   "Back to the city" returns to the same scroll position.
@@ -393,8 +395,19 @@ Details:
   score (distance + sparks), a best score in `localStorage` (`vc-tram-best`; a blocked storage just keeps no
   best). The signs are the apps in `PLACES` (short name and colour) plus the reserved lot's stop label;
   nothing else is written on the street.
-- **Code layout:** `tram-run.js` is the whole game: the core (ride, menus, input, rules, sound, font, HUD) and
-  `makeScene()`, the street (art loading, layers, sprites, the phone's sky and pads).
+- **Effects** (`makeFx()` in `tram-run.js`), made the [pixelfx](https://github.com/patch-gg/pixelfx) way (MIT;
+  the adapted recipes and its licence are in `src/egg/NOTICE-pixelfx.md`) and drawn on the game's own canvas in its
+  night palette: a hit is acted out (a white frame, a 0.1 s freeze on contact, 0.2 s on the last heart, a cross
+  flare and sparks that bounce on the street, the barrier or drone knocked away tumbling, red edges, a shake
+  that rings down, the HUD heart breaking); a spark pops (white cross, two rings, twinkles that brake and wink);
+  jumps and landings kick dust and drops off the wet street, a slide sprays, a puddle throws a crown and ripples; a
+  close shave whooshes; speed lines and a steeper rain once the run is quick; drops splashing on the street
+  and the tram's pantograph arcing on the wire; "GO!" at the start, confetti for a new best, the street dimming
+  under the game over card, and an iris closing on the runner on the way back to the city. At most 260
+  particles. Reduced motion: no freeze, shake, flash, dimming or iris and nothing in the background; a pickup
+  leaves a still glint, a hit obstacle fades where it stood, a puddle only ripples.
+- **Code layout:** `tram-run.js` is the whole game: the core (ride, menus, input, rules, sound, font, HUD),
+  `makeFx()`, the pixel effects, and `makeScene()`, the street (art loading, layers, sprites, the phone's sky and pads).
 - **Controls:** ↑ / W / Space jump, ↓ / S slide, P / Esc pause, M sound. On a phone tap or swipe up to jump,
   swipe down to slide, or use the JUMP and SLIDE pads under the street; sideways swipes do nothing. Pause,
   Run again and Back to the city on screen.
