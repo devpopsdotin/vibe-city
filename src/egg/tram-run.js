@@ -609,12 +609,7 @@
               break;
             }
             case FXP.STREAK: g.fillStyle = p.c[0]; g.fillRect(x, y, Math.round(p.s), 1); break;
-            case FXP.FLAKE: {
-              const flip = Math.sin(p.ph * 3 + p.life * 9) > 0;
-              g.fillStyle = flip ? p.c[0] : p.c[1];
-              if (k > 0.15 || dith(x, y, k / 0.15)) g.fillRect(x, y, flip ? 2 : 1, flip ? 1 : 2);
-              break;
-            }
+            case FXP.FLAKE: break; // over the dimming, in drawScreen
             case FXP.SPLASH: {
               const u = 1 - k; g.fillStyle = p.c[0];
               if (u < 0.3) g.fillRect(x, y, 1, 1);
@@ -641,6 +636,14 @@
       drawScreen(g) {
         if (vig > 0 && vigC.length) g.drawImage(vigC[vig > 0.2 ? 2 : vig > 0.09 ? 1 : 0], 0, 0);
         if (dim > 0) { g.globalAlpha = dim; g.fillStyle = '#07060d'; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
+        // confetti, above the dimming: each piece tumbles, wide, square, tall, square, its lit and shaded side in turn
+        for (const p of ps) {
+          if (p.k !== FXP.FLAKE) continue;
+          const k = p.life / p.max, x = Math.round(p.x), y = Math.round(p.y), f = ((p.ph * 2 + p.life * 10) | 0) & 3;
+          if (k < 0.15 && !dith(x, y, k / 0.15)) continue;
+          g.fillStyle = f < 2 ? p.c[0] : p.c[1];
+          if (f === 0) g.fillRect(x - 1, y, 3, 1); else if (f === 2) g.fillRect(x, y - 1, 1, 3); else g.fillRect(x, y, 2, 2);
+        }
         if (iris >= 0) {
           const u = clamp(iris / 0.45, 0, 1), maxR = Math.hypot(Math.max(irisX, W - irisX), Math.max(irisY, H - irisY)), rad = maxR * Math.pow(1 - u, 1.6);
           g.fillStyle = '#07060d';
