@@ -138,6 +138,7 @@
 .trun .touch-only { display: none; }
 .trun .key-only { display: contents; }
 @media (hover: none) and (pointer: coarse) { .trun .touch-only { display: contents; } .trun .key-only { display: none; } }
+@media (pointer: coarse) { .trun .tr-btn { min-height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .tr-ride .tr-pic { animation: none; } }
 `;
 
