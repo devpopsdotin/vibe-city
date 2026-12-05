@@ -33,7 +33,7 @@ the same frame-to-frame stability of that detail (no added shimmer).
 | clips/f-knightsquest-to-sergiupopa.mp4 | 05 → 06 | cd8490d8-b9f3-473b-ad8a-70651c9fa907 | 10.5 MB |
 | clips/g-sergiupopa-to-nextapp.mp4 | 06 → 07 | e3e4180a-5969-4a56-90aa-142ef320f825 | 9.1 MB |
 | clips/idle-sky-loop.mp4 | idle loop at 00 (10 s, 1280x720, locked off: traffic, rain, smog, screens) | 6d760e53-9b23-4d0e-97cf-0d223715a82c | 2.0 MB |
-| clips/idle-street-loop.mp4 | idle loop at 02 (16 s, 1280x720): the tram pulls out and passes, the next one arrives. Made in code, no video model: `tools/street_tram.py` (main README, "Street tram loop") | none (no video model) | 3.3 MB |
+| clips/idle-street-loop.mp4 | idle loop at 02 (16 s, 1280x720): the tram pulls out and passes, the next one arrives; the viaduct train leaves and the next pulls in. Made in code, no video model: `tools/street_tram.py` (main README, "Street tram loop") | none (no video model) | 3.6 MB |
 
 `street-tram/tram-front-x4.png`: the tram of 02-street.png (x 1612..1692, y 918..1038) upscaled x4 with Real-ESRGAN
 `realesrgan-x4plus-anime` (ncnn-vulkan v0.2.5.0, free, local), the close-up front of the tram in the street loop.

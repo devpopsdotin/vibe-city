@@ -1,23 +1,32 @@
-"""Render the street stop's idle loop: the tram pulls out, drives past on the right, the next one arrives.
+"""Render the street stop's idle loop: the tram pulls out, drives past on the right, the next one arrives,
+and the train on the viaduct leaves and the next one pulls in.
 
     tools/.venv/bin/pip install imageio-ffmpeg numpy opencv-contrib-python-headless
     tools/.venv/bin/python tools/street_tram.py                 # -> ai/clips/idle-street-loop.mp4
     tools/.venv/bin/python tools/street_tram.py --frames DIR    # also write every frame as PNG
     tools/.venv/bin/python tools/street_tram.py --sheet x.jpg   # contact sheet of the whole loop
     tools/.venv/bin/python tools/street_tram.py --only 6.5      # one frame (PNG next to --sheet or ./)
+    tools/.venv/bin/python tools/street_tram.py --reflect none  # without the close tram's headlights on the road
 
-No video model: everything is made here, frame by frame, from two inputs in ai/.
-- ai/keyframes/02-street.png, the street still. The tram standing under the viaduct is lifted off it (a
-  matte from the difference with a clean plate) and is the tram whenever it is far away, so the loop starts
-  and ends on exactly the still. The clean plate (tram, pantograph and headlight reflections removed) is
-  filled by a perspective clone: the boulevard next to the tram, scaled about the vanishing point, repeated
-  inward until the hole is full, so the rails, lamps, trees and catenary poles carry on into the distance.
-- ai/clips/c-street-to-devpops.mp4, where the same tram comes close. Frames 78, 84 and 90 give the front
-  (a homography to a rectangle) and the left side (rectified along its own vanishing point) of a textured
-  box. The box is driven along the painted rails with a pinhole camera fitted to the still (vanishing point,
-  eye height and the standing tram's size), so it grows, foreshortens and leaves frame the way the painting
-  says it should, with a mirrored, blurred reflection on the wet road, the headlights' reflection streaks
-  cut from the still, glow, a light pool on the road and motion blur when it is close.
+No video model: everything is made here, frame by frame, from the street still (ai/keyframes/02-street.png)
+and the still's tram front upscaled (ai/street-tram/tram-front-x4.png).
+- The tram standing under the viaduct is lifted off the still (a matte from the difference with a clean
+  plate) and is the tram whenever it is far away, so the loop starts and ends on exactly the still. The clean
+  plate (tram, pantograph and headlight reflections removed) is filled by a perspective clone: the boulevard
+  next to the tram, scaled about the vanishing point, repeated inward until the hole is full.
+- Close, the tram is a textured box (the upscaled front, a side drawn in the still's palette) driven along the
+  painted rails with a pinhole camera fitted to the still (vanishing point, eye height and the standing tram's
+  size), so it grows, foreshortens and leaves frame the way the painting says it should, with a blurred body
+  reflection on the wet road, glow and motion blur when it is close.
+- Its headlights on the road (road_light) follow the still's painted streaks: a warm core in an orange halo
+  from the road under each light toward the viewer, cut by the road's seams, breaking into specks lower down
+  and tinted by the road; they lengthen faster than they widen as the tram comes closer, and hand over to the
+  still's own painted streaks while the tram stands.
+- The two-car train on the viaduct (make_viaduct) is lifted off the still the same way: what stands in front
+  of it (railing, catenary poles and wires, trees, the lamps) is found in the still and drawn back over it, and
+  what it hides is cloned along the bridge (the low city) and a storey down (the facade behind the second car).
+  It pulls out to the left after the street tram's close pass; the next one comes out from behind the tree on
+  the right and stops where it stood.
 - Rain, ripples on the road, steam and flickering signs are drawn on top. Every effect is periodic in the
   loop length, and the frames past the loop end repeat its start, so the dissolve that film_assets.py
   makes at the seam (LOOP_XF) blends identical frames.
@@ -111,7 +120,7 @@ def make_plate(still):
 
 
 def make_sprite(still, plate, body, panto, streak):
-    """The standing tram as an RGBA sprite, and its headlight reflections as an additive stamp (full res)."""
+    """The standing tram as an RGBA sprite (full res)."""
     im = still.astype(np.float32)
     diff = np.abs(im - plate).max(axis=2)
     a_body = cv2.GaussianBlur((cv2.erode(body, np.ones((3, 3), np.uint8)) > 0).astype(np.float32), (0, 0), 0.8)
@@ -119,14 +128,92 @@ def make_sprite(still, plate, body, panto, streak):
     alpha = np.maximum(a_body, a_pan)
     x0, y0, x1, y1 = 1555, 885, 1705, 1048
     spr = np.dstack([im[y0:y1, x0:x1], alpha[y0:y1, x0:x1] * 255]).astype(np.float32)
-    warm = np.clip((im[..., 2] - im[..., 0] - 10) / 40, 0, 1)        # keep only the orange headlight light
-    add = np.clip(im - plate, 0, 255).max(axis=2, keepdims=True) * np.float32([0.62, 0.8, 1.0]) * (warm * (streak > 0))[..., None]
-    add[:1028] = 0
-    sx0, sy0, sx1, sy1 = 1565, 1028, 1700, 1270
-    stamp = add[sy0:sy1, sx0:sx1].astype(np.float32)
     # anchor: front base centre of the tram in full-res pixels
     base = (786.7 * still.shape[1] / OUT_W, 491.4 * still.shape[1] / OUT_W)
-    return spr, (x0, y0), stamp, (sx0, sy0), base, alpha
+    return spr, (x0, y0), base, alpha
+
+
+# ---------------------------------------------------------------- the train on the viaduct
+VIA_Y0, VIA_Y1 = 490, 672                # full-res rows of the bridge band (contact wire .. deck top)
+VIA_FRONT = 1518                         # full-res x of the standing train's nose (it faces left)
+
+
+def _clone(base, part, shift, axis, n=5):
+    """Fill `part` of `base` from `shift` px away along `axis`, repeated until full (a clone stamp, not a blur)."""
+    out = base.copy()
+    todo = part.copy()
+    for _ in range(n):
+        src = np.roll(out, shift, axis=axis)
+        free = np.roll(1 - todo, shift, axis=axis)
+        put = (todo > 0) & (free > 0)
+        out[put] = src[put]
+        todo[put] = 0
+    return out
+
+
+def make_viaduct(still):
+    """The two-car train standing on the viaduct, lifted off the still (full res): its plate (what it hides), the
+    train as premultiplied RGB + alpha, and the alpha of what stands in front of it (railing, catenary poles and
+    wires, trees, the lamp), which is drawn back from the still over a moving train."""
+    im = still.astype(np.float32)
+    H, W = im.shape[:2]
+    g = cv2.cvtColor(still, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    loc = cv2.GaussianBlur(g, (0, 0), 6)
+    dark = ((g < loc - 14) & (g < 120)).astype(np.uint8)
+
+    def rows(a, b):
+        m = np.zeros((H, W), np.uint8)
+        m[a:b] = 1
+        return m
+
+    def opened(m, k):
+        return cv2.morphologyEx(m, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, k))
+    rails = opened(dark * rows(630, 668), (31, 1))                           # the railing's rails
+    posts = opened((g < 90).astype(np.uint8) * rows(634, 664), (1, 12))      # and its posts
+    cols = np.zeros((H, W), np.uint8)
+    for x0, x1 in ((965, 1035), (1985, 2025), (2095, 2155)):                 # the catenary poles on the bridge
+        cols[:, x0:x1] = 1
+    poles = cv2.dilate(opened((g < 105).astype(np.uint8) * rows(470, 672), (1, 70)) * cols, np.ones((1, 5), np.uint8))
+    wires = opened(dark * rows(495, 545), (61, 1))
+    fg = cv2.dilate(rails | posts | poles | wires, np.ones((3, 3), np.uint8))
+    b, gg, r = im[..., 0], im[..., 1], im[..., 2]
+    leafy = ((r < 100) | ((b > 140) & (gg > 110) & (r < 120))).astype(np.uint8)   # dark or cyan-lit leaves
+    trees = np.zeros((H, W), np.uint8)
+    for x0, x1 in ((0, 345), (545, 900), (2405, W)):
+        trees[VIA_Y0:VIA_Y1, x0:x1] = leafy[VIA_Y0:VIA_Y1, x0:x1]
+    trees = cv2.morphologyEx(trees, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    trees[VIA_Y0:VIA_Y1, 388:432] = 1                                         # the lamp post
+    trees[VIA_Y0:VIA_Y1, 2440:] = 1           # the right tree and lamp: the next train comes out from behind them
+    fg = (fg | trees) * rows(VIA_Y0, VIA_Y1)
+    # the train: its outline, plus the pantographs' dark struts
+    body = poly_mask(im.shape, [(1521, 662), (1522, 640), (1527, 615), (1531, 598), (1537, 589), (1546, 583), (1556, 580),
+                                (1580, 577), (2408, 577), (2416, 581), (2422, 590), (2426, 610), (2427, 662)]) // 255
+    pbox = np.zeros((H, W), np.uint8)
+    pbox[522:580, 1868:1972] = 1
+    pbox[538:580, 2236:2312] = 1
+    panto = cv2.dilate(pbox & ((g < loc - 10) & (g < 130)).astype(np.uint8) & (1 - wires), np.ones((2, 2), np.uint8))
+    alpha = np.clip(cv2.GaussianBlur(body.astype(np.float32), (0, 0), 0.7) + panto, 0, 1) * (1 - trees)
+    # what stands in front, taken out of the still (thin things: inpainting is fine for them)
+    clean = cv2.inpaint(still, (fg & (1 - trees)) * 255, 3, cv2.INPAINT_TELEA).astype(np.float32)
+    # the train's own pixels under poles and posts: patched from the train just left of them
+    vert = cv2.dilate(poles | posts, np.ones((3, 3), np.uint8)) & body
+    tc = _clone(clean, vert, 9, 1, 8)
+    train = tc * alpha[..., None]
+    # what the train hides: the low city in front of the towers comes along the bridge from the left, the
+    # towers carry on down a little above it, and the facade behind the second car is cloned a storey down
+    hole = cv2.dilate(((body | pbox) > 0).astype(np.uint8), np.ones((5, 5), np.uint8)) * (1 - trees)
+    left, right = hole.copy(), hole.copy()
+    left[:, 2000:] = 0
+    right[:, :2000] = 0
+    vh = _clone(clean, left, 430, 1)
+    vv = _clone(clean, left, 86, 0)
+    wv = 1 - smooth(588, 606, np.arange(H, dtype=np.float32))[:, None, None]
+    plate = np.where(left[..., None] > 0, vv * wv + vh * (1 - wv), clean)
+    plate = _clone(plate, right, 100, 0)
+    fm = cv2.GaussianBlur(hole.astype(np.float32), (0, 0), 2.0)[..., None]
+    plate = im * (1 - fm) + plate * fm
+    fga = cv2.GaussianBlur(fg.astype(np.float32), (0, 0), 0.6)
+    return plate, train, alpha, fga
 
 
 # ---------------------------------------------------------------- textures: the still's tram, close up
@@ -350,8 +437,43 @@ def arrive_z(t):
     return Z0 + d * (1 - k) ** 2       # constant deceleration to a stop at Z0
 
 
+HEAD_DX = (-7.7, 9.0)                    # the still's headlights, left and right of the front's base centre (1280 px)
+
+
+def stamp_ky(s):
+    """How much longer the painted headlight streaks get as the tram comes closer (s = Z0 / z): the still's own
+    stretch while far, then slower than the tram grows (the reflection lengthens, it does not balloon)."""
+    return s * (0.6 + 0.4 * s) if s <= 1.3 else 1.26 * s ** 0.55
+
+
 def x_at(z):
     return X0 + (XR - X0) * smooth(Z0, Z0 - 25, z)
+
+
+# The viaduct's timetable, in full-res px of the still (the train runs right to left). The standing train pulls
+# out after the street tram's close pass and leaves past the trees on the left; the next one comes out from
+# behind the tree on the right while the first is still on the bridge, and stops where it stood before the seam.
+VIA_TD, VIA_ACC, VIA_V = 9.5, 180.0, 720.0       # pull-out time (s), acceleration (px/s²), top speed (px/s)
+VIA_TA, VIA_DEC = 15.6, 250.0                     # the next train's stop (s) and braking (px/s²)
+VIA_LEN = 2427 - VIA_FRONT                        # the train, nose to tail
+
+
+def via_trains(t):
+    """Offsets (full-res px, + = to the right of where the train stands) of the viaduct trains in view, and how
+    far each is from rest in time (s); [] while the train stands."""
+    out = []
+    if VIA_TD <= t:
+        tt = t - VIA_TD
+        ta = VIA_V / VIA_ACC
+        d = 0.5 * VIA_ACC * tt * tt if tt < ta else 0.5 * VIA_ACC * ta * ta + VIA_V * (tt - ta)
+        if VIA_FRONT + VIA_LEN - d > -20:
+            out.append((-d, tt, -min(VIA_ACC * tt, VIA_V)))
+    if t < VIA_TA:
+        tau = VIA_TA - t
+        e = 0.5 * VIA_DEC * tau * tau
+        if VIA_FRONT + e < 2720:
+            out.append((e, tau, -VIA_DEC * tau))
+    return out
 
 
 # ---------------------------------------------------------------- the renderer
@@ -361,7 +483,7 @@ class Street:
         still = cv2.imread(str(ROOT / "ai" / "keyframes" / "02-street.png"))
         plate, body, panto, streak = make_plate(still)
         self.full_w = still.shape[1]
-        spr, spr_xy, stamp, stamp_xy, base, self.alpha_full = make_sprite(still, plate, body, panto, streak)
+        spr, spr_xy, base, self.alpha_full = make_sprite(still, plate, body, panto, streak)
         RW, RH = OUT_W * RS, OUT_H * RS
         self.W, self.H = RW, RH
         sc = RW / still.shape[1]
@@ -369,7 +491,7 @@ class Street:
         self.plate = cv2.resize(plate, (RW, RH), interpolation=cv2.INTER_AREA).astype(np.float32)
         self.still = cv2.resize(still, (RW, RH), interpolation=cv2.INTER_AREA).astype(np.float32)
         self.spr, self.spr_off = spr, (spr_xy[0] - base[0], spr_xy[1] - base[1])
-        self.stamp, self.stamp_off = stamp, (stamp_xy[0] - base[0], stamp_xy[1] - base[1])
+        self.reflect = getattr(a, 'reflect', 'painted')
         front, side, self.face_px, self.under = make_textures(self.alpha_full)
         # premultiply for warping (so edges blend correctly), keep alpha 0..255
         self.front_pyr = pyramid(np.dstack([front[..., :3] * front[..., 3:] / 255, front[..., 3]]))
@@ -378,6 +500,34 @@ class Street:
         self.side_sz = side.shape[:2]
         self.rng = np.random.default_rng(7)
         self.setup_fx()
+        # the viaduct, at render size, cut to its band
+        vplate, vtrain, valpha, vfg = make_viaduct(still)
+        self.yb0, self.yb1 = int(VIA_Y0 * sc), int(math.ceil(VIA_Y1 * sc)) + 1
+        band = lambda a: cv2.resize(a, (RW, RH), interpolation=cv2.INTER_AREA)[self.yb0:self.yb1].astype(np.float32)
+        self.v_plate, self.v_fg = band(vplate), band(vfg)[..., None]
+        self.v_train = np.dstack([band(vtrain), band(valpha)])
+        self.v_still = self.still[self.yb0:self.yb1]
+        self.v_fix = 0
+        self.v_fix = self.v_still - self.viaduct_band([(0.0, 1.0, 0.0)])   # what the cut-out misses at rest
+
+    def viaduct_band(self, trains):
+        """The bridge band with the trains at these offsets (full-res px) moving at these speeds (px/s)."""
+        P = self.v_plate.copy()
+        h, w = P.shape[:2]
+        for off, tau, v in trains:
+            s = off * self.sc
+            blur = abs(v) * self.sc / FPS * 0.5                     # half a frame's travel (a 180° shutter)
+            n = int(np.clip(math.ceil(blur / 1.5), 1, 10))
+            acc = None
+            for i in range(n):
+                dx = s + (blur * (i / (n - 1) - 0.5) if n > 1 else 0)
+                M = np.float32([[1, 0, dx], [0, 1, 0]])
+                l = cv2.warpAffine(self.v_train, M, (w, h), flags=cv2.INTER_LINEAR, borderValue=(0, 0, 0, 0))
+                acc = l if acc is None else acc + l
+            acc /= n
+            P = P * (1 - acc[..., 3:]) + acc[..., :3]
+            P += self.v_fix * (1 - smooth(0.0, 0.4, tau))       # near rest: exactly the still's pixels
+        return P * (1 - self.v_fg) + self.v_still * self.v_fg
 
     # -------------------------------------------- sprite (the still's own tram), for far distances
     def sprite_layer(self, z, x, canvas, alpha=1.0, far_vp=False):
@@ -392,9 +542,46 @@ class Street:
         spr[..., 3] *= alpha
         ox, oy = bu * RS + self.spr_off[0] * k, bv * RS + self.spr_off[1] * k
         self._place(canvas, spr, ox, oy)
-        st = cv2.resize(self.stamp, None, fx=k, fy=k * (0.6 + 0.4 * s), interpolation=cv2.INTER_AREA if k < 1 else cv2.INTER_LINEAR)
-        sx, sy = bu * RS + self.stamp_off[0] * k, bv * RS + self.stamp_off[1] * k
-        self._add(canvas, st * alpha, sx, sy)
+        if self.reflect != 'none':
+            self.road_light(canvas, [((bu + dx * s) * RS, bv * RS) for dx in HEAD_DX], s, alpha)
+
+    # -------------------------------------------- the headlights on the wet road, the way the still paints them
+    def road_light(self, canvas, pts, s, strength=1.0):
+        """The headlights on the wet road, after the still's own painted streaks: from where each light meets the
+        road, a narrow warm-white core in an orange halo runs down toward the viewer, strongest at the light, cut
+        by the road's cracks and seams, breaking into specks lower down and taking on the road's pink and purple
+        as it goes. pts: the road under each headlight (render px); s = Z0 / z. At Z0 it matches the still's
+        streaks (6 px core, 15 px halo, 110 px long at 1280x720); closer it lengthens faster than it widens."""
+        wc = 3.6 * RS * s ** 0.8                  # core half-width
+        wh = 8.5 * RS * s ** 0.8                  # halo
+        Ln = 110 * RS * stamp_ky(s)               # length
+        y0 = int(max(min(p[1] for p in pts) - 2, 0))
+        y1 = int(min(max(p[1] for p in pts) + Ln * 1.4, self.H))
+        x0 = int(max(min(p[0] for p in pts) - 3 * wh, 0))
+        x1 = int(min(max(p[0] for p in pts) + 3 * wh, self.W))
+        if y1 - y0 < 2 or x1 - x0 < 2:
+            return
+        xs = np.arange(x0, x1, dtype=np.float32)[None, :]
+        ys = np.arange(y0, y1, dtype=np.float32)[:, None]
+        core = np.zeros((y1 - y0, x1 - x0), np.float32)
+        halo = np.zeros_like(core)
+        for (px, py), wl in zip(pts, (1.0, 0.75)):                   # the still's left streak is the stronger
+            u = (ys - py) / Ln
+            on = smooth(-0.02, 0.03, u)                                # starts at the road under the light
+            fall = on * wl * (1 - smooth(0.55, 1.25, u))               # even along its length, then it runs out
+            core += np.exp(-((xs - px) / wc) ** 2 * 2) * fall
+            halo += np.exp(-((xs - px) / wh) ** 2) * fall
+        u = np.clip((ys - y0) / Ln, 0, None)
+        breaks = self.road_rows[y0:y1, None]                           # the road's own seams cut it
+        tex = self.road_tex[y0:y1, x0:x1, 0]
+        speck = np.clip((tex - 0.85) * 2.5, 0, 1.4)
+        frag = smooth(0.45, 1.05, u)                                    # solid near the light, specks further down
+        brk = breaks * ((1 - frag) + frag * speck)
+        add = (core[..., None] * np.float32([100, 165, 225]) + halo[..., None] * np.float32([30, 80, 170]) * 0.6) * brk[..., None]
+        bleed = (0.1 + 0.45 * smooth(0.2, 1.2, u))[..., None]
+        lum = add.mean(axis=2, keepdims=True)
+        add = add * (1 - bleed) + lum * self.road_tint[y0:y1, x0:x1] * bleed
+        canvas[y0:y1, x0:x1] += add * strength
 
     def _place(self, canvas, rgba, fx, fy):
         ix, iy = int(math.floor(fx)), int(math.floor(fy))
@@ -505,12 +692,16 @@ class Street:
             r = (0.22 + 0.3 * near) * F * RS / z
             self._glow(canvas, p, r * 1.5, np.array([150, 205, 255], np.float32) * (0.25 + 0.3 * near) * strength)
             self._glow(canvas, p, r * 0.45, np.array([215, 240, 255], np.float32) * (0.6 + 0.4 * near) * strength)
-            # reflection streak on the wet road, straight down from the mirror point
+            if self.reflect != 'old':
+                continue
+            # (the first version's reflection streak, straight down from the mirror point)
             pm = proj(hx, -1.25, z)
             L = min(self.H - pm[1], (110 + 2600 / max(z, 2)) * RS)
             w = max(2.0, 0.32 * F * RS / z)
             self._streak(canvas, pm, w, L, np.array([120, 175, 255], np.float32) * 0.55 * strength)
-        # warm pool of light on the road ahead
+        if self.reflect != 'old':
+            return
+        # (the first version's warm pool of light on the road ahead)
         c = proj(x, 0, max(z - 4, 0.9))
         rx, ry = 1.9 * F * RS / max(z - 4, 0.9), 0.9 * F * RS * EYE / max(z - 4, 0.9) ** 1.6
         self._glow(canvas, c, rx, np.array([90, 140, 210], np.float32) * 0.18 * strength * smooth(46, 20, z), sy=max(ry / rx, 0.12))
@@ -552,6 +743,14 @@ class Street:
             r = cv2.GaussianBlur(np.tile(r, (3, 3)), (0, 0), s)[512:1024, 512:1024]
             nz += oc * r / r.std()
         self.noise = np.clip(nz * 0.35 + 0.5, 0, 1)
+        # the road's own fine texture (wet asphalt, cracks, lane markings) and colour, for light lying on it
+        lum = self.plate.mean(axis=2)
+        hp = lum - cv2.GaussianBlur(lum, (0, 0), 3 * RS)
+        self.road_tex = np.clip(1 + hp / (2 * hp[int(V0 * RS):].std()), 0.15, 1.9)[..., None].astype(np.float32)
+        rr = np.random.default_rng(11).uniform(0, 1, self.H).astype(np.float32)
+        rr = cv2.GaussianBlur(rr[:, None], (0, 0), 1.2 * RS)[:, 0]
+        self.road_rows = np.clip((rr - rr.min()) / (rr.max() - rr.min()) * 2.0 - 0.1, 0.3, 1.0)   # seams across the road
+        self.road_tint = np.clip(cv2.GaussianBlur(self.plate, (0, 0), 4 * RS) / (lum[..., None] + 25), 0.4, 1.8).astype(np.float32)
         self.plumes = []
         for cx, cy, w, h, a in ((55, 560, 70, 190, 0.22), (1055, 488, 30, 60, 0.18), (385, 487, 16, 40, 0.14)):
             ys, xs = np.mgrid[0:H, 0:W].astype(np.float32) / RS
@@ -667,6 +866,9 @@ class Street:
         rrgb = ref[..., :3] / np.maximum(ra, 1e-4)
         rrgb = self.haze_grade(rrgb, z) * 0.78
         ra = ra * 0.7 * w_model
+        if self.reflect != 'old':       # the body only: its lamps are drawn by road_light, broken by the road
+            rrgb = np.minimum(rrgb, 175)
+            ra = ra * np.clip(self.road_tex, 0, 1.2)
         rprem = np.dstack([rrgb * ra, ra])
         k = max(1, int(0.08 * F * RS / max(z, 1)))
         rprem = cv2.GaussianBlur(rprem, (0, 0), sigmaX=1.0 + k * 0.3, sigmaY=1.5 + k)
@@ -686,6 +888,8 @@ class Street:
         sh = cv2.GaussianBlur(sh, (0, 0), 2 + 0.25 * F * RS / max(z, 2))[..., None] * 0.16 * w_model
         canvas *= 1 - sh
         canvas[:] = canvas * (1 - rprem[..., 3:]) + rprem[..., :3]
+        if self.reflect == 'painted' and z > 1.2:
+            self.road_light(canvas, [proj(hx, 0, z) for hx in (x - TW / 2 + 0.27 * TW, x - TW / 2 + 0.79 * TW)], Z0 / z, w_model)
         canvas[:] = canvas * (1 - a) + rgb * a
         self.glints(canvas, z, x, a[..., 0])
         self.headlights(canvas, z, x, w_model)
@@ -696,20 +900,24 @@ class Street:
 
     def frame(self, t):
         t = t % T
-        canvas = self.plate.copy()
+        self.t = t
         za = arrive_z(t)
         zd = depart_z(t)
         lights = []
-        standing = (zd is not None and zd >= Z0 - 1e-6 and t < T_DEP) or (za is not None and za >= Z0 - 1e-6 and t >= T_ARR1)
-        if za is not None and not (za <= Z0 + 1e-6 and t >= T_ARR1):
-            self.tram(canvas, za, X0, far=True)
-        if zd is not None:
-            if t < T_DEP:
-                canvas = self.still.copy()
-            else:
+        standing = t < T_DEP or t >= T_ARR1          # the street tram stands where the still shows it
+        canvas = self.still.copy() if standing else self.plate.copy()
+        trains = via_trains(t)
+        if trains:                                   # the bridge first: everything on the street is in front of it
+            canvas[self.yb0:self.yb1] = self.viaduct_band(trains)
+        if not standing:
+            if za is not None:
+                self.tram(canvas, za, X0, far=True)
+            if zd is not None:
                 lights += self.tram(canvas, zd, x_at(zd), far=False)
-        if za is not None and za <= Z0 + 1e-6 and t >= T_ARR1:
-            canvas = self.still.copy()
+            # the drawn reflections hand over to the still's painted ones while the tram is (almost) standing
+            w = smooth(T_DEP + 0.5, T_DEP, t) + smooth(T_ARR1 - 0.6, T_ARR1, t)
+            if w > 0:
+                canvas[self.yb1:] = canvas[self.yb1:] * (1 - w) + self.still[self.yb1:] * w
         self.fx(canvas, t, lights)
         out = cv2.resize(np.clip(canvas, 0, 255), (OUT_W, OUT_H), interpolation=cv2.INTER_AREA)
         return out.astype(np.uint8)
@@ -765,6 +973,9 @@ def main():
     ap.add_argument("--sheet", help="write a contact sheet of the loop (every 0.5 s)")
     ap.add_argument("--only", type=float, nargs="*", help="render just these times (s) to PNGs, no video")
     ap.add_argument("--crf", type=int, default=16)
+    ap.add_argument("--reflect", choices=("painted", "none", "old"), default="painted",
+                    help="the close tram's headlights on the road: the still's painted streaks (default), none, "
+                         "or the first version's streaks and light pool")
     ap.add_argument("--track", action="store_true", help="only print the marker's track")
     a = ap.parse_args()
     st = Street(a)
