@@ -171,10 +171,29 @@ How it is played (`10-film.js`):
   area, pulled back by negative margins; the others get an invisible `::after` around them; wrapped rows get
   the room their targets need. Night Line's buttons are 44 px tall. Pulling down at the top of the page no
   longer reloads it (`overscroll-behavior-y: none`).
+- **Settling on a stop.** On a touch screen, when a swipe or flick comes to rest within `FILM.settle.range`
+  screen heights of a stop (0.4), the ride travels on to that stop, eased (0.3 to 0.65 s), forwards or back,
+  whichever stop is nearer, like a photo carousel. Further from every stop the page stays where it came to rest.
+  It is scripted in the player (`settleStep` in `10-film.js`), not CSS scroll snap: snap would also catch the
+  wheel, trackpad, keyboard and scrollbar, has no range, and fights the player's own travel (rail taps, deep
+  links). It never fights the thumb: only a finger that moved arms it (a tap, or a finger put down to stop the
+  momentum and lifted again, means "stop here"); it waits until no finger is down and the page has been still
+  for 160 ms (the momentum is over); the next touch cancels it at once. It does not run inside a building, with
+  the Directory open, while the tram is boarding or right after a rotation. The way there is the normal scrub
+  (going up through clips b and c, the stills dissolve), and the idle loops start after it as after any stop.
+  With reduced motion nothing settles: an unasked jump would be a sudden change of picture, and the rail is
+  one tap. `settle: null` switches it off.
+- **Compact card on short screens.** When the tallest stop card would leave too little of the picture
+  (portrait: under 60% of it above the card, as on 360x640; landscape: under a quarter of the screen above it,
+  as on 844x390), `06-hud.js` (`fitCards`) sets `html.compact-card`, which drops the chips, the "Across the
+  street" shops and the closing card's last row from the cards. Nothing is lost: the Directory then shows
+  each building's chips under it (its shops are always listed there), and the closing card's "Fly back up" and
+  "All buildings" are the rail's Sky and the Directory button. 390x844, 412x915 and larger keep the
+  full card. It is measured from the cards themselves, so a longer card text moves the switch with it.
 - Desktop (`pointer: fine`, a window that does not change size) renders exactly as before.
 - `tools/phone_check.py` checks all of this at 360x640, 390x844, 412x915 and 844x390 in Chromium (mobile
-  emulation) and WebKit (iPhone profile). Known and left to the owner: in landscape the DevPops and closing
-  cards are taller than the screen allows, so the stop rail under them slides onto an iPhone's home bar.
+  emulation) and WebKit (iPhone profile), including the settle (Chromium only: its CDP touch input drives real
+  scrolling), the building showing past every card and the stop rail clear of an iPhone's home bar.
 
 ### Asset sizes (`tools/film_assets.py`, output in `dist/film/`, not in git; audio: see Sound)
 

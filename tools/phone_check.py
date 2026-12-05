@@ -12,12 +12,20 @@ middle of the first segment and with the Directory open it checks:
 - the stop's subject is in the crop: its focus point and door land inside the picture (the stage), not off its
   sides.
 
+At every stop the building shows past the card: in portrait at least 45% of the picture above the card, in
+landscape (card on the left) a fifth of the screen above it and 40% of the width beside it.
+
 Then, at 390x844 and 844x390 with the notch and home bar of an iPhone (Chromium's safe-area override): no
-control sits under them. Mid-ride at 412x915: the address bar showing and hiding (the window 56 px taller) and
+control sits under them, and the stop rail clears the home bar at every stop. Mid-ride at 412x915: the address bar showing and hiding (the window 56 px taller) and
 turning the phone keep the same frame on screen and never stretch the picture (the canvas always matches the
 window). In WebKit: the first frame scrubbed in a clip is the wanted frame, not the clip's opening picture. With
 Data Saver on (navigator.connection.saveData) the ride uses the stills and fetches no clip. Touch screens can't
 pull the page down to reload it (overscroll-behavior).
+
+Settling (Chromium, whose CDP touch input drives real scrolling): a drag or flick that ends inside the range
+of a stop rests exactly on it, forwards and backwards; outside the range the page stays; nothing moves while a
+finger is down; a touch during a settle stops it where it is. A desktop wheel scroll never settles, and with
+reduced motion nothing settles.
 
 Footage: a portrait phone gets the phone clips (film/phone/), landscape and a tablet the full ones (film/clips/);
 a phone that never scrolls fetches only the first two clips, and a jump fetches the clips there and the next ones
@@ -109,6 +117,16 @@ TARGETS = r"""
 }
 """
 
+# The stop card against the picture.
+SHEET = r"""
+() => {
+  const s = document.querySelector('.sheet:not([aria-hidden])'), v = window.__vc.egg.view();
+  if (!s || !v || s.hidden || !s.getBoundingClientRect().height) return null;
+  const r = s.getBoundingClientRect();
+  return { top: Math.round(r.top), right: Math.round(r.right), vw: innerWidth, vh: innerHeight, sh: v.sh, compact: document.documentElement.classList.contains('compact-card') };
+}
+"""
+
 # Where the stop's focus point and door land on screen (the stage is the picture's own area).
 CROP = r"""
 (id) => {
@@ -152,6 +170,16 @@ with sync_playwright() as pw:
                         if c["door"]:
                             dx, dy = c["door"]
                             ok(8 <= dx <= c["vw"] - 8 and 0 <= dy <= c["sh"], f"{eng} {size} {k}: the door is in the picture ({dx:.0f},{dy:.0f})")
+                    # the building shows past the card: in portrait at least 45% of the picture above it, in
+                    # landscape (the card sits on the left) at least a fifth of the screen above it and 40% of the
+                    # width beside it
+                    sc = page.evaluate(SHEET)
+                    if sc:
+                        if sc["vw"] < sc["vh"]:
+                            ok(sc["top"] >= 0.45 * sc["sh"], f"{eng} {size} {k}: the building shows above the card ({sc['top'] / sc['sh']:.0%} of the picture above it{', compact card' if sc['compact'] else ''})")
+                        else:
+                            ok(sc["top"] >= 0.2 * sc["vh"] and sc["vw"] - sc["right"] >= 0.4 * sc["vw"],
+                               f"{eng} {size} {k}: the building shows beside and above the card ({sc['top']} px above it, {(sc['vw'] - sc['right']) / sc['vw']:.0%} of the width beside it{', compact card' if sc['compact'] else ''})")
                 if k in ("sky", "devpops", "lot"):
                     page.screenshot(path=str(OUT / f"{eng}-{size}-{k}.jpg"), type="jpeg", quality=70)
             go(page, 0)
@@ -191,9 +219,11 @@ with sync_playwright() as pw:
                 open_ride(page)
                 S, order = stops_and_mid(page)
                 w, h = map(int, size.split("x"))
-                under = set()
+                under, rail_low = set(), 0
                 for k, p in order + [("directory", 0)]:
                     go(page, p)
+                    if k != "directory":
+                        rail_low = max(rail_low, page.evaluate("Math.max(...[...document.querySelectorAll('#rail button, #rail a')].map((e) => e.getBoundingClientRect().bottom))"))
                     if k == "directory":
                         page.click("#dirBtn"); page.wait_for_timeout(300)
                     rs = page.evaluate("""(ins) => [...document.querySelectorAll('button, a[href], .hero, .title, .alt-read, .tab')].filter((e) => {
@@ -208,13 +238,8 @@ with sync_playwright() as pw:
                         if t < ins["top"] - 0.5 or bt > h - ins["bottom"] + 0.5 or (not in_rail and (l < ins["left"] - 0.5 or r_ > w - ins["right"] + 0.5)):
                             under.add(f"[{k}] {nm} ({l:.0f},{t:.0f},{r_:.0f},{bt:.0f})")
                 page.screenshot(path=str(OUT / f"safe-{size}.jpg"), type="jpeg", quality=70)
-                # Known, left to the owner: in landscape the DevPops and closing cards are taller than the screen
-                # allows, so the stop rail under them slides onto the home bar (a layout choice, see the README).
-                known = {x for x in under if size == "844x390" and (x.startswith("[devpops]") or x.startswith("[lot]"))}
-                if known:
-                    print(f"NOTE {eng} {size}: the card is taller than a landscape phone; under the home bar: " + ", ".join(sorted(known)[:4]) + " …")
-                under -= known
-                ok(not under, f"{eng} {size} with an iPhone's notch and home bar: nothing sits under them" + "".join("\n     " + x for x in sorted(under)[:10]))
+                ok(rail_low <= h - ins["bottom"] + 0.5, f"{eng} {size}: the stop rail clears the home bar at every stop (its buttons end {h - rail_low:.0f} px above the bottom, the home bar takes {ins['bottom']})")
+                ok(not under, f"{eng} {size} with an iPhone's notch and home bar: nothing sits under them, at every stop and in the Directory" + "".join("\n     " + x for x in sorted(under)[:10]))
                 ctx.close()
 
         # ---------- address bar and rotation, mid-ride ----------
@@ -353,6 +378,94 @@ with sync_playwright() as pw:
                 ctx.close()
             ok(not bad, f"{eng} {size}: the phone clips show the full clips' picture at {len(spots)} spots (worst mean difference {worst:.1f} of 255"
                + (f"; stale video paints scrubbed away: {stale['full']} on the full clips, {stale['phone']} on the phone clips" if any(stale.values()) else "") + ")" + "".join("\n     " + x for x in bad[:10]))
+
+        # ---------- settle on a stop after a touch scroll (Chromium: CDP touch input drives native scrolling) ----------
+        if eng == "chromium":
+            for size in ("412x915", "844x390"):
+                w, h = map(int, size.split("x"))
+                ctx, page = phone(b, eng, size, 2)
+                cdp = ctx.new_cdp_session(page)
+                open_ride(page)
+                S, order = stops_and_mid(page)
+                G = page.evaluate("({LH: innerHeight, max: document.documentElement.scrollHeight - innerHeight, s: __vc.settleInfo()})")
+                LH, R = G["LH"], G["s"]["range"]
+                ok(G["s"]["on"] and R > 0, f"{eng} {size}: settling is on for touch (range {R} screens)")
+                stop_px = lambda k: S[k] * G["max"]
+                x = w // 2
+
+                def put(y):
+                    page.evaluate(f"scrollTo(0, {y})"); page.wait_for_timeout(900)
+                    page.evaluate("(() => { const s = __vc.settleInfo(); if (s.last) s.last.state = 'old'; })()")
+
+                def drag(dy, ms=900, steps=24, end=True):
+                    y0 = int(h * 0.8) if dy > 0 else int(h * 0.2)
+                    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y0}]})
+                    for k in range(1, steps + 1):
+                        page.wait_for_timeout(ms / steps)
+                        cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x, "y": y0 - dy * k / steps}]})
+                    page.wait_for_timeout(120)
+                    if end:
+                        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+
+                def after(t=1800):
+                    page.wait_for_timeout(t)
+                    return page.evaluate("({y: scrollY, last: __vc.settleInfo().last})")
+
+                a_, b_ = ("devpops", "agilestate") if size == "412x915" else ("knights", "sergiu")
+                # a slow drag lifted at rest 0.25 screens short of a stop (inside the range): it rests exactly on it
+                put(stop_px(a_) - 0.25 * LH - 0.45 * LH); drag(int(0.45 * LH))
+                r = after()
+                ok(abs(r["y"] - stop_px(a_)) <= 1 and (r["last"] or {}).get("state") == "done",
+                   f"{eng} {size}: a drag that ends {abs((r['last'] or {}).get('screens', 0)):.2f} screens short of {a_} rests exactly on it (off by {r['y'] - stop_px(a_):+.1f} px)")
+                # the same backwards, past the stop
+                put(stop_px(a_) + 0.25 * LH + 0.45 * LH); drag(-int(0.45 * LH))
+                r = after()
+                ok(abs(r["y"] - stop_px(a_)) <= 1, f"{eng} {size}: dragging back up to just past {a_} rests on it too (off by {r['y'] - stop_px(a_):+.1f} px)")
+                # a quick flick (no fling) ending inside the range
+                put(stop_px(b_) - 0.3 * LH - 0.3 * LH)
+                cdp.send("Input.synthesizeScrollGesture", {"x": x, "y": int(h * 0.75), "yDistance": -int(0.3 * LH), "speed": 2500, "gestureSourceType": "touch", "preventFling": True})
+                r = after()
+                ok(abs(r["y"] - stop_px(b_)) <= 1, f"{eng} {size}: a flick that ends inside the range rests exactly on {b_} (off by {r['y'] - stop_px(b_):+.1f} px)")
+                # outside the range: it does not move
+                put(stop_px(b_) - (R + 0.2) * LH - 0.45 * LH); drag(int(0.45 * LH))
+                y_end = page.evaluate("scrollY"); r = after()
+                ok(abs(r["y"] - y_end) <= 1 and (r["last"] or {}).get("state") == "old",
+                   f"{eng} {size}: a drag that ends {(stop_px(b_) - y_end) / LH:.2f} screens from the nearest stop stays where it ended (moved {r['y'] - y_end:+.0f} px)")
+                # a finger held still at the end of a drag: no settle while it is down
+                put(stop_px(a_) - 0.2 * LH - 0.45 * LH); drag(int(0.45 * LH), end=False)
+                y_end = page.evaluate("scrollY"); page.wait_for_timeout(1200); y_held = page.evaluate("scrollY")
+                ok(abs(y_held - y_end) <= 1, f"{eng} {size}: nothing moves while the finger is still down ({y_held - y_end:+.0f} px)")
+                cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []}); after()
+                # a touch during a settle cancels it at once
+                put(stop_px(a_) - 0.35 * LH - 0.45 * LH); drag(int(0.45 * LH))
+                page.wait_for_function("(__vc.settleInfo().last || {}).state === 'moving'", timeout=3000); page.wait_for_timeout(80)
+                cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": h // 2}]})
+                y_t = page.evaluate("scrollY"); page.wait_for_timeout(300); y_t2 = page.evaluate("scrollY")
+                cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+                r = after()
+                ok((r["last"] or {}).get("state") == "cancelled" and abs(y_t2 - y_t) <= 2 and abs(r["y"] - y_t2) <= 1 and abs(r["y"] - stop_px(a_)) > 20,
+                   f"{eng} {size}: a touch during a settle stops it where it is ({r['y'] - stop_px(a_):+.0f} px from {a_}, moved {r['y'] - y_t:+.0f} px after the touch)")
+                ctx.close()
+
+            # a desktop wheel scroll never settles
+            ctx = b.new_context(viewport={"width": 1280, "height": 720})
+            page = ctx.new_page()
+            if not a.url:
+                route(page, logs)
+            open_ride(page)
+            S, order = stops_and_mid(page)
+            mx = page.evaluate("document.documentElement.scrollHeight - innerHeight")
+            page.evaluate(f"scrollTo(0, {S['devpops'] * mx - 0.6 * 720})"); page.wait_for_timeout(600)
+            page.mouse.move(640, 300); page.mouse.wheel(0, 0.4 * 720); page.wait_for_timeout(600)
+            y_end = page.evaluate("scrollY"); page.wait_for_timeout(1500)
+            r = page.evaluate("({y: scrollY, last: __vc.settleInfo().last})")
+            ok(abs(r["y"] - y_end) <= 1 and not r["last"], f"{eng} desktop: a wheel scroll that ends {(S['devpops'] * mx - y_end) / 720:.2f} screens short of a stop stays there (moved {r['y'] - y_end:+.0f} px)")
+            ctx.close()
+            # reduced motion: no settle
+            ctx, page = phone(b, eng, "412x915", 2, reduced_motion="reduce")
+            open_ride(page)
+            ok(not page.evaluate("__vc.settleInfo().on"), f"{eng}: with reduced motion the ride never settles on its own")
+            ctx.close()
 
         # ---------- Data Saver ----------
         ctx, page = phone(b, eng, "390x844", 3)
