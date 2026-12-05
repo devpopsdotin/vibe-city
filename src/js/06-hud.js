@@ -39,8 +39,38 @@ const HUD = (() => {
     el.dirClose.addEventListener('click', closeDir);
     el.dir.addEventListener('click', (e) => { if (e.target === el.dir) closeDir(); });
     el.door.addEventListener('click', () => { if (el.door.dataset.id) H.enter(el.door.dataset.id); });
-    window.addEventListener('resize', measure);
+    window.addEventListener('resize', () => { fitCards(); measure(); });
+    fitCards();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { fitCards(); measure(); });
     measure();
+  }
+
+  // --- compact cards on short screens ---
+  // Where the screen is short (a small portrait phone, a phone on its side) the full cards cover the building, and
+  // in landscape the tallest push the stop rail onto the home bar. Then every card drops its tags (chips), the
+  // "Across the street" shops and the closing card's link row (html.compact-card); the Directory lists all of it.
+  // Decided from the layout itself, not a device list: the tallest card is laid out unseen at the sheet's width,
+  // and the cards go compact when it would leave less than 60% of a portrait stage visible above it, or reach
+  // into the top quarter of a landscape screen. 390x844 and 412x915 keep the full cards.
+  const lvh = document.createElement('div');
+  lvh.setAttribute('aria-hidden', 'true');
+  lvh.style.cssText = 'position:fixed;left:0;top:0;width:0;height:100vh;height:100lvh;visibility:hidden;pointer-events:none';
+  document.body.appendChild(lvh);
+  function fitCards() {
+    const html = document.documentElement, was = html.classList.contains('compact-card');
+    html.classList.remove('compact-card');
+    const probe = document.createElement('section');
+    probe.className = 'sheet'; probe.setAttribute('aria-hidden', 'true');
+    probe.style.cssText = `position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;width:${el.sheet.getBoundingClientRect().width}px`;
+    el.sheet.parentNode.appendChild(probe);
+    let h = 0;
+    for (const p of STREET_PLACES.filter((x) => x.kind === 'app' || x.kind === 'lot')) { probe.innerHTML = placeSheet(p); h = Math.max(h, probe.offsetHeight); }
+    probe.remove();
+    const lh = Math.max(window.innerHeight, lvh.offsetHeight || 0), w = window.innerWidth;
+    const bottom = Math.min(el.rail.getBoundingClientRect().top, window.innerHeight - el.rail.offsetHeight), top = bottom - h;
+    const compact = w / lh < 0.8 ? top < 0.6 * Math.round(lh * 0.78) : top < 0.25 * lh;
+    html.classList.toggle('compact-card', compact);
+    if (compact !== was) measure();
   }
 
   function measure() {
@@ -88,9 +118,10 @@ const HUD = (() => {
         return `<li style="--pc:${s.color}"><span class="dot" aria-hidden="true"></span><span class="dir-sub-txt"><b>${esc(s.name)}</b><span class="mono">${esc(s.addr)} · ${esc(s.domain)}</span></span><button class="link-btn" data-go="${id}" type="button">Go inside</button></li>`;
       }).join('')}</ul>` : '';
       const open = p.url ? `<a class="btn-ghost sm" href="${p.url}" target="_blank" rel="noopener">Open ${esc(p.domain)} ↗</a>` : '';
+      const chips = p.chips && p.chips.length ? `<div class="chips dir-chips">${p.chips.map((c) => `<span class="chip">${esc(c)}</span>`).join('')}</div>` : '';
       return `<li class="dir-item" style="--pc:${p.color}">
         <div class="dir-row"><div class="dir-txt"><b>${esc(p.name)}</b>
-        <span class="mono">${esc(p.addr)}${p.domain ? ' · ' + esc(p.domain) : ''}${!p.url && p.status ? ' · ' + esc(p.status) : ''}</span><p>${esc(p.tagline)}</p></div></div>
+        <span class="mono">${esc(p.addr)}${p.domain ? ' · ' + esc(p.domain) : ''}${!p.url && p.status ? ' · ' + esc(p.status) : ''}</span><p>${esc(p.tagline)}</p>${chips}</div></div>
         <div class="dir-actions"><button class="btn sm" data-go="${p.id}" type="button">Go there</button>${open}</div>${shops}</li>`;
     }).join('');
     const foot = $('dirFoot');

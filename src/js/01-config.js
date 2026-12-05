@@ -246,6 +246,7 @@ const MEGAS = [
 //            optional), blend fraction (or [start, end]) crossfaded with the stills.
 //            portraitPan [t0, peak, t1, du]: on portrait screens, shift the crop by du (in u) between t0 and t1.
 // noReverse: clip names that never play backwards; going up, their segment is a stills dissolve.
+// settle:    { range } in screen heights: a touch scroll that comes to rest this close to a stop settles on it.
 // labels[id]: [u, v] on the first stop's still where the fly-to label sits (labelsTall: portrait).
 // (u, v) run 0 → 1 across the still, left → right and top → bottom.
 // ============================================================================
@@ -280,6 +281,9 @@ const FILM = {
   // Clips whose vehicles must not drive backwards: scrolling back up through them shows a dissolve between the
   // two stops' stills instead of the clip in reverse (the train in b, the tram in c). [] = plain reverse scrub.
   noReverse: ['b-smog-to-street', 'c-street-to-devpops'],
+  // Touch screens: when a swipe or flick comes to rest within `range` screen heights of a stop, the ride travels on
+  // to it (10-film.js, settleStep). null switches it off.
+  settle: { range: 0.4 },
   labels: {
     devpops: [0.47, 0.74], agilestate: [0.62, 0.62], knights: [0.8, 0.5], sergiu: [0.66, 0.4], lot: [0.555, 0.31],
   },

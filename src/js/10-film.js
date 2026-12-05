@@ -429,6 +429,54 @@ function bootFilm() {
   }
   ['wheel', 'touchstart'].forEach((ev) => window.addEventListener(ev, () => { state.travel = null; }, { passive: true }));
 
+  // ---------- settle on a stop after a touch scroll (FILM.settle) ----------
+  // A swipe or flick that comes to rest within FILM.settle.range screen heights of a stop travels on to it, eased,
+  // forwards or back, whichever stop is nearer; further from every stop the page stays where it came to rest. Only
+  // touch arms it (wheel, trackpad, keyboard and scrollbar never do), only once no finger is down and the momentum
+  // has stopped (the page has not moved for SETTLE_STILL ms), and the next touch cancels it at once (the
+  // touchstart listener above). The way there is the normal scrub. Reduced motion: no settle at all, since an
+  // unasked jump is a sudden change of picture; the visitor rests where they let go (the rail is one tap).
+  const SETTLE = !reduceMotion && FILM.settle && FILM.settle.range > 0 ? FILM.settle : null, SETTLE_STILL = 160;
+  const touch = { down: 0, fy: 0, moved: 0, armed: false, y: -1, stillAt: 0 };
+  let lastSettle = null; // for tools/phone_check.py
+  if (SETTLE) {
+    const move = (e) => { if (e.touches.length) touch.moved = Math.max(touch.moved, Math.abs(e.touches[0].clientY - touch.fy)); };
+    const up = (e) => {
+      touch.down = e.touches.length;
+      // Only a swipe arms it. A tap, or a finger put down to stop the momentum and lifted again without moving,
+      // means "stop here" and never settles.
+      if (!touch.down && touch.moved > 10) { touch.armed = true; touch.y = window.scrollY; touch.stillAt = performance.now(); }
+    };
+    const opts = { passive: true, capture: true };
+    let target = null;
+    const listen = (on, t) => { if (!t) return; const f = on ? 'addEventListener' : 'removeEventListener'; t[f]('touchmove', move, opts); t[f]('touchend', up, opts); t[f]('touchcancel', up, opts); };
+    window.addEventListener('touchstart', (e) => {
+      touch.down = e.touches.length; touch.armed = false;
+      if (e.touches.length === 1) { touch.fy = e.touches[0].clientY; touch.moved = 0; }
+      if (lastSettle && lastSettle.state === 'moving') lastSettle.state = 'cancelled';
+      // Touch events go to the element the finger came down on. The stop card is rebuilt as the ride passes a stop,
+      // and events on a node that has left the page never reach window, so listen on that node as well.
+      listen(false, target); target = e.target; listen(true, target);
+    }, opts);
+    window.addEventListener('touchmove', move, opts);
+    window.addEventListener('touchend', up, opts);
+    window.addEventListener('touchcancel', up, opts);
+  }
+  function settleStep(now) {
+    if (!touch.armed || touch.down) return;
+    const y = window.scrollY;
+    if (Math.abs(y - touch.y) > 0.5) { touch.y = y; touch.stillAt = now; return; } // momentum still carrying the page
+    if (now - touch.stillAt < SETTLE_STILL) return;
+    touch.armed = false;
+    if (state.travel || state.inside || state.ov || HUD.dirOpen || eggHeld || keepP >= 0) return;
+    const max = scrollMax();
+    let d = Infinity, id = null;
+    for (const s of STOPS) { const dd = stopP(s.id) * max - y; if (Math.abs(dd) < Math.abs(d)) { d = dd; id = s.id; } }
+    if (Math.abs(d) > SETTLE.range * LH || Math.abs(d) < 1) return;
+    state.travel = { from: y, to: y + d, t0: now, dur: clamp(260 + (900 * Math.abs(d)) / LH, 300, 650), settle: true };
+    lastSettle = { stop: id, from: y, to: y + d, screens: +(d / LH).toFixed(3), state: 'moving', at: now };
+  }
+
   const activePlace = (p) => STREET_PLACES.find((pl) => p >= pl.range[0] && p <= pl.range[1]) || null;
   const hostOf = (place) => (place.parent ? PLACE[place.parent] : place);
   const doorOf = (place) => (place.parent ? FILM.shopDoor : (FILM.stops[place.id] || {}).door);
@@ -665,10 +713,11 @@ function bootFilm() {
     // The tram Easter egg (12-egg.js) covers the screen: draw nothing, keep the sound mix running.
     if (eggHeld) { Sound.set(lastShown ? lastShown.alt : 0, null, T, null); return; }
 
+    if (SETTLE) settleStep(now);
     if (state.travel) {
       const tr = state.travel, k = clamp((now - tr.t0) / tr.dur, 0, 1);
       window.scrollTo(0, tr.from + (tr.to - tr.from) * easeInOut(k));
-      if (k >= 1) { state.travel = null; if (tr.then) setTimeout(tr.then, 380); }
+      if (k >= 1) { state.travel = null; if (tr.settle && lastSettle) lastSettle.state = 'done'; if (tr.then) setTimeout(tr.then, 380); }
     }
     const pT = readP();
     if (first || TEST || reduceMotion) { if (!state.ov || first) pS = pT; first = false; }
@@ -792,6 +841,7 @@ function bootFilm() {
   window.__vc = {
     ready: false, mode: 'film', stillsOnly: STILLS_ONLY, saveData: SAVE_DATA,
     stops() { return Object.fromEntries(STOPS.map((st) => [st.id, st.p])); },
+    settleInfo() { return { on: !!SETTLE, range: SETTLE ? SETTLE.range : 0, last: lastSettle, armed: touch.armed, down: touch.down }; },
     stopFrame(id) { const st = FILM.stops[id]; return st ? { focus: st.focus, door: st.door || null } : null; }, // for tools/phone_check.py
     trims() { return Object.fromEntries(FILM.segments.filter((g) => g.clip).map((g) => [g.clip, [(g.trim || [0])[0], (g.trim || [])[1] ?? null, (MAN.clips[g.clip] || {}).fps || 24]])); },
     setP(p) { window.scrollTo(0, p * scrollMax()); pS = p; dirty = true; },
