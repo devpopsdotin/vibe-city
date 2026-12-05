@@ -390,7 +390,8 @@ CDN" if you use it "without such Paid Services to serve video" (Service-Specific
 
 At the street stop a tram stands on the rails under the viaduct. A golden marker (a pulsing ring with the game's
 own pixel tram in it, 56 px, 64 px on touch screens) sits on it (`REST_AT` in `src/js/12-egg.js`). While the street's idle loop plays, the marker rides on the
-part of the moving tram that is in view (`TRAM`, printed by `tools/street_tram.py`). A portrait screen crops the 16:9 street to
+part of the moving tram that is in view (`TRAM`, printed by `tools/street_tram.py`), just above its roof while the tram is
+small so the ring does not hide it. A portrait screen crops the 16:9 street to
 its middle, so the close part of the pass happens past the right edge; the marker is always kept whole inside the frame,
 under the top bar and clear of the stop card and rail. "Board the tram" shows on hover and focus, and once per
 visit, 2.5 s after arriving at the street, the marker bounces once with "A tram is waiting…" (reduced motion:

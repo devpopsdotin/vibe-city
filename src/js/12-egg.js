@@ -77,7 +77,9 @@
         const r = v.idle.rect, x = r.x + tr[0] * r.w, y = r.y + tr[1] * r.h, w = tr[2] * r.w;
         // the part of the tram that is in view
         const x0 = Math.max(m, x - w / 2), x1 = Math.min(v.vw - m, x + w / 2);
-        if (x1 - x0 >= SEEN_TRAM) { pos = [(x0 + x1) / 2, y]; cls = 'live'; }
+        // a small (far) tram would vanish under the ring: hover just above its roof instead
+        const lift = w < 3 * size ? w * 0.8 + half + 4 : 0;
+        if (x1 - x0 >= SEEN_TRAM) { pos = [(x0 + x1) / 2, y - lift]; cls = 'live'; }
       }
       const R = v.rect || (v.idle && v.idle.rect);
       if (!pos && R) pos = [R.x + REST_AT[0] * R.w, R.y + REST_AT[1] * R.h];
