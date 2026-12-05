@@ -380,6 +380,8 @@ button { font: inherit; color: inherit; }
   .sheet { padding: 28px 16px 15px; }
   .sheet .title { font-size: 30px; }
   .sheet { width: 100%; }
+  .tab > span:first-child { flex: none; }
+  .tab .tab-b { min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* a long tab ends with … instead of a cut word */
 }
 
 /* ---------- directory ---------- */
@@ -648,6 +650,57 @@ button { font: inherit; color: inherit; }
   .tram-egg, .te-tip { transition: none; }
   .pcard { transition: none; }
   .interior { transition: none; }
+}
+/* touch screens: every control takes a thumb (44 px or more) without growing on screen. Where a control draws
+   its own shape (clip-path), the shape moves to a pseudo-element and the control itself becomes the taller tap
+   area, pulled back by negative margins so nothing moves; the rest get an invisible ::after around them.
+   Pulling down at the top no longer reloads the page. */
+@media (pointer: coarse) {
+  html { overscroll-behavior-y: none; }
+  .chip-btn {
+    position: relative; isolation: isolate; padding: 16.5px 12px; margin: -6.5px 0;
+    background: none; box-shadow: none; clip-path: none; -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  .chip-btn::after {
+    content: ""; position: absolute; inset: 6.5px 0; z-index: -1; pointer-events: none;
+    background: rgba(8, 7, 16, 0.84); box-shadow: inset 0 0 0 1px rgba(243, 230, 0, 0.5);
+    clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 7px 100%, 0 calc(100% - 7px));
+    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  }
+  .chip-btn:hover { box-shadow: none; }
+  .chip-btn:hover::after { box-shadow: inset 0 0 0 1px var(--volt); }
+  .chip-btn[aria-pressed="true"] { box-shadow: none; }
+  .chip-btn[aria-pressed="true"]::after { box-shadow: inset 0 0 0 1px var(--cyan); }
+  .rail { margin: -9px 0; }
+  .rail button { position: relative; isolation: isolate; height: 44px; background: none; clip-path: none; }
+  .rail button::before {
+    content: ""; position: absolute; inset: 9px 0; z-index: -1; pointer-events: none;
+    background: rgba(8, 7, 16, 0.72); clip-path: polygon(7px 0, 100% 0, calc(100% - 7px) 100%, 0 100%);
+  }
+  .rail button[aria-current="step"] { background: none; }
+  .rail button[aria-current="step"]::before { background: var(--c); }
+  .link-btn, .shop-btn, .brand { position: relative; }
+  .link-btn::after, .shop-btn::after, .brand::after { content: ""; position: absolute; left: -4px; right: -4px; top: 50%; height: 44px; transform: translateY(-50%); }
+  .btn, .btn-ghost {
+    --hx: 3px; position: relative; isolation: isolate; clip-path: none; background: none; box-shadow: none;
+    padding-top: calc(13px + var(--hx)); padding-bottom: calc(12px + var(--hx)); margin-top: calc(-1 * var(--hx)); margin-bottom: calc(-1 * var(--hx));
+  }
+  .btn.sm, .btn-ghost.sm { --hx: 7px; padding-top: calc(10px + var(--hx)); padding-bottom: calc(9px + var(--hx)); }
+  .int-bar .btn-ghost { --hx: 5.5px; padding-top: calc(11px + var(--hx)); padding-bottom: calc(10px + var(--hx)); }
+  .btn::before, .btn-ghost::before { content: ""; position: absolute; inset: var(--hx) 0; z-index: -1; pointer-events: none; clip-path: var(--cut); }
+  .btn::before { background: var(--c); }
+  .btn:hover { box-shadow: none; }
+  .btn:hover::before { box-shadow: inset 0 0 0 2px #07060d; }
+  .btn.off { background: none; box-shadow: none; }
+  .btn.off::before { background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 55%, transparent); }
+  .btn-ghost::before { background: rgba(8, 7, 16, 0.4); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 70%, transparent); }
+  .btn-ghost:hover { background: none; }
+  .btn-ghost:hover::before { background: color-mix(in srgb, var(--c) 16%, transparent); }
+  .top-actions { row-gap: 13px; }          /* wrapped chips (360 px): their taller tap areas must not overlap */
+  .shop-row { row-gap: 16px; }
+  .dir-actions { row-gap: 16px; }
+  .end-row { margin-top: 6px; }
+  .dir-sub li { min-height: 44px; }
 }
 /* short screens (landscape phones, small laptops): keep the opening card from swallowing the city */
 @media (max-height: 720px) {

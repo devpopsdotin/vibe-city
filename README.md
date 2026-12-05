@@ -134,6 +134,30 @@ How it is played (`10-film.js`):
   crossfade.
 - On tall screens the picture fills the top 78% (the HUD sheet covers the rest) with a wet-street reflection
   below; `focus` per stop chooses which part of the 16:9 frame stays in view.
+- WebKit (Safari's engine) reports the first seek after a clip's play-and-pause as done but keeps painting the
+  old frame, so the first frame wanted in a clip showed its opening picture (a jump or a deep link straight into
+  the middle of a clip): `loadClip` takes that one seek itself, before any frame is wanted.
+
+### On phones
+
+- **Address bar.** The stage and the scroll mapping are measured against the large viewport (`100lvh`, or
+  `100vh`, which phones measure the same way; on a desktop both are the window), so the picture neither moves,
+  zooms nor jumps frames while a phone's address bar slides in and out. The canvas always matches the window, so
+  it is never stretched.
+- **Turning the phone** (or resizing the window) changes the page's height in vh; the player puts the visitor
+  back on the same frame (before, turning a phone mid-ride landed on another stop).
+- **Data Saver.** With `navigator.connection.saveData` (Chrome's Data Saver / Lite mode) or
+  `prefers-reduced-data`, the ride uses the stills, as with reduced motion but with the push-in: about 5 MB
+  instead of about 105 MB, no clips and no idle loops.
+- **Thumbs.** On touch screens (`pointer: coarse`) every control is a 44x44 px target without growing on
+  screen: controls that draw their own shape (clip-path) move it to a pseudo-element and become the taller tap
+  area, pulled back by negative margins; the others get an invisible `::after` around them; wrapped rows get
+  the room their targets need. Night Line's buttons are 44 px tall. Pulling down at the top of the page no
+  longer reloads it (`overscroll-behavior-y: none`).
+- Desktop (`pointer: fine`, a window that does not change size) renders exactly as before.
+- `tools/phone_check.py` checks all of this at 360x640, 390x844, 412x915 and 844x390 in Chromium (mobile
+  emulation) and WebKit (iPhone profile). Known and left to the owner: in landscape the DevPops and closing
+  cards are taller than the screen allows, so the stop rail under them slides onto an iPhone's home bar.
 
 ### Asset sizes (`tools/film_assets.py`, output in `dist/film/`, not in git; audio: see Sound)
 
@@ -497,6 +521,7 @@ cd tools && npm install --no-save three@0.128.0 @fontsource/teko @fontsource/cha
 .venv/bin/python version_check.py                     # a changed film file gets a new ?v= address, unchanged ones keep theirs
 .venv/bin/python cache_check.py <old dist>            # a returning visitor: old build then this one in one browser profile, no stale film file
 .venv/bin/playwright install webkit && .venv/bin/python webkit_check.py out/webkit   # scrub + frame times in Safari's engine
+.venv/bin/python phone_check.py out/phone                # phones: no sideways scroll, 44 px thumb targets, safe areas, subject in the crop, address bar, rotation, Data Saver
 .venv/bin/playwright install firefox && .venv/bin/python motion_check.py out/motion      # the ride in motion, Chromium + Firefox + WebKit
 .venv/bin/python motion_check.py out/motion --engines firefox --headed                   # the same in a visible window (60 Hz; headless Firefox draws ~10 Hz)
 ```

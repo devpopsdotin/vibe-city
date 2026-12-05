@@ -30,7 +30,10 @@ function bootFilm() {
   // the ride becomes plain crossfades between the stills, without the push-in.
   const probe = document.createElement('video');
   const H264 = !!(probe.canPlayType && probe.canPlayType('video/mp4; codecs="avc1.640028"'));
-  const STILLS_ONLY = reduceMotion || Q.get('mode') === 'stills' || !H264;
+  // A visitor who has asked the browser to save data (Data Saver, Lite mode: navigator.connection.saveData,
+  // or prefers-reduced-data) gets the same ride on the stills too, about 5 MB instead of about 105 MB.
+  const SAVE_DATA = !!((navigator.connection && navigator.connection.saveData) || (window.matchMedia && matchMedia('(prefers-reduced-data: reduce)').matches));
+  const STILLS_ONLY = reduceMotion || SAVE_DATA || Q.get('mode') === 'stills' || !H264;
   const REST = 1.06; // stills and clips sit slightly zoomed so the push-in has room
 
   // ---------- timeline: hold, segment, hold, segment, ... ----------
@@ -152,6 +155,14 @@ function bootFilm() {
     // Some iOS versions paint nothing into a canvas until the element has played once.
     try { await v.play(); } catch (e) { /* autoplay refused: seeking still works */ }
     v.pause();
+    // WebKit (Safari's engine) reports the first seek after that as done but keeps painting the old frame, so
+    // the first frame wanted in this clip would show its opening picture until the next seek: take that seek
+    // here, before any frame is wanted.
+    await new Promise((res) => {
+      const to = setTimeout(res, 1500);
+      v.addEventListener('seeked', () => { clearTimeout(to); res(); }, { once: true });
+      v.currentTime = 1.5 / c.fps;
+    });
     c.v = v; c.state = 'ready'; c.have = -1; dirty = true;
     pump(c);
   }
@@ -305,24 +316,49 @@ function bootFilm() {
   // ---------- size ----------
   // On tall screens the HUD sheet covers the lower part, so the footage fills a
   // stage of the top PORTRAIT_STAGE of the screen; a reflection fills the rest.
+  // The stage is sized to the large viewport (a phone's address bar hidden: 100lvh, or 100vh, which
+  // phones also measure that way), so the picture neither moves nor zooms while the address bar slides
+  // in and out; the canvas itself always matches the window, so it is never stretched. On a desktop both
+  // heights are the window's.
   const PORTRAIT_STAGE = 0.78;
-  let VW = 0, VH = 0, SH = 0, dpr = 1;
-  function resize(force) {
-    const w = window.innerWidth, h = window.innerHeight;
-    if (!force && VW && w === VW && Math.abs(h - VH) < 120) return; // mobile URL-bar jitter
-    VW = w; VH = h;
-    SH = w / h < 0.8 ? Math.round(h * PORTRAIT_STAGE) : h;
-    dpr = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(3.5e6 / Math.max(1, w * h)));
+  const lvhProbe = document.createElement('div');
+  lvhProbe.setAttribute('aria-hidden', 'true');
+  lvhProbe.style.cssText = 'position:fixed;left:0;top:0;width:0;height:100vh;height:100lvh;visibility:hidden;pointer-events:none';
+  document.body.appendChild(lvhProbe);
+  let VW = 0, VH = 0, LH = 0, SH = 0, dpr = 1;
+  function resize() {
+    const w = window.innerWidth, h = window.innerHeight, lh = Math.max(h, lvhProbe.offsetHeight || 0);
+    if (w === VW && h === VH && lh === LH) return false;
+    const turned = !!VW && (w !== VW || lh !== LH); // rotated or resized (the address bar alone changes neither)
+    VW = w; VH = h; LH = lh;
+    SH = w / lh < 0.8 ? Math.round(lh * PORTRAIT_STAGE) : lh;
+    dpr = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(3.5e6 / Math.max(1, w * lh)));
     canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
     dirty = true;
+    return turned;
   }
-  window.addEventListener('resize', () => resize(false));
-  resize(true);
+  resize();
 
   // ---------- scroll ----------
-  const scrollMax = () => Math.max(1, html.scrollHeight - window.innerHeight);
+  // Measured against the large viewport too: the page (in vh) keeps its height while a phone's address bar
+  // comes and goes, so the same scroll offset stays the same place on the ride (with the bar showing, the
+  // last few pixels of scroll all read as the end).
+  const scrollMax = () => Math.max(1, html.scrollHeight - LH);
   const readP = () => clamp(window.scrollY / scrollMax(), 0, 1);
   let pS = readP(), first = true;
+  // Turning the phone (or resizing the window) changes the page height in vh, so the old scroll offset would
+  // land somewhere else on the ride: put the visitor back where they were, at once and again a frame later
+  // (iOS settles its scroll position after the resize event).
+  let keepP = -1;
+  window.addEventListener('resize', () => {
+    const p = keepP >= 0 ? keepP : lastPT >= 0 ? lastPT : pS;
+    if (!resize()) return;
+    if (state.inside || state.ov) return;
+    keepP = p;
+    const put = () => { window.scrollTo(0, p * scrollMax()); pS = p; dirty = true; };
+    put();
+    requestAnimationFrame(() => { put(); requestAnimationFrame(() => { keepP = -1; }); });
+  });
 
   function travelTo(p, then) {
     if (state.inside || state.ov) return;
@@ -674,8 +710,9 @@ function bootFilm() {
   }
 
   window.__vc = {
-    ready: false, mode: 'film', stillsOnly: STILLS_ONLY,
+    ready: false, mode: 'film', stillsOnly: STILLS_ONLY, saveData: SAVE_DATA,
     stops() { return Object.fromEntries(STOPS.map((st) => [st.id, st.p])); },
+    stopFrame(id) { const st = FILM.stops[id]; return st ? { focus: st.focus, door: st.door || null } : null; }, // for tools/phone_check.py
     trims() { return Object.fromEntries(FILM.segments.filter((g) => g.clip).map((g) => [g.clip, [(g.trim || [0])[0], (g.trim || [])[1] ?? null, (MAN.clips[g.clip] || {}).fps || 24]])); },
     setP(p) { window.scrollTo(0, p * scrollMax()); pS = p; dirty = true; },
     enter(id) { const pl = PLACE[id]; if (pl && pl.door) { const p = hostOf(pl).stop; window.scrollTo(0, p * scrollMax()); pS = p; } enter(id); },
