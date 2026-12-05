@@ -406,6 +406,11 @@ button { font: inherit; color: inherit; }
 .dir-txt { display: grid; gap: 4px; min-width: 0; }
 .dir-txt b { font: 800 22px/1 var(--f-head); letter-spacing: 0.03em; text-transform: uppercase; color: var(--ink); }
 .dir-txt p { margin: 2px 0 0; font-size: 14px; color: var(--ink); }
+/* short screens (06-hud.js fitCards): the cards drop their tags, the shops across the street and the closing card's
+   link row, so the building shows above the card; the Directory then shows the tags (its shops are always listed) */
+.dir-chips { display: none; margin-top: 4px; }
+.compact-card .dir-chips { display: flex; }
+.compact-card .sheet .chips, .compact-card .sheet .shops, .compact-card .sheet .end-row { display: none; }
 .mono { font: 500 11px/1.35 var(--f-mono); color: var(--dim); overflow-wrap: anywhere; }
 .dir-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .dir-item .btn { --c: var(--pc); }
