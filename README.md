@@ -141,9 +141,10 @@ How it is played (`10-film.js`):
 |---|---|
 | 7 clips, all-intra CRF 23, 1280x720, 241 frames each | 12.9–13.9 MB each, 95.0 MB (sources: 69.4 MB, upscaled from 854x480) |
 | sky idle loop, H.264 GOP 2 s CRF 23, 1280x720, 9.3 s | 2.0 MB |
+| street idle loop (the tram and the viaduct train), H.264 GOP 8 s CRF 23, 1280x720, 15.5 s | 1.8 MB |
 | 8 stills, WebP 1920x1086 q80 | 0.5–0.6 MB each, 4.1 MB |
 | 8 stills, WebP 960x543 q70 (first paint) | ~0.1 MB each, 0.9 MB |
-| total | 102.7 MB |
+| total | 104.5 MB |
 
 Clips load nearest-first and each segment shows the stills crossfade until its clip is in, so the page is
 usable long before everything has arrived; on a phone connection the full ride is still a lot of data.
@@ -208,12 +209,47 @@ Once the scroll has rested on that stop for `after` seconds (no scroll, wheel, t
 walking in), the player plays the loop (`ai/clips/idle-*.mp4`, a plain muted, inline, looping `<video>`)
 and crossfades it in over the still in `fadeIn` s; the first scroll fades it back out in `fadeOut` s. The
 sky stop has one (`idle-sky-loop`: traffic, rain, drifting smog, flickering screens, camera locked off). The
-current street has none (footage v2's `idle-street-loop`, a tram passing, showed another street). A loop always
+street has `idle-street-loop`, made in code from the street still (see [Street tram loop](#street-tram-loop)). A loop always
 plays forward and resumes where it paused. `film_assets.py` encodes idle clips with a normal 2 s GOP (they are
-played, not scrubbed) and makes the loop seamless by dissolving its last 0.75 s into its first (`LOOP_XF` sets
+played, not scrubbed; the street loop 8 s, `LOOP_GOP`, since a loop is never seeked) and makes the loop seamless by dissolving its last 0.75 s into its first (`LOOP_XF` sets
 another length per loop). The sky loop is a separate render of keyframe 00,
 so it is not pixel-identical to the still (≈1.5% vertical offset and small detail differences); the 1.2 s
 dissolve covers that. Not loaded under reduced motion or in `?mode=stills`.
+
+### Street tram loop
+
+`ai/clips/idle-street-loop.mp4` (16 s, 1280x720, 24 fps; 1.8 MB as served) is rendered frame by frame by `tools/street_tram.py`
+from the street still, with no video model and nothing paid. The tram standing under the viaduct pulls out,
+comes down the rails toward the camera and passes close on the right; meanwhile the next one appears far down
+the boulevard and stops where the first stood, so the loop starts and ends on exactly the still and the tram
+only ever drives forwards. Up on the viaduct, the standing train pulls out to the left once the tram has
+passed, and the next one comes out from behind the tree on the right and stops where it stood.
+
+- **Clean plate:** the standing tram, its pantograph and its headlight reflections are removed from the still
+  by a perspective clone: the boulevard beside it, scaled about the vanishing point and repeated inward, so the
+  rails, lamps, trees and catenary poles carry on into the distance.
+- **Far away** (more than ~50 m) the tram is the still's own tram, lifted off with a matte (the difference with
+  the plate), scaled along the rails, with its painted headlight streaks on the road moving with it.
+- **Close** it is a textured box driven along the painted rails by a pinhole camera fitted to the still
+  (vanishing point (737, 474), eye height 1.67 m from the rail gauge, the standing tram at 67 m). Its front is
+  the still's tram front upscaled x4 with Real-ESRGAN (`ai/street-tram/tram-front-x4.png`, free and local),
+  its side is drawn in code in the still's palette and line style (two cars, doors, lit windows with
+  passengers, bogies on the rails). It casts a blurred body reflection on the wet road, headlight glow,
+  street lights gliding along its glossy side, and motion blur when close.
+- **Headlights on the road** are drawn after the still's own painted streaks (warm core, orange halo, from the
+  road under each light toward the viewer, cut by the road's seams and breaking into specks lower down, tinted
+  by the road), longer as the tram comes closer, and hand over to the painted ones while the tram stands.
+  `--reflect none` renders without them, `--reflect old` with the first version's streaks and light pool.
+- **The viaduct train:** the two cars are lifted off the still; the railing, catenary poles and wires, trees
+  and lamps in front of them are found in the still and drawn back over the moving train, and what the train
+  hid is cloned along the bridge (the low city) and a storey down (the facade behind the second car).
+- **Living details**, all periodic in the loop: rain streaks (brighter in the headlights), ripples where drops
+  hit the road, the painted steam plumes drifting, two signs that buzz and dim.
+- The marker's track (`TRAM` in `src/js/12-egg.js`) is printed by the same script.
+
+Redo it: `tools/.venv/bin/pip install numpy opencv-contrib-python-headless imageio-ffmpeg`, then
+`tools/.venv/bin/python tools/street_tram.py --sheet sheet.jpg` (about 11 minutes on an M2), then
+`tools/film_assets.py`. `--only 6.5 9` renders single frames to look at.
 
 **Rain and drops** (`src/js/09-fx.js`, a WebGL canvas `#weather` over the footage, under the vignette):
 
@@ -279,7 +315,7 @@ works). It installs the `imageio-ffmpeg` wheel (the build image has Python and p
 about 1.5 minutes on an 8-core laptop; Workers Builds time out after 20 minutes. `.github/workflows/build.yml`
 runs the same command on every pull request.
 
-`dist/` is about 66 files and 120 MB (103 MB of clips and stills, 16 MB of audio); the largest file is a 13 MiB
+`dist/` is about 67 files and 121 MB (104 MB of clips and stills, 16 MB of audio); the largest file is a 13 MiB
 clip, under the 25 MiB per-file limit for static assets (`site_check.py` fails the build past it; the Free plan
 allows 20,000 files). `dist/_headers` (from `src/_headers`; parsed, not served) sets the HTML charset and 30-day
 caching on `film/clips`, `film/stills` and `film/audio`; pages, `film/manifest.json`, the share card and `egg/`
@@ -361,9 +397,10 @@ CDN" if you use it "without such Paid Services to serve video" (Service-Specific
 ## Tram Easter egg
 
 At the street stop a tram stands on the rails under the viaduct. A golden marker (a pulsing ring with the game's
-own pixel tram in it, 56 px, 64 px on touch screens) sits on it (`REST_AT` in `src/js/12-egg.js`). With a street
-idle loop (footage v2 had one) the marker also rides on the part of the passing tram that is in view. A portrait screen crops the 16:9 street to
-its middle, so most of the pass happens past the right edge; the marker is always kept whole inside the frame,
+own pixel tram in it, 56 px, 64 px on touch screens) sits on it (`REST_AT` in `src/js/12-egg.js`). While the street's idle loop plays, the marker rides on the
+part of the moving tram that is in view (`TRAM`, printed by `tools/street_tram.py`), just above its roof while the tram is
+small so the ring does not hide it. A portrait screen crops the 16:9 street to
+its middle, so the close part of the pass happens past the right edge; the marker is always kept whole inside the frame,
 under the top bar and clear of the stop card and rail. "Board the tram" shows on hover and focus, and once per
 visit, 2.5 s after arriving at the street, the marker bounces once with "A tram is waiting…" (reduced motion:
 no pulse, no bounce). The Directory ends with a **Night Line** row that boards too, in every mode. The marker

@@ -254,8 +254,9 @@ const FILM = {
   stops: {
     sky: { still: '00-sky', alt: 950, hold: 0.55, focus: [0.55, 0.6], idle: { clip: 'idle-sky-loop', after: 0.7, fadeIn: 1.2, fadeOut: 0.25 } },
     smog: { still: '01-smog', alt: 300, hold: 0.45, focus: [0.62, 0.62] },
-    // footage v1 has no street idle loop; the still has a tram on its rails and a train on the viaduct
-    street: { still: '02-street', alt: 1.7, hold: 0.45, focus: [0.5, 0.6] },
+    // the street still with its tram brought to life in code (tools/street_tram.py): it pulls out, passes close
+    // on the right and the next one arrives and stops where it stood; only ever plays forward, while resting here
+    street: { still: '02-street', alt: 1.7, hold: 0.45, focus: [0.5, 0.6], idle: { clip: 'idle-street-loop', after: 0.6, fadeIn: 0.9, fadeOut: 0.3 } },
     devpops: { still: '03-devpops', alt: 1.7, hold: 0.7, side: 1, focus: [0.6, 0.62], door: [0.565, 0.75], scan: [0.4, 0.6, 0.73, 0.87] },
     agilestate: { still: '04-agilestate', alt: 1.7, hold: 0.7, focus: [0.57, 0.6], door: [0.56, 0.73], scan: [0.41, 0.47, 0.74, 0.82] },
     knights: { still: '05-knightsquest', alt: 1.7, hold: 0.7, side: 0, focus: [0.5, 0.58], door: [0.5, 0.64], scan: [0.4, 0.32, 0.6, 0.8] },

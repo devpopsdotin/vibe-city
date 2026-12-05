@@ -221,7 +221,7 @@ def device(b, name, w, h, phone):
     page.evaluate(f"window.__vc.setP({S['street']})"); page.evaluate("window.__vc.settle(30000)"); page.wait_for_timeout(400)
     hot = page.locator("#tramEgg")
     ok(hot.is_visible() and "Board the tram" in (hot.get_attribute("aria-label") or ""), f"{name}: a marker named \"Board the tram\" waits at the street stop")
-    # with a street idle loop (footage v2) the hotspot follows the passing tram; without one (footage v1) the
+    # with a street idle loop (tools/street_tram.py) the hotspot follows the passing tram; without one the
     # tram stands in the street still and the hotspot rests on it
     loop = page.evaluate("!!(window.__vc.info().idle || {}).street")
     if loop:
@@ -384,7 +384,7 @@ def findable(b, name, w, h, phone):
     page.evaluate("""() => { const b = document.getElementById('tramEgg'), t0 = performance.now(); window.__nudgeAt = null;
       new MutationObserver(() => { if (window.__nudgeAt == null && b.classList.contains('nudge')) window.__nudgeAt = (performance.now() - t0) / 1000; })
         .observe(b, { attributes: true, attributeFilter: ['class'] }); }""")
-    # a full pass of the idle loop (9.7 s), sampled: on the rails, then on the tram, always whole, visible, uncovered and clear of the HUD
+    # about 10 s of the idle loop (a whole tram pass), sampled: on the rails, then on the tram, always whole, visible, uncovered and clear of the HUD
     loop = page.evaluate("!!(window.__vc.info().idle || {}).street")
     if loop:
         page.wait_for_function("window.__vc.info().idle.street && window.__vc.info().idle.street.w === 1", timeout=T)
@@ -445,7 +445,11 @@ def findable(b, name, w, h, phone):
         ok(page.evaluate(tip)["op"] > 0.95, f"{name}: hovering shows the label")
     page.screenshot(path=str(OUT / f"marker-{name}-{w}x{h}-label.png"))
     ok(not [u for u in page.reqs if "/egg/" in u] and not page.evaluate("!!window.TramRun"), f"{name}: nothing of the game is fetched before boarding")
-    # it boards: a tap on a touch screen, a click otherwise
+    # it boards: a tap on a touch screen, a click otherwise (on the resting marker: a riding one can move between
+    # reading its box and the tap)
+    if loop and phone:
+        page.wait_for_function("(({ t }) => t > 0.3 && t < 2.2)(window.__vc.info().idle.street)", timeout=20000, polling=50)
+        page.wait_for_timeout(300)
     hb = page.locator("#tramEgg").bounding_box()
     (page.touchscreen.tap if phone else page.mouse.click)(hb["x"] + hb["width"] / 2, hb["y"] + hb["height"] / 2)
     page.wait_for_function("window.TramRun && window.TramRun.state().ride !== undefined", timeout=T)
