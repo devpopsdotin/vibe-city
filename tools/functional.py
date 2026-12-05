@@ -200,7 +200,7 @@ with sync_playwright() as pw:
     ps = sctx.new_page()
     route(ps, logs)
     audio_reqs = []
-    ps.on("request", lambda r: audio_reqs.append(r.url.rsplit("/", 1)[-1]) if "/audio/" in r.url else None)
+    ps.on("request", lambda r: audio_reqs.append(r.url.split("?", 1)[0].rsplit("/", 1)[-1]) if "/audio/" in r.url else None)
     boot(ps)
     snd = lambda: ps.evaluate("window.__vcSound()")
     ps.wait_for_timeout(800)

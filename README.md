@@ -282,8 +282,22 @@ runs the same command on every pull request.
 `dist/` is about 66 files and 120 MB (103 MB of clips and stills, 16 MB of audio); the largest file is a 13 MiB
 clip, under the 25 MiB per-file limit for static assets (`site_check.py` fails the build past it; the Free plan
 allows 20,000 files). `dist/_headers` (from `src/_headers`; parsed, not served) sets the HTML charset and 30-day
-caching on `film/clips`, `film/stills`, `film/audio` and the share card; pages and `film/manifest.json` keep the
-default `max-age=0, must-revalidate` with an ETag.
+caching on `film/clips`, `film/stills` and `film/audio`; pages, `film/manifest.json`, the share card and `egg/`
+keep the default `max-age=0, must-revalidate` with an ETag.
+
+**Versioned film addresses.** The media keep their names when the footage changes (footage v2 → v1 replaced
+`clips/c-street-to-devpops.mp4` and the stills under the same names), and a browser that cached the old file for
+30 days would keep using it: a returning visitor saw the new page over old pictures, a mix of both footages.
+So `build.js` hashes every file under `dist/film/` (SHA-256 of the served file, first 10 hex digits) into a
+`FILM_V` table inlined in the page, and the player asks for `film/<path>?v=<hash>` (`filmUrl()` in
+`02-util.js`: clips, idle loops, stills, low-res stills, audio). The page always revalidates, so after a deploy
+a changed file has an address no browser has cached and an unchanged one keeps its address and stays cached;
+copies cached under the bare names before this are never asked for again. Run `tools/film_assets.py` before
+`node build.js` (`deploy/cloudflare-build.sh` does), or the table is empty and the page falls back to the bare
+names. Only versioned addresses may get a long max-age: anything fetched by a fixed name (the share card for
+`og:image`, `egg/`, the manifest) revalidates. `tools/version_check.py` (also run by the GitHub build) and
+`tools/cache_check.py` test this; `cache_check.py` takes the `dist/` of an earlier build, for example a
+`git worktree` at an older commit built with `film_assets.py` and `build.js`.
 
 Static assets answer HTTP Range requests with a full `200`, never `206`. The player never needs ranges: scrubbed
 clips, idle loops and audio are fetched whole into memory and played from a blob or a decoded buffer.
@@ -319,7 +333,7 @@ Locally, without a Cloudflare login: `npx wrangler deploy --dry-run` lists what 
    works, so the site has one address.
 7. Check: `curl -sI https://vibecity.run/` (200, `text/html; charset=utf-8`),
    `curl -sI https://www.vibecity.run/x` (301 to `https://vibecity.run/x`), and
-   `curl -sI https://vibecity.run/film/share.jpg` (`cache-control: public, max-age=2592000`).
+   `curl -sI https://vibecity.run/film/clips/a-sky-to-smog.mp4` (`cache-control: public, max-age=2592000`).
 
 ### Alternative: Cloudflare Pages
 
@@ -430,6 +444,8 @@ cd tools && npm install --no-save three@0.128.0 @fontsource/teko @fontsource/cha
 .venv/bin/python charset_check.py                     # built pages declare UTF-8; ↗ · ș survive a charset-less server
 .venv/bin/python site_check.py                        # canonical / og / twitter use SITE.url; no stray addresses; no file over 25 MiB
 .venv/bin/python egg_check.py out/egg                 # tram Easter egg: marker findable at 4 sizes, Directory entry, deep links, ride, the run, back to the city
+.venv/bin/python version_check.py                     # a changed film file gets a new ?v= address, unchanged ones keep theirs
+.venv/bin/python cache_check.py <old dist>            # a returning visitor: old build then this one in one browser profile, no stale film file
 .venv/bin/playwright install webkit && .venv/bin/python webkit_check.py out/webkit   # scrub + frame times in Safari's engine
 .venv/bin/playwright install firefox && .venv/bin/python motion_check.py out/motion      # the ride in motion, Chromium + Firefox + WebKit
 .venv/bin/python motion_check.py out/motion --engines firefox --headed                   # the same in a visible window (60 Hz; headless Firefox draws ~10 Hz)

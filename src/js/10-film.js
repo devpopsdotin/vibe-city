@@ -90,7 +90,7 @@ function bootFilm() {
     });
   }
   const stillRec = (name) => (stills[name] = stills[name] || { lo: null, hi: null });
-  const stillUrl = (name, lo) => `${FILM.assets}stills/${name}${lo ? '-lo' : ''}.webp`;
+  const stillUrl = (name, lo) => filmUrl(`stills/${name}${lo ? '-lo' : ''}.webp`);
 
   // Frame of clip c at segment progress t, inside the segment's trim window [in, out] (seconds).
   function frameAt(it, c, t) {
@@ -112,7 +112,7 @@ function bootFilm() {
   function clipRec(name) {
     if (!clips[name]) {
       const m = MAN.clips[name] || {};
-      clips[name] = { name, url: `${FILM.assets}clips/${name}.mp4`, fps: m.fps || 24, frames: m.frames || 0, bytes: m.bytes || 0, got: 0, v: null, state: 'idle', want: -1, have: -1, busy: false, seekAt: 0 };
+      clips[name] = { name, url: filmUrl(`clips/${name}.mp4`), fps: m.fps || 24, frames: m.frames || 0, bytes: m.bytes || 0, got: 0, v: null, state: 'idle', want: -1, have: -1, busy: false, seekAt: 0 };
     }
     return clips[name];
   }
@@ -195,7 +195,7 @@ function bootFilm() {
   // ---------- idle loops (FILM.stops[id].idle): played, not scrubbed ----------
   function idleRec(it) {
     const cfg = it.stop.idle;
-    return (it.idle = it.idle || { cfg, name: cfg.clip, url: `${FILM.assets}clips/${cfg.clip}.mp4`, v: null, state: 'idle', w: 0, playing: false });
+    return (it.idle = it.idle || { cfg, name: cfg.clip, url: filmUrl(`clips/${cfg.clip}.mp4`), v: null, state: 'idle', w: 0, playing: false });
   }
   // Into memory first, like the scrubbed clips: hosts that answer Range requests with a plain 200
   // (Cloudflare Workers static assets and Pages, python -m http.server) are enough for a blob, while Safari won't stream a
