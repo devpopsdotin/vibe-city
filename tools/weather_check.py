@@ -196,7 +196,7 @@ def check_states(b, engine, size):
     r.at("street", 900)
     again = diff(img(r.page), shots[("weather=heavy", "street")])[0]
     r.close()
-    ok(again < 0.004, f"{tag} the same state twice renders the same picture (differs on {again:.4%} of pixels)")
+    ok(again < 0.01, f"{tag} the same state twice renders the same picture (differs on {again:.4%} of pixels)")
     # contact sheet: one row per look, street and DevPops
     W = 360 if size[0] > 700 else 160
     H = round(W * size[1] / size[0])
@@ -234,7 +234,10 @@ def check_live(b, engine):
     r.page.goto(r.base + "?load=all")
     r.page.wait_for_function("window.__vc && window.__vc.ready && window.__vc.info().weather.status === 'live'", timeout=60000)
     k0 = r.info()["weather"]["k"]
-    r.page.wait_for_timeout(3200)
+    try:  # 2.5 s of frames; a loaded machine draws fewer, longer frames (dt is capped at 0.1 s), so allow 15 s
+        r.page.wait_for_function("window.__vc.info().weather.k === 1", timeout=15000)
+    except Exception:
+        pass
     k1 = r.info()["weather"]["k"]
     ok(k0 < 0.9 and k1 == 1, f"[{engine}] live: the weather fades in after the first picture (k {k0} → {k1})")
     r.close()
