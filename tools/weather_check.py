@@ -158,8 +158,9 @@ def check_classify(b, engine):
 
 
 # Idle loops (the sky, the street's tram) play from whenever the page got there, so two renders never show the same
-# loop frame: where pictures are compared, loops are refused (the player then keeps the stop's still).
-NO_LOOPS = "(() => { const p = HTMLMediaElement.prototype.play; HTMLMediaElement.prototype.play = function () { return this.loop ? Promise.reject(new Error('no loops in this check')) : p.call(this); }; })();"
+# loop frame: where pictures are compared, the loops are never downloaded (the player then keeps the stop's still).
+def no_loops(r):
+    r.page.route("**/idle-*.mp4*", lambda rt: rt.abort())
 
 
 def check_states(b, engine, size):
@@ -168,7 +169,7 @@ def check_states(b, engine, size):
     for q in ["weather=off"] + [f"weather={s}" for s in STATES] + ["weather=rain&wind=strong", "weather=clear&time=day"]:
         r = Run(b, engine, size=size)
         r.page.add_init_script("window.__vcFxFreeze = 4.25;")
-        r.page.add_init_script(NO_LOOPS)
+        no_loops(r)
         r.go(q)
         for stop in ["smog", "street", "devpops"]:
             r.at(stop, 900)
@@ -177,7 +178,8 @@ def check_states(b, engine, size):
         ok(r.calls == 0, f"{tag} {q}: a preview makes no API call")
         if q != "weather=off":
             ok(inf["weather"]["status"] == "preview" and inf["weather"]["k"] == 1, f"{tag} {q}: preview state applied ({inf['weather']['line']})")
-        errs = r.close()
+        # the loops this test aborts itself are logged as net::ERR_FAILED by Chromium; any other error still fails
+        errs = [e for e in r.close() if "net::ERR_FAILED" not in e]
         ok(not errs, f"{tag} {q}: no console errors {errs[:2]}")
     # every state differs from every other state and from today's look, at the clouds or at the street
     keys = sorted({q for q, _ in shots})
@@ -191,7 +193,7 @@ def check_states(b, engine, size):
     # a repeat render of one state is the same picture (the differences above are the states, not noise)
     r = Run(b, engine, size=size)
     r.page.add_init_script("window.__vcFxFreeze = 4.25;")
-    r.page.add_init_script(NO_LOOPS)
+    no_loops(r)
     r.go("weather=heavy")
     r.at("street", 900)
     again = diff(img(r.page), shots[("weather=heavy", "street")])[0]
@@ -322,7 +324,7 @@ def check_main(b, engine):
         shots = {}
         for name, url in [("main", main_url), ("main2", main_url), ("this", None)]:
             r = Run(b, engine, url=url)
-            r.page.add_init_script(NO_LOOPS)
+            no_loops(r)
             if q:
                 r.page.add_init_script("document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = '#weather{visibility:hidden!important}'; document.head.appendChild(s); });")
             r.go(hash="#devpops")  # start away from the sky, whose idle loop would otherwise be playing
