@@ -360,13 +360,93 @@ Content-Security-Policy: frame-ancestors 'self' https://vibecity.run
 and must not send `X-Frame-Options: DENY` or `SAMEORIGIN`. Apps that keep a login session need their
 cookies set with `SameSite=None; Secure`, or the session won't survive inside the frame.
 
+## Weather where you are
+
+The city shows the visitor's own weather, made in code over the same footage: a visitor in a storm sees heavier,
+slanted rain, splashes on the street and lightning far off in the sky; in fog, a drifting haze; in snow, falling
+flakes; in clear weather, no added rain. It is the same anime night either way.
+
+**Where and what** (`worker/index.js`). `GET /api/weather` is the one path that runs Worker code
+(`assets.run_worker_first: ["/api/weather"]` in `wrangler.jsonc`); every other address is served from `dist/` by
+the static assets as before, without invoking the script. It reads the approximate location Cloudflare attaches to
+each request (`request.cf`: latitude, longitude, city; from the IP address, about city level): no browser
+geolocation prompt. The coordinates are rounded to 0.1° (about 11 km) before they are used at all, as the cache key
+and in the upstream query; nothing is stored or logged (`observability` is off in `wrangler.jsonc`, the Worker
+writes no log lines, and only the visitor's own answer carries their city name). It asks
+[Open-Meteo](https://open-meteo.com/)'s forecast API (free, no key: current weather code, precipitation, rain,
+showers, snowfall, cloud cover, wind speed, gusts and direction, `is_day`, sunrise and sunset), with a 3 s timeout,
+and keeps the answer per rounded location for 15 minutes in the Cache API (on the custom domain; `workers.dev`
+previews have no Cache API, so every preview visit asks Open-Meteo). The browser keeps its own answer 10 minutes
+(`private, max-age=600`).
+
+**Open-Meteo's terms** (open-meteo.com/en/terms, read 2026-12-06): the free API is for non-commercial use, under
+10,000 calls a day, 5,000 an hour and 600 a minute; Cloudflare Workers are rate-limited per Cloudflare account, not
+per shared IP. The data is CC BY 4.0: the Directory credits Open-Meteo whenever live weather is on screen.
+Their examples of commercial use include "commercial products or promotional activities"; a personal portfolio
+with no ads or subscriptions reads as non-commercial, but the city does advertise paid work (DevPops), so whether
+it counts is the owner's call. With the 15-minute cache, the calls are at most one per rounded location per
+15 minutes, far under the limits. Their API plans are the fix if it ever needs one; `WEATHER.on = false` turns it
+off at once.
+
+**States** (`src/js/04-weather.js`, `classify`): WMO weather codes to sky (clear, partly cloudy, overcast, fog) and
+precipitation (drizzle, rain, heavy rain, thunderstorm, snow); 2 mm or more in 15 minutes is heavy whatever the
+code says. Wind: calm under 12 km/h, breezy under 29, strong from 29 (or gusts from 50); its direction sets which
+way the rain slants. Day or night from `is_day`.
+
+**The look.** Each state is a set of numbers (`lookOf`) that three places read every frame; today's look
+(`Weather.TODAY`, no weather) is the page as it always was, and the visitor's weather fades in from it over 2.5 s
+after the first picture:
+
+| | made in code |
+|---|---|
+| rain (`09-fx.js`) | the existing streaks and drops; drizzle: fewer, shorter, slower, fainter, a fine mist, few small drops; heavy and storm: up to 1,200 streaks (680 more than today), longer, faster, brighter, 2.4x the drops on the glass, splashes (70 points: a crown and a flat ring) on the road at street level, a rain haze |
+| wind | the rain's slant (calm 0.05, breezy 0.16 = today, strong 0.36), gusts that make the slant breathe, faster drifting clouds, snow drifting sideways |
+| storm | a soft glow far off in the sky, at most one every 6 s: one pulse rising in 90 ms and fading over ~0.3 s, with a weaker shoulder while it is still fading (never back to dark in between, so it never strobes), adding at most about a third of the light at its centre and never whitening the screen; a low thunder rumble 1.4–4.6 s later, made with Web Audio (brown noise through a 150 Hz low-pass), only if sound is on |
+| snow | 900 soft flakes in depth, slow, swaying, drifting with the wind; a cooler, paler grade |
+| fog / clouds | a small canvas (1/8 of the screen's size, about 6,000 pixels on a phone) computed from a 128x128 noise field made at load, at most 12 times a second, and stretched over the screen by the compositor: patchy haze thicker toward the far street; cloud wisps drifting over the high stops (and the top of the street's sky) with the wind |
+| grade (`10-film.js`, `gradePass`) | a screen fill over the film canvas (fog, snow and overcast lift the blacks; storms get a blue cast) and a CSS `saturate()` / `brightness()` filter on it (storms darker, fog and snow paler); the canvas `saturation` and `multiply` blends were tried first and cost a throttled phone 15–30 ms a frame |
+| sound (`08-audio.js`) | street rain louder in heavy rain, quieter in drizzle, faint when dry (the footage's own streets stay wet); the sky wind bed up to 1.45x in strong wind, and still faintly there at street level |
+
+**How it reads, honestly.** The footage is a rainy night: its rain, wet streets, puddles and reflections are painted
+in, and the street loop has its own rain streaks. Clear, partly cloudy and overcast take the added rain off and
+change the sky and grade a little; the city still reads as just after rain, not as a dry night. Snow falls over
+streets that stay wet and glossy. Fog, heavy rain and storm read well. **Day** (`WEATHER.day`, false): a test grade
+(lighter, cooler, less saturated, a touch warm) was made and looked at on every stop; it looks like a washed-out
+night, not day: the moon, the lit windows, the neon and the black sky stay. So daytime visitors get the night, and
+`&time=day` in the preview still shows that test grade. A real day version needs new footage: the 8 stills
+(`ai/keyframes/00-sky` … `07-nextapp`, 1920x1080 or more, the same framing), the 7 ride clips a–g (10 s,
+1280x720 or more, 24 fps, starting and ending on those stills) and the 2 idle loops (sky; the street, re-rendered
+with `tools/street_tram.py` from the new street still), with a `FILM` switch between the two sets.
+
+**HUD line.** Under the wordmark: "Bucharest · 4° · light rain" (°F for `en-US` browsers), faded in once the
+weather is there. `WEATHER.hud = false` hides it; the weather still shows.
+
+**Preview any state** (also in production, harmless, and without an API call):
+`?weather=clear|cloudy|overcast|fog|drizzle|rain|heavy|storm|snow`, plus `&wind=calm|breezy|strong` and
+`&time=day|night`. `?weather=off` keeps today's look and asks nothing.
+
+**Never in the way.** The API is asked once, after the first picture, never before it. If it fails, answers
+nonsense, is slower than 4 s (`WEATHER.timeout`), or is not there (a plain static server, `deploy/deploy.sh`'s
+droplet, the Claude artifact), the page stays exactly as it was. Data Saver (`saveData` or `prefers-reduced-data`):
+no API call, today's look. Reduced motion: the overlay stays off until there is weather to show, then draws a still
+(a calmer, frozen rain or snow, the haze, the grade; no drops, no splashes, no lightning), redrawn only when the
+picture under it changes. `?fx=off` turns the weather off with the rain. The 3D city has no weather.
+
+Config (`WEATHER` in `src/js/01-config.js`): `on`, `hud`, `day`, `api`, `timeout`, `fadeIn`.
+
+Frame times, Chromium 412x915 at DPR 2.625, CPU throttled 4x, GPU on, resting at the street (tram loop playing)
+and riding on to DevPops, median ms: today 50 / 33, rain 50 / 34, fog 50 / 33, snow 50 / 34, heavy rain 50 / 35,
+storm 51 / 35. In the software-GL harness the other checks use (SwiftShader), today is 84 / 83 and fog, drizzle, snow,
+heavy rain and storm add one frame (100 / 84–100): that harness pays for every extra full-screen layer.
+
 ## Hosting
 
 **Cloudflare Workers with static assets** (Workers Builds), connected to this GitHub repository: every push
 to `main` builds and publishes `https://vibecity.run` (`npx wrangler deploy`); every other branch, so every pull
 request, gets its own preview (`npx wrangler preview`, enabled by the `previews` block in `wrangler.jsonc`). Its link
-is in the Cloudflare comment on the pull request and in the "Workers Builds: vibe-city" check's Details. `wrangler.jsonc` declares an
-assets-only Worker named `vibe-city` that serves `dist/` (no Worker script, no account ID in the repo), with
+is in the Cloudflare comment on the pull request and in the "Workers Builds: vibe-city" check's Details. `wrangler.jsonc` declares a
+Worker named `vibe-city` that serves `dist/` as static assets (no account ID in the repo), plus one small script,
+`worker/index.js`, that runs only for `/api/weather` (see [Weather where you are](#weather-where-you-are)), with
 `not_found_handling: "404-page"` (unknown paths get `dist/404.html` with a 404) and the default
 `html_handling` (`/vibe-city-standalone.html` redirects to `/vibe-city-standalone`).
 
@@ -563,6 +643,10 @@ cd tools && npm install --no-save three@0.128.0 @fontsource/teko @fontsource/cha
                                                          # which clips a screen gets, nothing fetched far ahead, phone clips = full clips' picture
 .venv/bin/playwright install firefox && .venv/bin/python motion_check.py out/motion      # the ride in motion, Chromium + Firefox + WebKit
 .venv/bin/python motion_check.py out/motion --engines firefox --headed                   # the same in a visible window (60 Hz; headless Firefox draws ~10 Hz)
+.venv/bin/python weather_check.py out/weather --main <old dist> --engines chromium,webkit,firefox
+                                                         # the visitor's weather: every preview state renders and differs, live answer + HUD line,
+                                                         # WEATHER.hud off, API failure / garbage / timeout, Data Saver and ?weather=off ask nothing,
+                                                         # reduced motion has no flashes, storm lightning never strobes, identical to main when the API fails
 ```
 
 `motion_check.py` is the only check that looks at the picture while it moves: no `__vcTest` (scroll damping on),
