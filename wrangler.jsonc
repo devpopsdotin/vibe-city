@@ -1,20 +1,28 @@
-// Cloudflare Workers (static assets only, no Worker script) for https://vibecity.run.
+// Cloudflare Workers (static assets, plus one small Worker script for /api/weather) for https://vibecity.run.
 // Workers Builds: build command `bash deploy/cloudflare-build.sh`, deploy command `npx wrangler deploy`.
 // The account comes from the connected Cloudflare account (or `wrangler login` / CLOUDFLARE_API_TOKEN
 // locally); nothing account-specific lives in this public repo. See README, "Hosting".
 {
   "name": "vibe-city",
   "compatibility_date": "2026-12-01",
+  // worker/index.js answers GET /api/weather (the visitor's weather, see README "Weather where you are") and nothing
+  // else: run_worker_first lists only that path, so every other address is served from dist/ by the static assets
+  // exactly as before, without invoking the script (and without counting as a Worker request).
+  "main": "worker/index.js",
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/weather"],
     // Unknown paths get dist/404.html with a 404 status (deep links are #hashes on /, so nothing else needs a fallback).
     "not_found_handling": "404-page",
     // /vibe-city-standalone.html → /vibe-city-standalone and so on (the default, written out).
     "html_handling": "auto-trailing-slash"
   },
+  // No Worker logs: a log line of a request would hold the approximate location Cloudflare attaches to it.
+  "observability": { "enabled": false },
   // Worker Previews (`npx wrangler preview`, the non-production branch deploy command): every pull request gets its own
-  // preview URL on workers.dev. Empty on purpose: an assets-only Worker has no vars or bindings to override, and
-  // assets / compatibility settings stay at the top level. Routes and custom domains (vibecity.run, www, set in the
+  // preview URL on workers.dev. Empty on purpose: the Worker has no vars to override, and assets / compatibility
+  // settings stay at the top level. Routes and custom domains (vibecity.run, www, set in the
   // dashboard) target production only; previews never take them over.
   // https://developers.cloudflare.com/workers/previews/configuration/#wrangler-configuration-file
   "previews": {}

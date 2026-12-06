@@ -125,7 +125,7 @@ const HUD = (() => {
         <div class="dir-actions"><button class="btn sm" data-go="${p.id}" type="button">Go there</button>${open}</div>${shops}</li>`;
     }).join('');
     const foot = $('dirFoot');
-    if (foot) foot.innerHTML = `<p>Built and run by ${esc(SITE.owner)}, ${esc(SITE.role)} in ${esc(SITE.city)}.</p><div class="dir-actions">${contactLinks('sm')}</div>`;
+    if (foot) foot.innerHTML = `<p>Built and run by ${esc(SITE.owner)}, ${esc(SITE.role)} in ${esc(SITE.city)}.</p><div class="dir-actions">${contactLinks('sm')}</div><p class="wx-credit" id="wxCredit" hidden></p>`;
   }
   function openDir() {
     lastFocus = document.activeElement;
@@ -309,6 +309,21 @@ const HUD = (() => {
     el.alt.classList.toggle('hide', s.alt < 4 || s.phase === 'sky');
   }
 
+  // The visitor's weather (04-weather.js): one line under the wordmark (WEATHER.hud), and the data's credit
+  // (Open-Meteo, CC BY 4.0) in the Directory whenever their data is on screen.
+  function weather(text, info) {
+    const line = $('wxLine'), credit = $('wxCredit');
+    if (line && WEATHER.hud && text) {
+      line.textContent = text;
+      line.setAttribute('aria-label', 'Weather here: ' + text);
+      if (line.hidden) { line.hidden = false; requestAnimationFrame(() => line.classList.add('in')); }
+    }
+    if (credit && info && info.status === 'live') {
+      credit.hidden = false;
+      credit.innerHTML = 'The weather in the city is yours, from <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo.com</a> (CC BY 4.0), by approximate location; nothing is stored.';
+    }
+  }
+
   function setSound(on) {
     const b = $('soundBtn');
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -323,5 +338,5 @@ const HUD = (() => {
       <div class="actions"><button class="btn" data-dir type="button">Open the directory</button></div>`;
   }
 
-  return { init, update, openDir, closeDir, setSound, fallback, get dirOpen() { return !el.dir.hidden; }, get sheetTop() { return sheetTop; } };
+  return { init, update, openDir, closeDir, setSound, weather, fallback, get dirOpen() { return !el.dir.hidden; }, get sheetTop() { return sheetTop; } };
 })();
