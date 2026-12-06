@@ -438,9 +438,10 @@ every other check sees the page as it was; `weather_check.py` answers it itself.
 Config (`WEATHER` in `src/js/01-config.js`): `on`, `hud`, `day`, `api`, `timeout`, `fadeIn`.
 
 Frame times, Chromium 412x915 at DPR 2.625, CPU throttled 4x, GPU on, resting at the street (tram loop playing)
-and riding on to DevPops, median ms: today 50 / 33, rain 50 / 34, fog 50 / 33, snow 50 / 34, heavy rain 50 / 35,
-storm 51 / 35. In the software-GL harness the other checks use (SwiftShader), today is 84 / 83 and fog, drizzle, snow,
-heavy rain and storm add one frame (100 / 84–100): that harness pays for every extra full-screen layer.
+and riding on to DevPops, median ms: today 50 / 33, fog 50 / 33, snow 50 / 34, heavy rain 50 / 35, storm 51 / 35
+(rain and the clear states measured the same as today). In the software-GL harness the other checks use
+(SwiftShader, where the GPU's work runs on the throttled CPU too), the weather costs more: heavy rain, storm and snow
+add one or two 16 ms frames to today's 84–100 ms, from the extra streaks, splashes and flakes drawn in software.
 
 ## Hosting
 
