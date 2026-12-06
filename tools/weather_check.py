@@ -300,8 +300,10 @@ def check_motion(b, engine):
         r.page.wait_for_timeout(50)
     inf = r.info()
     ok(max(ser) <= 1.0, f"[{engine}] storm: lightning glow bounded ({max(ser):.2f} of its maximum)")
-    rises = sum(1 for a, c in zip(ser, ser[1:]) if c - a > 0.05)
-    ok(rises <= 6, f"[{engine}] storm: one soft pulse, no strobe ({rises} rising samples in 2 s)")
+    # one pulse: once it has started to fade it never brightens again (no second peak, no flicker)
+    peak = ser.index(max(ser))
+    rebound = max([0] + [c - a for a, c in zip(ser[peak:], ser[peak + 1:])])
+    ok(rebound <= 0.01, f"[{engine}] storm: one smooth pulse, never brightening again once it fades (rebound {rebound:.3f})")
     ok(inf["fx"]["flashes"] <= 2, f"[{engine}] storm: at most one flash per 6 s ({inf['fx']['flashes']} in ~4 s)")
     r.close()
 
