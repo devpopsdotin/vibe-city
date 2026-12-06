@@ -31,7 +31,7 @@ const HUD = (() => {
       b.innerHTML = `<span class="tag"><b>${esc(a.name)}</b>${a.sub ? `<em>${esc(a.sub)}</em>` : ''}</span><span class="stem" aria-hidden="true"></span><span class="reticle" aria-hidden="true"></span>`;
       b.setAttribute('aria-label', `Fly to ${a.name}`);
       el.labels.appendChild(b);
-      labelEls.push({ a, b });
+      labelEls.push({ a, b, t: b.querySelector('.tag') }); // only the tag takes taps: the box under it (stem, reticle) would cover a neighbour
     }
     buildDirectory();
     document.addEventListener('click', onClick);
@@ -39,9 +39,9 @@ const HUD = (() => {
     el.dirClose.addEventListener('click', closeDir);
     el.dir.addEventListener('click', (e) => { if (e.target === el.dir) closeDir(); });
     el.door.addEventListener('click', () => { if (el.door.dataset.id) H.enter(el.door.dataset.id); });
-    window.addEventListener('resize', () => { fitCards(); measure(); });
+    window.addEventListener('resize', () => { fitCards(); measure(); for (const L of labelEls) L.hw = 0; });
     fitCards();
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { fitCards(); measure(); });
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { fitCards(); measure(); for (const L of labelEls) L.hw = 0; });
     measure();
   }
 
@@ -121,7 +121,7 @@ const HUD = (() => {
       const chips = p.chips && p.chips.length ? `<div class="chips dir-chips">${p.chips.map((c) => `<span class="chip">${esc(c)}</span>`).join('')}</div>` : '';
       return `<li class="dir-item" style="--pc:${p.color}">
         <div class="dir-row"><div class="dir-txt"><b>${esc(p.name)}</b>
-        <span class="mono">${esc(p.addr)}${p.domain ? ' · ' + esc(p.domain) : ''}${!p.url && p.status ? ' · ' + esc(p.status) : ''}</span><p>${esc(p.tagline)}</p>${chips}</div></div>
+        <span class="mono">${esc(p.addr)}${p.domain ? ' · ' + esc(p.domain) : ''}</span>${!p.url && p.status ? `<span class="dir-status"><i aria-hidden="true"></i>${esc(p.status)}</span>` : ''}<p>${esc(p.tagline)}</p>${chips}</div></div>
         <div class="dir-actions"><button class="btn sm" data-go="${p.id}" type="button">Go there</button>${open}</div>${shops}</li>`;
     }).join('');
     const foot = $('dirFoot');
@@ -143,7 +143,7 @@ const HUD = (() => {
     return `${tab('Interactive portfolio', SITE.city)}
       ${glitchTitle('h1', 'hero', SITE.name)}
       <p class="lede">A neon city by <b>${esc(SITE.owner)}</b>, ${esc(SITE.role)}. Every lit building is one of his real apps: fly down, walk the street, step inside or open the live site.</p>
-      <div class="hint-row"><p class="hint"><span class="hint-ico" aria-hidden="true"></span>Scroll to fly down</p>
+      <div class="hint-row"><p class="hint"><span class="hint-ico" aria-hidden="true"></span><span><span class="on-mouse">Scroll</span><span class="on-touch">Swipe</span> to fly down</span></p>
         <button class="link-btn" data-dir type="button">Skip to the list</button></div>`;
   }
   function descentSheet(stage) {
@@ -155,15 +155,19 @@ const HUD = (() => {
     }[stage];
     return `${tab('On the way down', '')}${glitchTitle('h2', 'title', S[0])}<p>${esc(S[1])}</p>`;
   }
+  // Between two stops: the tab names the stop just left (the one the rail still lights), the title the next one.
   function walkSheet(next) {
     if (!next) return endSheet(null);
-    const i = APPS.indexOf(next);
-    return `${tab('Walking', i >= 0 ? `App ${i + 1} of ${APPS.length}` : 'Almost there')}${glitchTitle('h2', 'title', 'Next: ' + (next.short || next.name))}
-      <p><span data-dist>…</span> ${next.side === 0 ? 'straight ahead' : `ahead on your ${next.side < 0 ? 'left' : 'right'}`}.${next.kicker ? ` <span class="dim">${esc(next.kicker)}.</span>` : ''}</p>`;
+    const i = APPS.indexOf(next), k = STOPS.findIndex((st) => st.id === next.id);
+    const prev = k > 0 ? PLACE[STOPS[k - 1].id] : null;
+    const left = prev ? `Leaving ${prev.short || prev.name}` : 'Walking';
+    const what = [next.kicker, i >= 0 ? `app ${i + 1} of\u00a0${APPS.length}` : ''].filter(Boolean).join(' · ');
+    return `${tab(left, '')}${glitchTitle('h2', 'title', 'Next: ' + (next.short || next.name))}
+      <p><span data-dist>…</span> ${next.side === 0 ? 'straight ahead' : `ahead on your ${next.side < 0 ? 'left' : 'right'}`}.${what ? ` <span class="dim">${esc(what[0].toUpperCase() + what.slice(1))}.</span>` : ''}</p>`;
   }
   // The last stop is the closing card: who built the city and how to reach him.
   function endSheet(p) {
-    return `${tab('End of the ride', p ? 'Next app · coming soon' : '')}
+    return `${tab('End of the ride', p ? 'Next app' : '')}
       ${glitchTitle('h2', 'title', "That's the city, for now")}
       <p class="end-lede">The lot behind this card is reserved for the next app. The city is built and run by <b>${esc(SITE.owner)}</b>, ${esc(SITE.role)} in ${esc(SITE.city)}: if you need pipelines, Kubernetes or a product shipped, let's talk.</p>
       <div class="actions">${contactLinks()}</div>
@@ -172,9 +176,9 @@ const HUD = (() => {
   function placeSheet(p) {
     if (p.kind === 'lot') return endSheet(p);
     const chips = (p.chips || []).map((c) => `<span class="chip">${esc(c)}</span>`).join('');
-    const open = p.url ? `<a class="btn" href="${p.url}" target="_blank" rel="noopener">Open ${esc(p.domain)} ↗</a>`
-      : `<span class="btn off" aria-disabled="true">${esc(p.sub ? p.sub[0].toUpperCase() + p.sub.slice(1) : 'Offline')}</span>`;
-    const actions = `${open}<button class="btn-ghost" data-enter="${p.id}" type="button">Step inside</button>`;
+    const actions = p.url
+      ? `<a class="btn" href="${p.url}" target="_blank" rel="noopener">Open ${esc(p.domain)} ↗</a><button class="btn-ghost" data-enter="${p.id}" type="button">Step inside</button>`
+      : `<button class="btn" data-enter="${p.id}" type="button">Step inside</button>`;
     const shops = p.shops ? `<div class="shops"><span class="mini">Across the street · DevPops concept sites</span><div class="shop-row">${p.shops.map((id) => {
       const s = PLACE[id];
       return `<button class="shop-btn" data-enter="${id}" type="button" style="--pc:${s.color}">${esc(s.name)}</button>`;
@@ -242,6 +246,7 @@ const HUD = (() => {
     }
     let idx = 0;
     STOPS.forEach((st, i) => { if (s.p >= st.p - 0.012) idx = i; });
+    if (s.active) { const k = STOPS.findIndex((st) => st.id === s.active.id); if (k >= 0) idx = k; } // the card and the rail agree
     if (idx !== railIdx) {
       railIdx = idx;
       el.rail.querySelectorAll('button').forEach((b, i) => {
@@ -258,12 +263,13 @@ const HUD = (() => {
     if (on) {
       for (const L of labelEls) {
         const q = s.project(L.a.x, L.a.y, L.a.z, L.a.id);
-        if (!q) { L.b.style.opacity = '0'; L.b.style.pointerEvents = 'none'; continue; }
-        const under = q.y - 32 > sheetTop && q.x > sheetLeft && q.x < sheetRight; // mostly under the sheet
+        if (!q) { L.b.style.opacity = '0'; L.t.style.pointerEvents = 'none'; continue; }
+        const hw = L.hw || (L.hw = L.b.offsetWidth / 2 || 0.01); // half the tag's width: a tag reaching over the sheet's edge hides too
+        const under = q.y - 32 > sheetTop && q.x + hw > sheetLeft && q.x - hw < sheetRight;
         const fade = (L.a.street ? smooth(0.12, 0.3, s.p) * (1 - smooth(0.42, 0.52, s.p)) : 1) * smooth(topBottom + 52, topBottom + 84, q.y) * (under ? 0 : 1);
         L.b.style.transform = `translate3d(${q.x.toFixed(1)}px, ${q.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
         L.b.style.opacity = (s.labelsVis * fade).toFixed(3);
-        L.b.style.pointerEvents = s.labelsVis * fade > 0.3 ? 'auto' : 'none';
+        L.t.style.pointerEvents = s.labelsVis * fade > 0.3 ? 'auto' : 'none';
       }
     }
     // entrance scanner: corner brackets around the door and its sign
@@ -306,7 +312,7 @@ const HUD = (() => {
   function setSound(on) {
     const b = $('soundBtn');
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
-    b.textContent = on ? 'Sound on' : 'Sound off';
+    b.innerHTML = `<span><span class="snd-w">Sound </span>${on ? 'on' : 'off'}</span>`; // narrow phones show the speaker and on/off
   }
 
   function fallback() {
