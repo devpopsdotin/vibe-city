@@ -227,7 +227,7 @@ button { font: inherit; color: inherit; }
 .brand small { font: 600 12px/1 var(--f-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink); white-space: nowrap; }
 /* the visitor's weather, under the wordmark (04-weather.js; WEATHER.hud) */
 .wx {
-  position: fixed; z-index: 11; left: var(--gl); top: calc(var(--st) + 52px); margin: 0; max-width: calc(100vw - var(--gl) - var(--gr));
+  position: fixed; z-index: 11; left: var(--gl); top: calc(var(--st) + 66px); margin: 0; max-width: calc(100vw - var(--gl) - var(--gr));
   display: flex; align-items: center; gap: 7px; pointer-events: none;
   font: 600 12px/1.2 var(--f-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink);
   text-shadow: 0 1px 6px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
