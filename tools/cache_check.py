@@ -63,6 +63,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        from shoot import no_weather
+        if no_weather(self):
+            return
         # revalidate by content (ETag), as Cloudflare does; never by modification time
         if "If-Modified-Since" in self.headers:
             del self.headers["If-Modified-Since"]

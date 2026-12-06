@@ -374,7 +374,8 @@ geolocation prompt. The coordinates are rounded to 0.1° (about 11 km) before th
 and in the upstream query; nothing is stored or logged (`observability` is off in `wrangler.jsonc`, the Worker
 writes no log lines, and only the visitor's own answer carries their city name). It asks
 [Open-Meteo](https://open-meteo.com/)'s forecast API (free, no key: current weather code, precipitation, rain,
-showers, snowfall, cloud cover, wind speed, gusts and direction, `is_day`, sunrise and sunset), with a 3 s timeout,
+showers, snowfall, cloud cover, wind speed, gusts and direction, `is_day`, sunrise and sunset), with a 3 s timeout
+(a failure is answered `200 {"error": …}`, not a 5xx, so it leaves no failed request in the browser's console),
 and keeps the answer per rounded location for 15 minutes in the Cache API (on the custom domain; `workers.dev`
 previews have no Cache API, so every preview visit asks Open-Meteo). The browser keeps its own answer 10 minutes
 (`private, max-age=600`).
@@ -430,7 +431,9 @@ nonsense, is slower than 4 s (`WEATHER.timeout`), or is not there (a plain stati
 droplet, the Claude artifact), the page stays exactly as it was. Data Saver (`saveData` or `prefers-reduced-data`):
 no API call, today's look. Reduced motion: the overlay stays off until there is weather to show, then draws a still
 (a calmer, frozen rain or snow, the haze, the grade; no drops, no splashes, no lightning), redrawn only when the
-picture under it changes. `?fx=off` turns the weather off with the rain. The 3D city has no weather.
+picture under it changes. `?fx=off` turns the weather off with the rain. The 3D city has no weather. The checks'
+local server (`tools/shoot.py`) answers `/api/weather` the way the Worker does when the weather is unavailable, so
+every other check sees the page as it was; `weather_check.py` answers it itself.
 
 Config (`WEATHER` in `src/js/01-config.js`): `on`, `hud`, `day`, `api`, `timeout`, `fadeIn`.
 
