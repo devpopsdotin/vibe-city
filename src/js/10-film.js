@@ -653,6 +653,26 @@ function bootFilm() {
     ctx.fillRect(0, SH, VW, VH - SH);
   }
 
+  // The visitor's weather as a colour grade over the picture (04-weather.js): screen (lift toward fog, snow light,
+  // the blue of a storm, or day) and soft light (warmth, the day test only) on the canvas; desaturating and dimming
+  // are a CSS filter on the canvas, done by the compositor: the canvas 'saturation' and 'multiply' blends cost a
+  // throttled phone 15-30 ms a frame. Nothing with today's look.
+  let satNow = '';
+  const rgbOf = (c) => `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`;
+  function gradePass(L) {
+    const sat = (L.desat > 0.003 ? `saturate(${(1 - L.desat).toFixed(3)})` : '') + (L.dim > 0.003 ? ` brightness(${(1 - L.dim).toFixed(3)})` : '');
+    if (sat !== satNow) { satNow = sat; canvas.style.filter = sat; }
+    if (!(L.liftA > 0.003 || L.warm > 0.003)) return;
+    const W = canvas.width, Hh = canvas.height;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const pass = (op, a, fill) => { if (a <= 0.003) return; ctx.globalCompositeOperation = op; ctx.globalAlpha = Math.min(1, a); ctx.fillStyle = fill; ctx.fillRect(0, 0, W, Hh); };
+    pass('screen', L.liftA, rgbOf(L.lift));
+    pass('soft-light', L.warm, 'rgb(255,196,128)');
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
   let gseed = 1;
   const grand = () => ((gseed = (gseed * 16807) % 2147483647) / 2147483647);
   function glitchPass(g) {
@@ -704,7 +724,9 @@ function bootFilm() {
 
   // ---------- loop ----------
   let T = 0, last = performance.now(), lastP = -1, lastPT = -1, lastShown = null, fxP = 0;
-  const fx = makeWeather();
+  const fx = makeWeather((amp, delay) => Sound.thunder(amp, delay));
+  let look = Weather.TODAY, wxStarted = false;
+  Weather.onChange(() => HUD.weather(Weather.line, Weather.info()));
   const G = { next: 7 + Math.random() * 8, end: 0 };
   function frame(now) {
     requestAnimationFrame(frame);
@@ -747,6 +769,8 @@ function bootFilm() {
     if (T < G.end) glitch = Math.max(glitch, 0.3);
     if (reduceMotion) glitch *= 0.25;
     if (glitch > 0) dirty = true;
+    const L = Weather.step(dt);
+    if (L !== look) { look = L; dirty = true; Sound.weather(L); }
 
     if (NO_REVERSE.size) {
       const w = clamp(upW + (upDir > 0 ? 1 : -1) * dt / UP_FADE, 0, 1);
@@ -769,6 +793,7 @@ function bootFilm() {
       dirty = false; lastP = pS;
       lastShown = compose(pS, state.ov);
       reflectPass();
+      gradePass(look);
       glitchPass(glitch);
       if (glitch > 0.01) dirty = true;
     }
@@ -817,10 +842,12 @@ function bootFilm() {
       labelsVis: (1 - smooth(skyHold.p1 - 0.004, skyHold.p1, p)) * (state.ov ? 0 : 1),
       project, door, scan, haze: 0,
     });
-    fx.frame(dt, { alt, inside: !!state.inside || !!(state.ov && state.ov.mode !== 'out'), descending: phase === 'descent' && Math.abs(pS - fxP) > 1e-6, changed }, canvas);
+    fx.frame(dt, { alt, inside: !!state.inside || !!(state.ov && state.ov.mode !== 'out'), descending: phase === 'descent' && Math.abs(pS - fxP) > 1e-6, changed, stage: SH / VH }, canvas, look);
     fxP = pS;
     Sound.set(alt, state.inside ? state.inside.id : state.ov && state.ov.mode === 'in' ? state.ov.place.id : null, T, act ? act.id : null);
     if (!window.__vc.ready && stillImg(FILM.stops[order[0]].still)) { window.__vc.ready = true; dirty = true; }
+    // the weather is asked for once the first picture is up, never before: it never delays the city
+    if (window.__vc.ready && !wxStarted) { wxStarted = true; setTimeout(() => Weather.start(), 0); }
     if (T - lastJobsAt > 0.5) { lastJobsAt = T; nextJobs(); }
   }
   let lastJobsAt = 0, eggHeld = false;
@@ -900,7 +927,7 @@ function bootFilm() {
         set, clipSet: c ? (c.phone ? 'phone' : 'full') : null, clips: states(set === 'phone'), phone: states(true), full: states(false), loadAll: LOAD_ALL,
         stills: Object.keys(stills).filter((k) => stills[k].hi).length, total: TOTAL, dpr, stillsOnly: STILLS_ONLY,
         idle: Object.fromEntries(items.filter((h) => h.idle).map((h) => [h.id, { state: h.idle.state, w: +h.idle.w.toFixed(3), playing: h.idle.playing, t: h.idle.v ? +h.idle.v.currentTime.toFixed(2) : 0 }])),
-        fx: fx.info(), up: +upW.toFixed(3),
+        fx: fx.info(), up: +upW.toFixed(3), weather: Weather.info(),
       };
     },
   };

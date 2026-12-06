@@ -19,6 +19,9 @@ const Sound = (() => {
   const AC = window.AudioContext || window.webkitAudioContext;
   let ctx = null, master = null, on = false, man = null, manReady = Promise.resolve(), lastT = -1, lastApply = 0, errors = 0;
   const voices = {}; // name → { name, gain, w, target, buf, src, state, idleAt }
+  // the visitor's weather (04-weather.js): street rain louder or quieter, the sky wind a little stronger (and, in
+  // strong wind, still faintly there at street level); 1 / 1 / 0 is the mix as it always was
+  let wx = { rain: 1, wind: 1, floor: 0 }, thunders = 0;
 
   const readPref = () => { try { return localStorage.getItem(KEY) === '1'; } catch (e) { return false; } };
   const writePref = (v) => { try { localStorage.setItem(KEY, v ? '1' : '0'); } catch (e) { /* private mode */ } };
@@ -163,7 +166,7 @@ const Sound = (() => {
     // altitude, log scale: the sky bed is full above 300 m and silent below 30 m (street level is 1.7 m),
     // the street rain comes in from 500 m down to 15 m
     const up = (lo, hi) => clamp((Math.log10(alt + 1) - Math.log10(lo + 1)) / (Math.log10(hi + 1) - Math.log10(lo + 1)), 0, 1);
-    const split = { [SKY]: eqp(up(30, 300)), 'rain-street': eqp(1 - up(15, 500)) };
+    const split = { [SKY]: eqp(Math.max(up(30, 300), wx.floor)) * wx.wind, 'rain-street': eqp(1 - up(15, 500)) * wx.rain };
 
     const t = ctx.currentTime, apply = now - lastApply > 0.05;
     if (apply) lastApply = now;
@@ -178,13 +181,39 @@ const Sound = (() => {
     }
   }
 
+  function weather(L) { wx = { rain: L.sndRain, wind: L.sndWind, floor: L.sndWindFloor }; }
+
+  // Thunder after a lightning glow (09-fx.js): a low rumble made here, no file. Brown noise through a low-pass,
+  // a slow swell and a long tail, `delay` s after the light (the storm is a few km away). Only with sound on.
+  let rumble = null;
+  function thunder(amp, delay) {
+    if (!ctx || !on || ctx.state !== 'running') return;
+    if (!rumble) {
+      const n = Math.round(ctx.sampleRate * 4.5), b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < n; i++) { last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = last * 3.5; }
+      rumble = b;
+    }
+    const t = ctx.currentTime + delay, src = ctx.createBufferSource(), lp = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = rumble; src.playbackRate.value = 0.8 + Math.random() * 0.3;
+    lp.type = 'lowpass'; lp.frequency.value = 150; lp.Q.value = 0.4;
+    const peak = 0.55 * clamp(amp, 0, 1);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(peak, t + 0.5);
+    g.gain.setTargetAtTime(peak * 0.55, t + 0.6, 0.5);
+    g.gain.setTargetAtTime(0, t + 1.6, 0.8);
+    src.connect(lp).connect(g).connect(master);
+    src.start(t); src.stop(t + 4.4);
+    thunders++;
+  }
+
   function info() {
     return {
-      on, wanted, state: ctx ? ctx.state : 'none', errors,
+      on, wanted, state: ctx ? ctx.state : 'none', errors, wx, thunders,
       voices: Object.fromEntries(Object.values(voices).map((v) => [v.name, { state: v.state, w: +v.w.toFixed(3), gain: +v.gain.gain.value.toFixed(3) }])),
     };
   }
 
   if (wanted) arm();
-  return { toggle, set, info, get on() { return on; }, get wanted() { return wanted; } };
+  return { toggle, set, info, weather, thunder, get on() { return on; }, get wanted() { return wanted; } };
 })();

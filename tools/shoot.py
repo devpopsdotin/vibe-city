@@ -21,9 +21,29 @@ DIST = ROOT.parent / "dist"
 PAGE = None  # set by serve()
 
 
+def no_weather(handler):
+    """/api/weather is the Worker's (worker/index.js); a static server has none. Answer as the Worker does when the
+    weather is unavailable (200, {"error": ...}), so every check sees the page as it is without weather (today's
+    look) and no failed request in the console. tools/weather_check.py answers it itself."""
+    if handler.path.split("?")[0] != "/api/weather":
+        return False
+    body = b'{"v":1,"error":"weather unavailable"}'
+    handler.send_response(200)
+    handler.send_header("Content-Type", "application/json")
+    handler.send_header("Content-Length", str(len(body)))
+    handler.send_header("Cache-Control", "no-store")
+    handler.end_headers()
+    handler.wfile.write(body)
+    return True
+
+
 class _Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a):
         pass
+
+    def do_GET(self):
+        if not no_weather(self):
+            super().do_GET()
 
 
 def serve():
