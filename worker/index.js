@@ -9,7 +9,8 @@
 // upstream query, and only the visitor's own response carries the city name.
 // What: Open-Meteo's free forecast API (no key; CC BY 4.0, credited in the page's Directory), cached per rounded
 // location for 15 minutes with the Cache API (on the custom domain; workers.dev previews have no cache).
-// Fails fast (3 s upstream timeout) with a 503: the page then keeps its usual rainy night.
+// Fails fast (3 s upstream timeout). A failure is a 200 with {"error"} (not a 5xx, which every browser logs as a
+// failed request in the console); the page then keeps its usual rainy night.
 
 const TTL = 900; // s, Open-Meteo's own update interval for "current" is 15 min
 const UPSTREAM_TIMEOUT = 3000; // ms
@@ -60,13 +61,13 @@ async function weather(request, ctx) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'method' }, 405);
   const cf = request.cf || {};
   const lat = round1(cf.latitude), lon = round1(cf.longitude);
-  if (!Number.isFinite(lat) || !Number.isFinite(lon) || cf.latitude == null || cf.longitude == null) return json({ error: 'no location' }, 503);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || cf.latitude == null || cf.longitude == null) return json({ v: 1, error: 'no location' }, 200);
   try {
     const { data, cached } = await lookup(lat, lon, new URL(request.url).origin, ctx);
     // the visitor's own city name (from their own request) goes back to them only, never into the cache
     return json({ v: 1, src: 'open-meteo', city: cf.city || null, lat, lon, cached, ...data }, 200, 'private, max-age=600');
   } catch (e) {
-    return json({ error: 'weather unavailable' }, 503);
+    return json({ v: 1, error: 'weather unavailable' }, 200);
   }
 }
 
