@@ -184,7 +184,7 @@ function buildWeather(still, onFlash) {
     void main() {
       float ys = clamp((1.0 - uv.y) / stage, 0.0, 1.0);           // 0 at the top of the picture
       vec2 d = vec2((uv.x - fpos.x) * aspect, ys - fpos.y);
-      float g = flash * (exp(-dot(d, d) * 5.0) * 0.5 + 0.14 * smoothstep(0.75, 0.0, ys));
+      float g = flash * (exp(-dot(d, d) * 5.0) * 0.38 + 0.1 * smoothstep(0.75, 0.0, ys));
       gl_FragColor = vec4(vec3(0.72, 0.76, 1.0) * g, 0.0);
     }`;
 
@@ -402,8 +402,7 @@ function buildWeather(still, onFlash) {
     }
   }
 
-  // lightning: one soft pulse (and a weaker shoulder while it is still fading, never back to dark in between),
-  // at most one every 6 s; the thunder follows after the light (08-audio.js), never under reduced motion
+  // lightning: one soft pulse (rises over 0.15 s, fades over about a second, never flickers), at most one every 6 s; the thunder follows after the light (08-audio.js), never under reduced motion
   const flash = { next: 0, at: -99, x: 0.5, y: 0.2, amp: 1, count: 0 };
   const frnd = rng(5);
   function flashLevel(storm) {
@@ -416,8 +415,8 @@ function buildWeather(still, onFlash) {
     }
     const t = T - flash.at;
     if (t < 0 || t > 2) return 0;
-    const pulse = (t0, a) => { const u = t - t0; return u < 0 ? 0 : u < 0.09 ? a * (u / 0.09) : a * Math.exp(-(u - 0.09) / 0.32); };
-    return Math.min(1, pulse(0, 1) + pulse(0.2, 0.45)) * flash.amp * storm;
+    const e = t < 0.15 ? smooth(0, 0.15, t) : Math.exp(-(t - 0.15) / 0.45);
+    return e * flash.amp * storm;
   }
 
   // gusts: the slant breathes, slow, never a jump
