@@ -15,9 +15,14 @@ too), that the canvas is scaled by a whole number, that the controls work and a 
 left, that "Back to the city" returns to the street stop, reduced motion, a localStorage that throws, and
 0 console errors. The pixel effects: a hit is acted out (white frame, freeze, flare, sparks, the obstacle knocked
 away, red edges), particles stay under their cap, the way back closes an iris; with reduced motion a hit has no
-freeze, shake, flash or flare, nothing dims or flies, and the way back is immediate. Screenshots land in <outdir>. Exits non-zero on a failure.
+freeze, shake, flash or flare, nothing dims or flies, and the way back is immediate. The street: the lamp posts stand
+whole on their feet while it scrolls (read off the canvas). The menu: a destination board hung on an overhead wire with
+the real buttons laid exactly over the drawn neon ones; on a phone it hangs in the sky clear of the street, its buttons
+thumb-sized, the pads lit, and JUMP starts the run; with reduced motion the board is simply there.
+Screenshots land in <outdir>. Exits non-zero on a failure. EGG_SKIP_MARKER=1 skips the marker's timing checks (they
+need an idle machine), for working on the game itself.
 """
-import sys, pathlib, json
+import sys, os, pathlib, json
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from shoot import route, serve, launch, DIST
 from playwright.sync_api import sync_playwright
@@ -180,10 +185,52 @@ def fx_seen(page, name, calm=False):
         ok(w["max"] <= FX_MAX, f"{name}: particles stay under the cap ({w['max']} <= {FX_MAX})")
 
 
+# The lamp posts stand whole: from under the lantern down to the pavement, every row of the post's column is
+# darker than the wall beside it (the post was once cut in two, its top scrolling with the shopfronts and its foot
+# with the road). TramRun.lamps() says where the posts are; the canvas says what is drawn there.
+POLE = """() => { const c = document.querySelector('#tramRun canvas.tr-game'), g = c.getContext('2d'), W = c.width, out = [];
+  const d = g.getImageData(0, 0, W, c.height).data, lum = (x, y) => { const i = (y * W + x) * 4; return 0.3 * d[i] + 0.55 * d[i + 1] + 0.15 * d[i + 2]; };
+  const run = window.TramRun.layout().runX; // (the runner may stand in front of a post)
+  for (const L of window.TramRun.lamps()) { if (L.x < 16 || L.x > W - 16 || Math.abs(L.x - run) < 26) continue; let n = 0; const bad = [];
+    for (let y = L.head + 30; y <= L.foot; y++) { if (Math.abs(y - L.wire) <= 1) continue; n++;
+      let mn = 1e9; const side = []; for (let x = L.x - 3; x <= L.x + 3; x++) mn = Math.min(mn, lum(x, y));
+      for (let x = L.x - 14; x <= L.x + 14; x++) if (Math.abs(x - L.x) > 5) side.push(lum(x, y)); side.sort((a, b) => a - b);
+      if (mn > 0.7 * side[side.length >> 1]) bad.push(y); }
+    out.push({ x: L.x, rows: n, bad }); }
+  return out; }"""
+
+
+def poles_whole(page, name):
+    seen, bad = 0, []
+    for _ in range(8):
+        for L in page.evaluate(POLE):
+            seen += 1
+            if len(L["bad"]) >= 3:  # (a spark or a drone can pass in front of a post for a row or two)
+                bad.append(L)
+        page.wait_for_timeout(300)
+    ok(seen >= 3 and len(bad) <= 1, f"{name}: the lamp posts stand whole on their feet while the street scrolls ({seen} looks, broken: {bad[:2]})")
+
+
+def menu_drawn(page, name, phone, h):
+    """The menu is made of the game's art: a destination board hung on a wire, neon buttons drawn on the canvas with
+    the real buttons laid exactly over them; on a phone it hangs in the sky over the street, which stays in view."""
+    page.wait_for_function("window.TramRun.menu() && window.TramRun.menu().arrived", timeout=5000)
+    m = page.evaluate("window.TramRun.menu()")
+    ok(m["kind"] == "title" and m["board"] and m["board"]["wire"] < m["board"]["y"], f"{name}: the start menu is a destination board hung on an overhead wire ({m['board']})")
+    off = max(max(abs(b["css"]["x"] - b["drawnCss"]["x"]), abs(b["css"]["y"] - b["drawnCss"]["y"])) for b in m["buttons"])
+    ok(len(m["buttons"]) == 2 and off < 1.5, f"{name}: its buttons are drawn neon with the real buttons laid over them (off by {off:.2f} px)")
+    if phone:
+        ok(m["bottom"] <= m["street"] + 8 and m["pads"], f"{name}: on a phone the menu hangs in the sky (bottom {m['bottom']} above the street at {m['street']}) and the thumb pads are lit")
+        ok(all(b["css"]["h"] >= 43.5 for b in m["buttons"]), f"{name}: the menu's buttons are thumb-sized ({[round(b['css']['h']) for b in m['buttons']]})")
+    else:
+        ok(m["bottom"] < m["kerb"] - 60, f"{name}: the menu leaves the street and the runner in view (bottom {m['bottom']}, kerb {m['kerb']})")
+
+
 def play(page, name, s0):
     """The careful bot plays 160 m (obstacles can be cleared), then steers into trouble until the run ends."""
     page.evaluate(FXWATCH)
     page.evaluate(BOT)
+    poles_whole(page, name)
     h0, d0 = st(page)["hearts"], st(page)["dist"]
     page.wait_for_function(f"window.TramRun.state().dist > {d0 + 160} || window.TramRun.state().phase !== 'run'", timeout=120000)
     s1 = st(page)
@@ -272,6 +319,7 @@ def device(b, name, w, h, phone):
     phase_is(page, "title", 3000)
     ok(True, f"{name}: the ride is skippable")
     page.wait_for_timeout(600)
+    menu_drawn(page, name, phone, h)
     page.screenshot(path=str(OUT / f"{name}-3-title.png"))
     # 3. the run: one Start button; jump, slide, pause; sideways swipes and arrows do nothing
     ok(page.get_by_role("button", name="Start").is_visible() and page.locator(".tr-panel .tr-btn.go").count() == 1, f"{name}: the start screen offers one Start button")
@@ -493,9 +541,10 @@ def still_marker(b):
 
 with sync_playwright() as pw:
     b = launch(pw)
-    for sz in SIZES:
-        findable(b, *sz)
-    still_marker(b)
+    if not os.environ.get("EGG_SKIP_MARKER"):  # (the marker's timings need an idle machine)
+        for sz in SIZES:
+            findable(b, *sz)
+        still_marker(b)
     device(b, "desk", 1440, 900, False)
     device(b, "phone", 412, 915, True)
     # deep link, played through on its own: the ride ends by itself, the run ends, back to the street
@@ -528,6 +577,8 @@ with sync_playwright() as pw:
     ctx, page = deep(b, "reduced", 1280, 800, False, reduced=True)
     phase_is(page, "title", 20000)
     ok(page.locator(".tr-ride").count() == 0, "reduced motion skips the animated ride and offers the game")
+    m = page.evaluate("window.TramRun.menu()")
+    ok(m and m["arrived"], "reduced motion: the menu's board is simply there (nothing rides in, rolls or sparks)")
     # reduced motion in play: calm effects, and the run still ends the same way
     page.keyboard.press("Enter"); phase_is(page, "run", 3000)
     page.evaluate(FXWATCH)
@@ -542,7 +593,10 @@ with sync_playwright() as pw:
     # a localStorage that throws: the game still runs and ends
     ctx, page = deep(b, "nostore", 412, 915, True, broken_storage=True)
     phase_is(page, "title", 20000)
-    page.locator(".tr-btn.go").tap(); phase_is(page, "run", 3000)
+    page.wait_for_function("window.TramRun.pads().length === 2", timeout=5000)
+    jp = [p for p in page.evaluate("window.TramRun.pads()") if p["act"] == "jump"][0]
+    page.touchscreen.tap(jp["x"], jp["y"]); phase_is(page, "run", 3000)
+    ok(True, "phone: on the start screen the lit JUMP pad starts the run")
     end_run(page)
     ok(st(page)["best"] == 0, "a localStorage that throws: the run ends without errors (best not kept)")
     ctx.close()

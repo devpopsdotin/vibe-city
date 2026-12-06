@@ -46,7 +46,7 @@
   const GLYPHS = {
     A: '010101111101101', B: '110101110101110', C: '011100100100011', D: '110101101101110', E: '111100110100111',
     F: '111100110100100', G: '011100101101011', H: '101101111101101', I: '11111', J: '001001001101010',
-    K: '101101110101101', L: '100100100100111', M: '1000111011101011000110001', N: '10011101101110011001',
+    K: '101101110101101', L: '100100100100111', M: '1000111011101011000110001', N: '1000111001101011001110001',
     O: '010101101101010', P: '110101110100100', Q: '010101101110011', R: '110101110101101', S: '011100010001110',
     T: '111010010010010', U: '101101101101111', V: '101101101010010', W: '1000110001101011101110001', X: '101101010101101',
     Y: '101101010010010', Z: '111001010100111',
@@ -119,21 +119,12 @@
 .tr-hud > * { pointer-events: auto; }
 .tr-tools { display: flex; gap: 6px; }
 .tr-tools .tr-btn { padding: 7px 9px; font-size: 11px; }
-.tr-card { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; padding: 16px; background: rgba(7,6,13,.4); }
+.tr-card { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
 .tr-card[hidden] { display: none; }
-.tr-panel { width: min(100%, 430px); display: grid; gap: 12px; padding: 20px 18px 18px; background: #0d0a1a; border: 2px solid #f2f0f7;
-  box-shadow: 6px 6px 0 rgba(7,6,13,.85), inset 0 0 0 2px #2a1f4a; }
-.tr-kick { margin: 0; font: 700 11px/1.2 "JetBrains Mono", monospace; letter-spacing: .16em; text-transform: uppercase; color: #ffd98a; }
-.tr-title { margin: 0; line-height: 0; }
-.tr-title canvas { height: calc(var(--px, 6) * 7px); width: auto; max-width: 100%; }
-.tr-lede { margin: 0; color: #cfc9e6; font-size: 13px; line-height: 1.5; }
-.tr-keys { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 12px; color: #a09bb8; }
-.tr-keys kbd { font: 700 11px/1.6 "JetBrains Mono", monospace; color: #f2f0f7; white-space: nowrap; }
-.tr-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.tr-stats div { display: grid; gap: 6px; padding: 8px 10px; background: #160f2c; border: 2px solid #2a1f4a; }
-.tr-stats span { font: 700 10px/1 "JetBrains Mono", monospace; letter-spacing: .12em; text-transform: uppercase; color: #a09bb8; }
-.tr-stats canvas { height: 21px; width: auto; }
-.tr-acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+.tr-card .tr-btn { position: absolute; pointer-events: auto; margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; color: transparent;
+  font-size: 1px; overflow: hidden; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.tr-card .tr-btn:focus-visible { outline: none; }
+.tr-card .tr-btn:active { transform: none; box-shadow: none; }
 .tr-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .trun .touch-only { display: none; }
 .trun .key-only { display: contents; }
@@ -176,18 +167,27 @@
     if (flip) { g2.save(); g2.translate(dx + r[2], dy); g2.scale(-1, 1); g2.drawImage(at.img, r[0], r[1], r[2], r[3], 0, 0, r[2], r[3]); g2.restore(); }
     else g2.drawImage(at.img, r[0], r[1], r[2], r[3], dx, dy, r[2], r[3]);
   }
-  // falling rain in whole pixels
   let rain = [];
-  function drawRain(g2, dt, k, slant) {
+  // falling rain in whole pixels; lit lamps ([{ x, y, r }]) light the drops that fall through their halo
+  function drawRain(g2, dt, k, slant, lit) {
     const n = Math.round(W * H / 900 * (k || 1));
     while (rain.length < n) rain.push({ x: Math.random() * (W + 40), y: Math.random() * H, v: 260 + Math.random() * 220, l: 3 + ((Math.random() * 4) | 0) });
     if (rain.length > n) rain.length = n;
     g2.fillStyle = 'rgba(190,180,255,.32)';
+    let warm = null;
     for (const d of rain) {
       d.y += d.v * dt; d.x -= d.v * dt * (slant || 0.18);
       if (d.y > H) { d.y = -6; d.x = Math.random() * (W + 40); }
       const x = Math.round(d.x), y = Math.round(d.y);
+      if (lit && lit.length) {
+        const L = lit.find((q) => (x - q.x) * (x - q.x) + (y - q.y) * (y - q.y) < q.r * q.r);
+        if (L) { (warm || (warm = [])).push(x, y, d.l, (x - L.x) * (x - L.x) + (y - L.y) * (y - L.y) < L.r * L.r * 0.3); continue; }
+      }
       g2.fillRect(x, y, 1, d.l); g2.fillRect(x + 1, y - 2, 1, 2);
+    }
+    if (warm) for (let i = 0; i < warm.length; i += 4) {
+      g2.fillStyle = warm[i + 3] ? '#fff3c4' : '#ffb85c';
+      g2.fillRect(warm[i], warm[i + 1], 1, warm[i + 2]); g2.fillRect(warm[i] + 1, warm[i + 1] - 2, 1, 2);
     }
   }
   const KIT = { clamp, lerp, rng, font, icon, loadImg, loadAtlas, spr, drawRain, get C() { return C; }, get cfg() { return cfg; } };
@@ -292,6 +292,7 @@
     cv.style.left = Math.round((vw - cssW) / 2) + 'px';
     g.imageSmoothingEnabled = false;
     if (M) M.resize(W, H, { portrait, scale: SC, dpr: DPR });
+    if (M && MN.kind) menuLayout();
   }
 
   // ---------- HUD, drawn on the canvas in the pixel font ----------
@@ -311,7 +312,7 @@
     M.fx.drawHud(g);
   }
 
-  function render(dt) {
+  function render(dt, rdt) {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.imageSmoothingEnabled = false;
     // the shake after a hit: a kick that rings down (reduced motion never shakes)
@@ -322,6 +323,7 @@
     M.render(g, S, dt, phase);
     g.setTransform(1, 0, 0, 1, 0, 0);
     M.fx.drawScreen(g);
+    menuDraw(g, rdt == null ? dt : rdt);
     if (phase === 'run' || phase === 'paused' || (phase === 'over' && !S.attract)) drawHud();
   }
 
@@ -710,28 +712,117 @@
     return fx;
   }
 
-  // ---------- the street: the side view of Bulevardul Vibe, drawn from px/side-*.png ----------
-  // Parallax: far sky and skyline, the shopfronts (the city's app names on their blank neon signs), the
-  // pavement and rails. A tram passes on the far rail. Art sliced from ai/egg/pixel/ by tools/egg_pixel.py.
+  // ---------- one palette for everything the game draws in code ----------
+  // The night's colours, taken from the street's art: inks and violets for the wet stone, ambers for the lamps,
+  // the neon pinks and cyans of the signs. Reflections, the road, the lamps' light, the wire, the menus: all of it
+  // is drawn in these and nothing else, one logical pixel at a time.
+  const PAL = {
+    ink: '#07060d', night: '#0d0a1a', deep: '#140f26', dusk: '#1c1533', violet: '#261c44', plum: '#33265a', iris: '#463572',
+    lav: '#5d4890', lilac: '#7b64ad', mist: '#a08cd0', pale: '#cfc2f0', paper: '#f2f0f7', white: '#ffffff',
+    ember: '#3a2010', rust: '#7a3e18', amber: '#c97a2a', gold: '#ffb85c', sun: '#ffd98a', cream: '#fff3c4',
+    wine: '#4a1036', berry: '#a01e6c', pink: '#ff2a8a', rose: '#ff7cc8', blush: '#ffd0e6',
+    sea: '#0d3040', teal: '#1f6f86', cyan2: '#2a8fb0', cyan: '#7cf3ff', ice: '#c9f8ff', red: '#c9281f', brick: '#4a1712',
+  };
+  const hex3 = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  const PALRGB = Object.values(PAL).map(hex3);
+  const palMemo = new Map();
+  function nearest(r, gg, b) { // the palette colour closest to r, g, b (weighted for the eye)
+    r = clamp(r | 0, 0, 255); gg = clamp(gg | 0, 0, 255); b = clamp(b | 0, 0, 255);
+    const key = ((r >> 2) << 12) | ((gg >> 2) << 6) | (b >> 2);
+    let c = palMemo.get(key);
+    if (!c) {
+      let bd = Infinity;
+      for (const p of PALRGB) { const dr = r - p[0], dg = gg - p[1], db = b - p[2], d = 2 * dr * dr + 4 * dg * dg + 3 * db * db; if (d < bd) { bd = d; c = p; } }
+      palMemo.set(key, c);
+    }
+    return c;
+  }
+  const mk = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, w); c.height = Math.max(1, h); return c; };
+  function pixels(src, w, h) { const c = mk(w, h), cg = c.getContext('2d', { willReadFrequently: true }); cg.drawImage(src, 0, 0); return cg.getImageData(0, 0, w, h); }
+  // A wet surface's reflection of `src`, baked once: mirrored about its bottom row, squashed (every `step`-th row),
+  // each pixel darkened into the palette. Only what is lit reflects: a pixel shows when it is brighter than row j's
+  // threshold (1 - alphaOf(j)), so lit windows, neon and lamps come through as solid runs and the stone between
+  // them stays the road's own; with `lines`, rows further than a few pixels from the kerb alternate with bare
+  // stone, so the reflection lies on the water in lines, the way still wet stone breaks it up.
+  function mirror(src, srcRows, rowsOut, step, alphaOf, gain, lines) {
+    const w = src.width, sd = pixels(src, w, srcRows).data, c = mk(w, rowsOut), cg = c.getContext('2d'), out = cg.createImageData(w, rowsOut), od = out.data;
+    for (let j = 0; j < rowsOut; j++) {
+      const sy = srcRows - 1 - Math.floor(j * step);
+      if (sy < 0) break;
+      const a = alphaOf(j) * (gain || 1);
+      if (lines && j > 3 && j % 2) continue;
+      for (let x = 0; x < w; x++) {
+        const i = (sy * w + x) * 4;
+        if (sd[i + 3] < 128) continue;
+        const r = sd[i], gg = sd[i + 1], b = sd[i + 2], l = (0.3 * r + 0.55 * gg + 0.15 * b) / 255;
+        const lit = clamp((l - 0.25) / 0.5, 0, 1); // only what is lit reflects: stone and shadow stay the road's
+        if (lit <= 1 - a && !(lit > 1 - a * 1.25 && dith(x, j, 0.5))) continue; // a dithered pixel only at the edge of a run
+        const k = 0.5 + 0.4 * l, p = nearest(r * k + 4, gg * k + 3, b * k + 14), o = (j * w + x) * 4;
+        od[o] = p[0]; od[o + 1] = p[1]; od[o + 2] = p[2]; od[o + 3] = 255;
+      }
+    }
+    cg.putImageData(out, 0, 0);
+    return c;
+  }
+  // a darkened copy of the sprite sheet in the palette, every other row left out (the sprites' reflections, lying
+  // on the water in lines like the street's; flipped when drawn)
+  function darkCopy(img) {
+    const w = img.width, h = img.height, d = pixels(img, w, h), px = d.data, c = mk(w, h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      if (px[i + 3] < 128 || y % 2) { px[i + 3] = 0; continue; }
+      const lit = (0.3 * px[i] + 0.55 * px[i + 1] + 0.15 * px[i + 2]) / 255, k = 0.35 + 0.45 * lit, p = nearest(px[i] * k + 4, px[i + 1] * k + 3, px[i + 2] * k + 16);
+      px[i] = p[0]; px[i + 1] = p[1]; px[i + 2] = p[2]; px[i + 3] = 255;
+    }
+    c.getContext('2d').putImageData(d, 0, 0);
+    return c;
+  }
+  // light, as dithered palette pixels added on top: a round halo, an ellipse pool, a cone. v(x, y) in 0..1
+  function lightImg(w, h, v, ramp) {
+    const c = mk(w, h), cg = c.getContext('2d');
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const k = v(x + 0.5, y + 0.5);
+      if (k <= 0 || !dith(x, y, Math.min(1, k * 1.5))) continue;
+      cg.fillStyle = ramp[Math.min(ramp.length - 1, Math.floor(k * ramp.length))];
+      cg.fillRect(x, y, 1, 1);
+    }
+    return c;
+  }
+  const halo = (r, ramp) => lightImg(r * 2, r * 2, (x, y) => { const d = Math.hypot(x - r, y - r) / r; return d < 1 ? Math.pow(1 - d, 1.8) : 0; }, ramp);
+
+  // ---------- the street: the side view of Bulevardul Vibe ----------
+  // Built in layers, far to near, each one scrolling at its own speed:
+  //   far sky and skyline (0.1) · shopfronts with the apps' names on their neon signs, and the pavement with its
+  //   lamp posts (0.55: a lamp post and its foot are always in the same layer) · the lamps' halos in the rain and
+  //   their pools of light · the overhead wire (1) · the wet road (1), and on it, in six layers: the stone (darker
+  //   far off, lighter near, where it mirrors the sky), the shopfronts mirrored (squashed, rows shifted by whole
+  //   pixels as the water moves), the lamps' long broken reflections, the gutter's shallow edge with water lapping,
+  //   ripples where the rain lands, glints · the tram on the far rail with its reflection and headlight · the things
+  //   on the near rail with their lights and reflections · the runner · rain, lit where it falls through a halo.
+  // Art: px/side-*.png, sliced from ai/egg/pixel/ by tools/egg_pixel.py; everything else here is drawn in code.
   function makeScene(K) {
     const { clamp, font, spr } = K;
     const ART_H = 304, GROUND = 284, FAR_RAIL = 272; // scene rows: the runner's feet, the far rail
-    const FACADE_H = 241; // the facade layer's height; the ground layer starts there
+    const FACADE_H = 241; // the facade layer's height; the pavement (ground rows 0-11) goes on under it
+    const PAVE = 12, KERB = FACADE_H + PAVE, WATER = KERB + 5; // kerb face rows 253-257, the wet road from 258
+    const WIRE = FAR_RAIL - 66; // the overhead contact wire, at the tram's pantograph
     // blank neon sign frames in side-facade.png (inner dark area: x, y, w, h), measured by tools/egg_pixel.py
     const SIGNS = [[102, 168, 48, 8], [241, 165, 58, 10], [377, 168, 48, 8], [512, 168, 54, 8]];
+    const LAMPS = [[63, 160], [338, 160]]; // the lamp posts' lanterns in the facade strip (x, y)
     const P = { far: 0.1, facade: 0.55, ground: 1 }; // parallax
     const YPX = 44; // pixels per metre of jump height
-    let at, far, facade, ground, W = 0, H = 0, top = 0, runX = 0, PXM = 16, portrait = false;
-    let skyTop = [18, 11, 38], names = [], tram = null, tramWait = 6, anim = 0, lastD = 0;
-    const fx = makeFx(K, !!K.C.reduceMotion);
+    const calm = !!K.C.reduceMotion;
+    let at, atDark, far, facade, front, road, refl, reflHi, tramRefl, cat, hal, halS, pool, beam, cone, W = 0, H = 0, top = 0, runX = 0, PXM = 16, portrait = false;
+    let skyTop = [18, 11, 38], names = [], tram = null, tramWait = 6, anim = 0, lastD = 0, T = 0;
+    const fx = makeFx(K, calm);
     let padH = 0, pads = [], sky = null, lastJ = 0, lastS = 0;
     const press = { jump: 0, slide: 0 };
+    const ripples = [], glints = [], lit = [];
+    const R = Math.random;
 
     function avgRow(img, y) {
-      const c = document.createElement('canvas'); c.width = img.width; c.height = 1;
-      const cg = c.getContext('2d'); cg.drawImage(img, 0, -y);
-      const d = cg.getImageData(0, 0, img.width, 1).data; let r = 0, g = 0, b = 0, n = 0;
-      for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
+      const d = pixels(img, img.width, y + 1).data; let r = 0, g = 0, b = 0, n = 0;
+      for (let i = y * img.width * 4; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }
       return [(r / n) | 0, (g / n) | 0, (b / n) | 0];
     }
 
@@ -739,15 +830,32 @@
       behind: 12, // metres of world kept behind the runner (things scroll off the left edge)
       fx,
       async load() {
+        let ground;
         [at, far, facade, ground] = await Promise.all([K.loadAtlas('px/side-sprites'), K.loadImg('px/side-far.png'), K.loadImg('px/side-facade.png'), K.loadImg('px/side-ground.png')]);
         try { skyTop = avgRow(far, 0); } catch (e) { /* keep the default */ }
         names = (K.C.signs || []).filter((s) => s && s.name).map((s) => ({ text: String(s.name), color: s.color || '#7cf3ff' }));
+        // the street front: the facade and, under it, the pavement the lamp posts stand on, one layer
+        front = mk(facade.width, KERB); const fg = front.getContext('2d');
+        fg.drawImage(facade, 0, 0); fg.drawImage(ground, 0, 0, ground.width, PAVE, 0, FACADE_H, ground.width, PAVE);
+        road = buildRoad(512, ART_H - KERB + 160);
+        // the reflections: strong just past the kerb, thinning towards the viewer; the puddles mirror more
+        refl = mirror(front, KERB - 10, 122, 2, (j) => (j < 46 ? lerp(0.75, 0.45, j / 46) : lerp(0.45, 0.2, Math.min(1, (j - 46) / 76))), 1, true);
+        reflHi = mirror(front, KERB - 10, 122, 2, () => 0.85);
+        const tr = at.rects.tram[0], tc = mk(tr[2], tr[3]); tc.getContext('2d').drawImage(at.img, tr[0], tr[1], tr[2], tr[3], 0, 0, tr[2], tr[3]);
+        tramRefl = mirror(tc, tr[3], 34, 2, (j) => 0.8 - j * 0.015, 1, true);
+        atDark = { img: darkCopy(at.img), rects: at.rects };
+        cat = buildWire(96);
+        hal = halo(28, [PAL.ember, PAL.rust, PAL.amber, PAL.gold]);
+        halS = { gold: halo(8, [PAL.ember, PAL.rust, PAL.amber, PAL.gold]), red: halo(7, [PAL.brick, PAL.red, PAL.rose]), pink: halo(7, [PAL.wine, PAL.berry, PAL.rose]), cyan: halo(7, [PAL.sea, PAL.teal, PAL.cyan2]) };
+        pool = lightImg(64, 16, (x, y) => { const u = (x - 32) / 32, v = (y - 2) / 13; return v < 0 ? 0 : Math.max(0, 1 - u * u - v * v) * 0.45; }, [PAL.ember, PAL.ember, PAL.rust]);
+        beam = lightImg(72, 9, (x, y) => { const u = x / 72, half = 1 + u * 4, d = Math.abs(y - 4.5) / half; return d < 1 ? (1 - u) * (1 - d) * 0.8 : 0; }, [PAL.ember, PAL.rust, PAL.amber, PAL.sun]);
+        cone = lightImg(28, 32, (x, y) => { const half = 2 + (y / 32) * 12, d = Math.abs(x - 14) / half; return d < 1 ? (1 - d) * (0.25 + 0.35 * (y / 32)) : 0; }, [PAL.brick, PAL.red]);
       },
       resize(w, h, o) {
         W = w; H = h; portrait = o.portrait;
         // The art is 304 rows. Landscape: the street sits on the bottom edge (a short screen loses a little sky).
-        // Portrait phone, top to bottom: the night sky going on up (HUD in it), the street, then the kerb and a
-        // JUMP / SLIDE pad for the thumbs, like a handheld.
+        // Portrait phone, top to bottom: the night sky going on up (HUD and menus in it), the street, then the
+        // wet road going on under the thumbs with a JUMP and a SLIDE pad on it, like a handheld.
         padH = portrait ? clamp(Math.round(H * 0.24), 70, 150) : 0;
         if (portrait && H - padH - ART_H < 40) padH = Math.max(0, H - ART_H - 40);
         top = H - padH - ART_H;
@@ -758,12 +866,12 @@
         pads = [];
         if (padH >= 50) {
           const m = 8, gap = 8, ph = Math.min(64, padH - 28), py = H - padH + 6 + Math.round((padH - 6 - ph) / 2), pw = Math.floor((W - 2 * m - gap) / 2);
-          pads = [{ act: 'jump', x: m, y: py, w: pw, h: ph, label: 'JUMP', col: '#ff2a8a' }, { act: 'slide', x: m + pw + gap, y: py, w: pw, h: ph, label: 'SLIDE', col: '#7cf3ff' }];
+          pads = [{ act: 'jump', x: m, y: py, w: pw, h: ph, label: 'JUMP', col: PAL.pink, dim: PAL.wine }, { act: 'slide', x: m + pw + gap, y: py, w: pw, h: ph, label: 'SLIDE', col: PAL.cyan, dim: PAL.sea }];
         }
       },
       padRects: () => pads,
-    padAt(x, y) { const p = pads.find((q) => x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h); return p ? p.act : null; },
-    reset(S) { fx.reset(); lastD = S.dist; lastJ = S.jumps; lastS = S.slides; tram = null; tramWait = S.attract ? 1 : 8; S.nextRow = 26; },
+      padAt(x, y) { const p = pads.find((q) => x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h); return p ? p.act : null; },
+      reset(S) { fx.reset(); lastD = S.dist; lastJ = S.jumps; lastS = S.slides; tram = null; tramWait = S.attract ? 1 : 8; S.nextRow = 26; ripples.length = glints.length = 0; },
       spawn(S) {
         const ahead = (W - runX) / PXM + 14;
         while (S.nextRow < S.dist + ahead) {
@@ -781,6 +889,7 @@
       },
       step(S, dt) {
         anim += dt * Math.max(5, S.speed) * 1.2;
+        T += dt;
         // a tram on the far rail: it overtakes, or comes the other way
         if (!tram) {
           tramWait -= dt;
@@ -792,18 +901,28 @@
           // its pantograph arcs on the overhead wire now and then
           else if (dt > 0 && Math.random() < dt * 1.3) {
             const px = Math.round(tram.x + (tram.over ? 1 : -1) * PANTO[0]);
-            if (px > -4 && px < W + 4) fx.wire(px, top + FAR_RAIL - PANTO[1], rel * PXM * 0.9, top + FAR_RAIL - 2);
+            if (px > -4 && px < W + 4) fx.wire(px, top + WIRE, rel * PXM * 0.9, top + FAR_RAIL - 2);
           }
         }
         if (S.jumps !== lastJ) { lastJ = S.jumps; press.jump = 0.18; }
         if (S.slides !== lastS) { lastS = S.slides; press.slide = 0.18; }
         press.jump = Math.max(0, press.jump - dt); press.slide = Math.max(0, press.slide - dt);
         // effects: the street moved under them; spray while sliding; rain landing; speed lines once it is quick
-        fx.scroll((S.dist - lastD) * PXM); lastD = S.dist;
+        const moved = (S.dist - lastD) * PXM;
+        fx.scroll(moved); lastD = S.dist;
+        for (const r of ripples) r.x -= moved;
         fx.update(dt);
         if (dt > 0) {
           if (S.slide > 0 && S.y <= 0 && !S.attract) fx.slide(runX, dt);
-          fx.rain(dt, top + FACADE_H + 12, top + ART_H - 2, W * 0.14);
+          fx.rain(dt, top + WATER + 2, H - 2, W * 0.14);
+          // ripples where drops land on the wet road (a few, slow, with reduced motion too)
+          let n = dt * W * (calm ? 0.012 : 0.05) * (1 + padH / 120);
+          while (n > 0) { if (R() < n && ripples.length < 40) ripples.push({ x: R() * W, y: top + WATER + 3 + Math.floor(R() * (H - top - WATER - 4)), t: 0 }); n -= 1; }
+          for (let i = ripples.length - 1; i >= 0; i--) if ((ripples[i].t += dt) > 0.6) ripples.splice(i, 1);
+          if (!calm) { // glints: a light's reflection catches for a moment
+            if (R() < dt * 5 && lit.length) { const L = lit[(R() * lit.length) | 0]; glints.push({ x: L.x + Math.round((R() - 0.5) * 4), y: top + WATER + 2 + Math.floor(R() * 40), t: 0 }); }
+            for (let i = glints.length - 1; i >= 0; i--) if ((glints[i].t += dt) > 0.16) glints.splice(i, 1);
+          }
           const G = K.cfg.game;
           if (!S.attract && S.over <= 0) fx.speed(dt, (S.speed - G.startSpeed - 4) / (G.maxSpeed - G.startSpeed - 4), top + 120, top + GROUND - 8, S.speed * PXM);
         }
@@ -813,7 +932,7 @@
         if (kind === 'jump') fx.jump(runX);
         else if (kind === 'land') fx.land(runX, v > 10);
         else if (kind === 'spark') fx.spark(Math.round(runX + (e.z - S.dist) * PXM), top + sparkY(e));
-        else if (kind === 'splash') fx.splash(runX + 4);
+        else if (kind === 'splash') { fx.splash(runX + 4); for (let i = 0; i < 3; i++) ripples.push({ x: runX + 4 + (i - 1) * 9, y: feet + 1, t: -i * 0.1 }); }
         else if (kind === 'pass') fx.pass(runX, feet - 24);
         else if (kind === 'start') fx.start(runX);
         else if (kind === 'best') fx.best();
@@ -824,34 +943,202 @@
         }
       },
       render(g, S, dt, phase) {
-        const cam = S.dist * PXM;
-        // sky above the art (tall screens), then the far layer
+        const cam = S.dist * PXM, camF = cam * P.facade, t = calm ? 0 : T;
+        // far: the sky above the art (tall screens), the sky and skyline
         if (sky) g.drawImage(sky, 0, 0);
         tile(g, far, cam * P.far, top);
-        tile(g, facade, cam * P.facade, top);
-        drawSigns(g, cam * P.facade, S.t);
-        tile(g, ground, cam * P.ground, top + FACADE_H);
-        if (tram) spr(g, at, 'tram', 0, Math.round(tram.x), top + FAR_RAIL, !tram.over);
+        // the street front: shopfronts, signs, pavement, lamp posts (one layer, so a post never parts from its foot)
+        tile(g, front, camF, top);
+        drawSigns(g, camF, S.t);
+        lampsLight(g, camF);
+        // the wet road and everything on it
+        tile(g, road, cam, top + KERB, Math.min(road.height, H - top - KERB));
+        drawWater(g, cam, camF, t);
+        drawWire(g, cam);
+        if (tram) drawTram(g);
         fx.drawBack(g, at);
         // things on the rail, then the runner (and their reflections on the wet street)
         for (const e of S.ents) {
           if (e.hit && e.type !== 'puddle') continue;
           const x = Math.round(runX + (e.z - S.dist) * PXM);
           if (x < -60 || x > W + 60) continue;
-          drawEnt(g, e, x, S.t);
+          drawEnt(g, e, x, S.t, camF);
         }
         if (!(S.invuln > 0 && S.hitT <= 0 && Math.floor(S.t * 10) % 2)) drawRunner(g, S, phase);
         fx.draw(g);
-        K.drawRain(g, dt, 1, S.attract ? 0.18 : 0.18 + clamp((S.speed - 12) / 17, 0, 1) * 0.2);
-        if (padH > 0) drawDeck(g, cam, phase);
+        K.drawRain(g, dt, 1, S.attract ? 0.18 : 0.18 + clamp((S.speed - 12) / 17, 0, 1) * 0.2, lit);
+        if (padH > 0) drawDeck(g, phase);
       },
-      layout: () => ({ runX, ground: top + GROUND, pxm: PXM }),
+      // the lamp posts on screen: lantern x, y and the row their foot stands on (tools/egg_check.py)
+      lamps: () => lit.map((L) => ({ x: L.x, head: L.y, foot: top + KERB - 2, wire: top + WIRE })),
+      layout: () => ({ runX, ground: top + GROUND, pxm: PXM, top, wire: top + WIRE, kerb: top + KERB, padH, W, H, portrait }),
+      PAL,
     };
+
+    // ----- the road, drawn once: kerb face, gutter, granite setts in rows that grow towards the viewer, two rails
+    // set in flat strips. Wet stone is dark: far rows darker, near rows a shade lighter (they mirror the sky).
+    function buildRoad(w, h) {
+      const c = mk(w, h), cg = c.getContext('2d'), r = K.rng(1905);
+      const put = (col, x, y, ww, hh) => { cg.fillStyle = col; cg.fillRect(x, y, ww || 1, hh || 1); };
+      put(PAL.night, 0, 0, w, h);
+      // kerb face (rows 0-4): granite blocks, joints every 24 px, a wet lip at the bottom
+      put(PAL.violet, 0, 0, w, 4); put(PAL.plum, 0, 0, w, 1); put(PAL.dusk, 0, 3, w, 1); put(PAL.ink, 0, 4, w, 1);
+      for (let x = 0; x < w; x += 24) { put(PAL.dusk, x, 0, 1, 4); if (r() < 0.6) put(PAL.iris, x + 3 + ((r() * 14) | 0), 1, 2, 1); }
+      // gutter (rows 5-6): a channel of water along the kerb, the kerb's dark reflection in it
+      put(PAL.deep, 0, 5, w, 2);
+      const rail = (y) => { // a grooved tram rail in a flat strip: edge, polished head, groove, edge
+        put(PAL.dusk, 0, y - 1, w, 1); put(PAL.lilac, 0, y, w, 1); put(PAL.ink, 0, y + 1, w, 1); put(PAL.violet, 0, y + 2, w, 1);
+        for (let x = 0; x < w; x += 9 + ((r() * 14) | 0)) put(PAL.pale, x, y, 2 + ((r() * 4) | 0), 1); // the head catching the neon
+      };
+      const rails = [FAR_RAIL - 1 - KERB, GROUND - 2 - KERB]; // rail heads (scene rows 271, 282)
+      const busy = (y) => rails.some((ry) => y >= ry - 1 && y <= ry + 2);
+      let y = 7, band = 0;
+      while (y < h) {
+        if (busy(y)) { y++; continue; }
+        let bh = clamp(2 + Math.floor((y - 7) / 9), 2, 9);
+        for (const ry of rails) if (y < ry - 1 && y + bh > ry - 1) bh = ry - 1 - y; // stop at the rail strip
+        const n = Math.max(1, Math.round(w / (bh * 2.4 + 2))), sw = w / n, off = band % 2 ? sw / 2 : 0;
+        const near = clamp((y - 7) / 60, 0, 1);
+        for (let i = 0; i < n; i++) {
+          const x0 = Math.round(i * sw + off), x1 = Math.round((i + 1) * sw + off), ww = x1 - x0 - 1;
+          const k = r(), base = k < 0.12 ? PAL.deep : k < 0.55 + near * 0.2 ? PAL.dusk : PAL.violet;
+          for (const xx of [x0, x0 - w]) {
+            put(base, xx + 1, y, ww, bh - 1);
+            // wet sheen on the top edge, and a darker lower half when the sett is big enough to show it
+            if (bh >= 3 && ww > 3) { const a = 1 + ((r() * ww * 0.4) | 0), b = Math.max(a + 1, ww - 1 - ((r() * ww * 0.3) | 0)); put(near > 0.35 && r() < 0.5 ? PAL.iris : PAL.plum, xx + a, y, b - a, 1); }
+            if (bh >= 5) put(PAL.deep, xx + 1, y + bh - 2, ww, 1);
+            put(PAL.ink, xx, y, 1, bh); put(PAL.night, xx + 1, y + bh - 1, ww, 1);
+          }
+        }
+        y += bh; band++;
+      }
+      for (const ry of rails) rail(ry);
+      return c;
+    }
+    // the overhead line: the contact wire, a glint along it, a hanger's insulator and its span wire every span
+    function buildWire(span) {
+      const c = mk(span, 10), cg = c.getContext('2d'), put = (col, x, y, w) => { cg.fillStyle = col; cg.fillRect(x, y, w || 1, 1); };
+      put(PAL.ink, 0, 8, span); put(PAL.iris, 0, 9, span);
+      for (let x = 5; x < span; x += 11) put(PAL.lav, x, 8, 2);
+      for (let y = 0; y < 7; y++) put(PAL.ink, 2 + Math.floor((7 - y) / 2), y); // the span wire, up to the facade
+      put(PAL.mist, 1, 6, 3); put(PAL.lilac, 1, 7, 3); // the insulator
+      return c;
+    }
+    function drawWire(g, cam) { tile(g, cat, cam, top + WIRE - 8); }
+
+    // ----- the lamps: a halo in the rain round each lantern, a pool of light on the pavement under it
+    function lampsLight(g, camF) {
+      lit.length = 0;
+      const w = front.width, k0 = Math.floor(camF / w) - 1, k1 = Math.floor((camF + W) / w) + 1;
+      g.globalCompositeOperation = 'lighter';
+      for (let k = k0; k <= k1; k++) for (const [lx, ly] of LAMPS) {
+        const x = Math.round(k * w + lx - camF);
+        if (x < -40 || x > W + 40) continue;
+        g.drawImage(hal, x - 28, top + ly - 28);
+        g.drawImage(pool, x - 32, top + KERB - 14);
+        lit.push({ x, y: top + ly, r: 26 });
+      }
+      g.globalCompositeOperation = 'source-over';
+    }
+
+    // ----- the wet road, layer by layer (after the stone itself, drawn as the road tile)
+    // how far reflected row j is shifted, in whole pixels: the water moves, more as it comes nearer
+    const wave = (j, t) => Math.round(Math.sin(j * 0.55 + t * 2.6) * (0.35 + j * 0.028) + Math.sin(j * 1.9 - t * 1.4) * 0.45);
+    function drawWater(g, cam, camF, t) {
+      const y0 = top + WATER, rows = Math.min(refl.height, H - y0);
+      // 2. the street front mirrored: squashed, rows shifted by whole pixels (runs of rows with the same shift
+      // go in one draw)
+      let j = 0;
+      while (j < rows) {
+        const dx = wave(j, t); let n = 1;
+        while (j + n < rows && wave(j + n, t) === dx) n++;
+        tileRows(g, refl, camF - dx, j, n, y0 + j);
+        j += n;
+      }
+      // the neon names on the signs, as smears of their colour
+      if (names.length) {
+        const w = front.width, k0 = Math.floor(camF / w) - 1, k1 = Math.floor((camF + W) / w) + 1;
+        for (let k = k0; k <= k1; k++) for (let s = 0; s < SIGNS.length; s++) {
+          const [sx, sy, sw, sh] = SIGNS[s], x = Math.round(k * w + sx - camF);
+          if (x + sw < 0 || x > W) continue;
+          const n = names[(((k * SIGNS.length + s) % names.length) + names.length) % names.length];
+          const ja = Math.round((KERB - 10 - (sy + sh)) / 2), jb = Math.round((KERB - 10 - sy) / 2);
+          for (let jj = ja + 1; jj < jb; jj++) {
+            const yy = y0 + jj, dx = wave(jj, t) * 2, mid = jj === ((ja + jb) >> 1);
+            for (let xx = 3; xx < sw - 3; xx++) {
+              if ((xx + Math.floor(t * 4)) % 6 > (mid ? 3 : 1)) continue; // dashes, sliding as the water moves
+              g.fillStyle = mid && xx > 6 && xx < sw - 7 ? PAL.white : n.color; g.fillRect(x + xx + dx, yy, 1, 1);
+            }
+          }
+        }
+      }
+      // 3. each lamp's reflection: a long column of light broken into dashes, wider and fainter as it nears
+      for (const L of lit) {
+        for (let jj = 0; jj < rows; jj++) {
+          const yy = y0 + jj, k = 1 - jj / 70; if (k <= 0) break;
+          if ((jj + Math.floor(t * 3)) % 5 === 4 && jj > 6) continue; // breaks in the column, drifting down
+          const dx = wave(jj, t) * 2, hw = 1 + (jj > 20 ? 1 : 0) + (jj > 40 ? 1 : 0);
+          for (let xx = -hw; xx <= hw; xx++) {
+            const edge = Math.abs(xx) === hw;
+            if (edge && !dith(L.x + xx, yy, k * 0.7)) continue;
+            if (!edge && k < 0.5 && !dith(L.x + xx, yy, k * 2)) continue;
+            g.fillStyle = jj < 6 ? PAL.cream : edge ? PAL.amber : jj < 26 ? PAL.sun : PAL.gold;
+            g.fillRect(L.x + xx + dx, yy, 1, 1);
+          }
+        }
+      }
+      // 4. the shallow edge: water lapping along the gutter, the kerb's dark line creeping on it
+      const gy = top + KERB + 5;
+      for (let i = 0, n = Math.ceil(W / 23) + 2; i < n; i++) {
+        const x = Math.round((((i * 23 + ((i * 37) % 11) - cam - t * 9) % (W + 30)) + W + 30) % (W + 30)) - 15, len = 2 + (i % 3);
+        g.fillStyle = i % 4 ? PAL.iris : PAL.mist; g.fillRect(x, gy + (i % 2), len, 1);
+      }
+      g.fillStyle = PAL.ink;
+      for (let x = 0; x < W; x += 2) if (Math.sin((x + cam) * 0.21 + t * 1.7) > 0.55) g.fillRect(x, gy, 2, 1);
+      // 5. ripples where the rain lands: a dot, then a ring opening and thinning
+      for (const r of ripples) {
+        if (r.t < 0) continue;
+        const u = r.t / 0.6, rad = 1 + u * 4, a = 1 - u;
+        g.fillStyle = u < 0.25 ? PAL.mist : PAL.lav;
+        if (u < 0.12) { g.fillRect(Math.round(r.x), r.y, 1, 1); continue; }
+        for (let q = 0; q < 10; q++) {
+          const an = (q / 10) * Math.PI * 2, x = Math.round(r.x + Math.cos(an) * rad), y = Math.round(r.y + Math.sin(an) * rad * 0.35);
+          if (dith(x, y, a)) g.fillRect(x, y, 1, 1);
+        }
+      }
+      // 6. glints: a lamp's reflection catches for a moment
+      for (const q of glints) {
+        const arm = q.t < 0.08 ? 1 : 0;
+        g.fillStyle = PAL.cream; g.fillRect(q.x - arm, q.y, 1 + arm * 2, 1); g.fillRect(q.x, q.y - arm, 1, 1 + arm * 2);
+      }
+    }
+    // rows j..j+n of a tiled strip image, scrolled by off, drawn at screen row y
+    function tileRows(g, img, off, j, n, y) {
+      const w = img.width, o = ((Math.round(off) % w) + w) % w;
+      for (let x = -o; x < W; x += w) g.drawImage(img, 0, j, w, n, x, y, w, n);
+    }
+
+    // ----- the tram on the far rail: its reflection, its headlight on the wet stone
+    function drawTram(g) {
+      const x = Math.round(tram.x), flip = !tram.over, tr = at.rects.tram[0], fy = top + FAR_RAIL;
+      const left = Math.round(x - (flip ? tr[2] - tr[4] : tr[4]));
+      g.save();
+      if (flip) { g.translate(left + tr[2], 0); g.scale(-1, 1); g.drawImage(tramRefl, 0, fy + 1); }
+      else g.drawImage(tramRefl, left, fy + 1);
+      g.restore();
+      spr(g, at, 'tram', 0, x, fy, flip);
+      // the headlight: a pool of light ahead of the nose, on the road, and a halo round the lamp
+      const nose = flip ? left : left + tr[2], dir = flip ? -1 : 1;
+      g.globalCompositeOperation = 'lighter';
+      g.save(); g.translate(nose, fy - 3); g.scale(dir, 1); g.drawImage(beam, 0, 0); g.restore();
+      g.drawImage(halS.gold, nose - 8 - dir, fy - 22);
+      g.globalCompositeOperation = 'source-over';
+    }
 
     // the sky above the art: from the far layer's top colour up to night black, ordered dither (no banding,
     // no blur), and a few stars; drawn once per size
     function buildSky(h) {
-      const c = document.createElement('canvas'); c.width = W; c.height = h;
+      const c = mk(W, h);
       const cg = c.getContext('2d'), im = cg.createImageData(W, h), d = im.data;
       const B = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5], top3 = [7, 6, 13], steps = 6;
       for (let y = 0; y < h; y++) {
@@ -869,36 +1156,26 @@
       cg.putImageData(im, 0, 0);
       return c;
     }
-    // under the street on a portrait phone: the near kerb, the wet road's glow, and the two thumb pads
-    function drawDeck(g, cam, phase) {
-      const y0 = H - padH;
-      g.fillStyle = '#0d0a1a'; g.fillRect(0, y0, W, padH);
-      // the road's lights, smeared down into the wet tarmac
-      g.save(); g.globalAlpha = 0.22; g.translate(0, y0 * 2); g.scale(1, -1);
-      tile(g, ground, cam * P.ground, top + FACADE_H); g.restore();
-      for (let i = 0; i < 4; i++) { g.fillStyle = `rgba(13,10,26,${0.35 + i * 0.2})`; g.fillRect(0, y0 + 4 + i * 8, W, 8); }
-      g.fillStyle = '#0d0a1a'; g.fillRect(0, y0 + 36, W, padH - 36);
-      // kerb stones
-      g.fillStyle = '#8a76a8'; g.fillRect(0, y0, W, 1);
-      g.fillStyle = '#4b3b68'; g.fillRect(0, y0 + 1, W, 2);
-      g.fillStyle = '#2a1f42';
-      for (let x = -Math.round(cam) % 24; x < W; x += 24) g.fillRect(x, y0 + 1, 1, 2);
-      const live = phase === 'run';
+    // under the street on a portrait phone: the wet road goes on, and on it the two thumb pads, lit whenever
+    // they do something (the run, and the start screen, where JUMP starts the run)
+    function drawDeck(g, phase) {
+      const live = phase === 'run' || phase === 'title';
       for (const p of pads) {
         const on = press[p.act] > 0;
-        g.fillStyle = on ? p.col : '#160f2c'; g.fillRect(p.x, p.y, p.w, p.h);
-        g.fillStyle = live ? p.col : '#4b3b68';
+        g.fillStyle = on ? p.col : PAL.night; g.fillRect(p.x, p.y, p.w, p.h);
+        g.fillStyle = live ? p.col : PAL.plum;
         g.fillRect(p.x, p.y, p.w, 2); g.fillRect(p.x, p.y + p.h - 2, p.w, 2); g.fillRect(p.x, p.y, 2, p.h); g.fillRect(p.x + p.w - 2, p.y, 2, p.h);
-        g.fillStyle = 'rgba(7,6,13,.6)'; g.fillRect(p.x + 2, p.y + p.h, p.w, 2); g.fillRect(p.x + p.w, p.y + 2, 2, p.h);
+        if (live && !on) { g.fillStyle = p.dim; g.fillRect(p.x + 2, p.y + 2, p.w - 4, 1); g.fillRect(p.x + 2, p.y + p.h - 3, p.w - 4, 1); g.fillRect(p.x + 2, p.y + 2, 1, p.h - 4); g.fillRect(p.x + p.w - 3, p.y + 2, 1, p.h - 4); }
+        g.fillStyle = PAL.ink; g.fillRect(p.x + 2, p.y + p.h, p.w, 2); g.fillRect(p.x + p.w, p.y + 2, 2, p.h);
         const sc = p.w >= 90 ? 2 : 1, tw = font.width(p.label, sc), aw = 7 * sc, gap = 4 * sc;
-        const x = p.x + Math.round((p.w - aw - gap - tw) / 2), y = p.y + Math.round((p.h - 5 * sc) / 2), col = on ? '#0d0a1a' : live ? '#f2f0f7' : '#8a80a8';
-        arrow(g, x, y, sc, p.act === 'jump', col);
+        const x = p.x + Math.round((p.w - aw - gap - tw) / 2), y = p.y + Math.round((p.h - 5 * sc) / 2), col = on ? PAL.night : live ? PAL.paper : PAL.lilac;
+        K.icon(g, p.act === 'jump' ? 'up' : 'down', x, y, col, sc);
         font.text(g, p.label, x + aw + gap, y, col, sc);
       }
     }
-    function arrow(g, x, y, sc, up, col) { K.icon(g, up ? 'up' : 'down', x, y, col, sc); }
-    function tile(g, img, off, y) {
+    function tile(g, img, off, y, h) {
       const w = img.width, o = ((Math.round(off) % w) + w) % w;
+      if (h) { for (let x = -o; x < W; x += w) g.drawImage(img, 0, 0, w, h, x, y, w, h); return; }
       for (let x = -o; x < W; x += w) g.drawImage(img, x, y);
     }
     // the app names, in the pixel font, on the blank neon frames; long names scroll like a ticker
@@ -926,7 +1203,7 @@
       const key = n.text + n.color;
       let c = signCache.get(key);
       if (!c) {
-        c = document.createElement('canvas'); c.width = font.width(n.text) + 2; c.height = 7;
+        c = mk(font.width(n.text) + 2, 7);
         const cg = c.getContext('2d');
         cg.globalAlpha = 0.35; for (const [dx, dy] of [[0, 1], [2, 1], [1, 0], [1, 2]]) font.text(cg, n.text, dx, dy, n.color);
         cg.globalAlpha = 1; font.text(cg, n.text, 1, 1, '#fff7fb');
@@ -937,21 +1214,73 @@
     }
     const PANTO = [4, 66]; // the tram's pantograph head, from its anchor (feet, centre)
     const sparkY = (e) => GROUND - Math.round(e.y * YPX * 0.75) - 10;
-    function drawEnt(g, e, x, t) {
-      if (e.type === 'barrier') spr(g, at, 'barrier', 0, x, top + GROUND + 1);
-      else if (e.type === 'puddle') spr(g, at, 'puddle', 0, x, top + GROUND + 4);
-      else if (e.type === 'drone') spr(g, at, 'drone', Math.floor(t * 10 + e.ph) % 2, x, top + GROUND - 30 + Math.round(Math.sin(t * 5 + e.ph) * 2));
-      else if (e.type === 'spark') {
-        const fr = Math.floor(t * 8 + e.ph) % 4;
-        const r = at.rects.spark[fr];
-        spr(g, at, 'spark', fr, x, top + sparkY(e) + Math.round(r[3] / 2));
+    // a sprite's reflection: the darkened sheet, flipped about the road line `fy`
+    function sprRefl(g, name, i, x, fy, gap) {
+      g.save(); g.translate(0, fy * 2 + (gap || 1)); g.scale(1, -1); spr(g, atDark, name, i, x, fy); g.restore();
+    }
+    function glow(g, img, x, y) { g.globalCompositeOperation = 'lighter'; g.drawImage(img, Math.round(x - img.width / 2), Math.round(y - img.height / 2)); g.globalCompositeOperation = 'source-over'; }
+    function drawEnt(g, e, x, t, camF) {
+      const feet = top + GROUND;
+      if (e.type === 'barrier') {
+        sprRefl(g, 'barrier', 0, x, feet + 1);
+        spr(g, at, 'barrier', 0, x, feet + 1);
+        // its two warning lamps, blinking in turn (steady with reduced motion), each with a halo
+        for (let s = 0; s < 2; s++) {
+          const on = calm || (Math.floor(t * 2.4 + e.ph) + s) % 2 === 0, lx = x + (s ? 12 : -11), ly = feet + 1 - 25;
+          if (!on) continue;
+          glow(g, halS.gold, lx, ly);
+          g.fillStyle = PAL.cream; g.fillRect(lx - 1, ly - 1, 2, 2);
+          g.fillStyle = PAL.gold; g.fillRect(lx, feet + 8, 1, 2); // and in the water
+        }
+      } else if (e.type === 'puddle') drawPuddle(g, x, camF, t, e);
+      else if (e.type === 'drone') {
+        const dy = feet - 30 + Math.round(Math.sin(t * 5 + e.ph) * 2);
+        // its searchlight sweeps the stone in front of it, red, and paints a spot there
+        g.globalCompositeOperation = 'lighter';
+        g.drawImage(cone, x - 14, dy + 1, 28, feet - dy - 1);
+        g.globalCompositeOperation = 'source-over';
+        sprRefl(g, 'drone', Math.floor(t * 10 + e.ph) % 2, x, dy, (feet - dy) * 2 + 1);
+        spr(g, at, 'drone', Math.floor(t * 10 + e.ph) % 2, x, dy);
+        glow(g, halS.red, x, dy - 9);
+      } else if (e.type === 'spark') {
+        const fr = Math.floor(t * 8 + e.ph) % 4, r = at.rects.spark[fr], sy = top + sparkY(e);
+        glow(g, halS.pink, x, sy);
+        spr(g, at, 'spark', fr, x, sy + Math.round(r[3] / 2));
+        const ry = feet + Math.round((feet - sy) * 0.5); // its glint in the water
+        if (ry < H) { g.fillStyle = PAL.rose; g.fillRect(x - 1, ry, 3, 1); g.fillStyle = PAL.berry; g.fillRect(x - 2, ry + 1, 1, 1); g.fillRect(x + 2, ry + 1, 1, 1); }
+      }
+    }
+    // a puddle on the near rail: a pool of still water that mirrors the street more brightly than the stone,
+    // a lighter far edge, rings where drops land
+    function drawPuddle(g, cx, camF, t, e) {
+      const cy = top + GROUND + 1, rx = 18, ry = 3.4;
+      for (let k = -3; k <= 3; k++) {
+        const hw = Math.round(rx * Math.sqrt(Math.max(0, 1 - Math.pow((k + (k < 0 ? 0.4 : -0.4)) / ry, 2)))) - (k === -3 || k === 3 ? 3 : 0);
+        if (hw <= 0) continue;
+        const y = cy + k, x0 = cx - hw, jj = y - (top + WATER), dx = wave(jj, t);
+        g.fillStyle = PAL.night; g.fillRect(x0, y, hw * 2, 1);
+        if (jj >= 0 && jj < reflHi.height) {
+          const w = reflHi.width, sx0 = ((Math.round(x0 + camF - dx) % w) + w) % w, a = Math.min(hw * 2, w - sx0);
+          g.drawImage(reflHi, sx0, jj, a, 1, x0, y, a, 1);
+          if (a < hw * 2) g.drawImage(reflHi, 0, jj, hw * 2 - a, 1, x0 + a, y, hw * 2 - a, 1);
+        }
+        g.fillStyle = k < 0 ? PAL.lilac : PAL.iris; // the rim: the far edge catches the light
+        g.fillRect(x0 - 1, y, 1, 1); g.fillRect(x0 + hw * 2, y, 1, 1);
+        if (k === -3) { g.fillStyle = PAL.mist; for (let x = x0; x < x0 + hw * 2; x += 2) g.fillRect(x, y - 1, 1, 1); }
+      }
+      // a ring opening on it every so often
+      const u = ((t * 0.9 + e.ph) % 1.4) / 0.7;
+      if (u < 1) {
+        const rad = 1 + u * 6, px = cx + Math.round(Math.sin(e.ph * 7) * 8);
+        g.fillStyle = u < 0.3 ? PAL.ice : PAL.mist;
+        for (let q = 0; q < 12; q++) { const an = (q / 12) * Math.PI * 2, x = Math.round(px + Math.cos(an) * rad), y = Math.round(cy + Math.sin(an) * rad * 0.3); if (dith(x, y, 1 - u)) g.fillRect(x, y, 1, 1); }
       }
     }
     // the sprite sheet as a white silhouette, made once
     let whiteSheet = null;
     function whiteAt() {
       if (!whiteSheet) {
-        const c = document.createElement('canvas'); c.width = at.img.width; c.height = at.img.height;
+        const c = mk(at.img.width, at.img.height);
         const cg = c.getContext('2d'); cg.drawImage(at.img, 0, 0); cg.globalCompositeOperation = 'source-in'; cg.fillStyle = '#fff7fb'; cg.fillRect(0, 0, c.width, c.height);
         whiteSheet = { img: c, rects: at.rects };
       }
@@ -963,14 +1292,13 @@
       else if (S.slide > 0) { name = 'slide'; i = Math.floor(S.t * 8) % 2; }
       else if (S.y > 0) { name = S.air < 0.08 ? 'takeoff' : S.vy > 1.5 ? 'rise' : 'fall'; i = 0; }
       else if (S.land > 0) { name = 'land'; i = 0; }
-      const fy = top + GROUND - Math.round(S.y * YPX);
-      // reflection on the wet street
-      g.save(); g.globalAlpha = 0.16; g.translate(0, (top + GROUND) * 2 + 1); g.scale(1, -1);
-      spr(g, at, name, i, runX, fy); g.restore();
+      const feet = top + GROUND, fy = feet - Math.round(S.y * YPX);
+      // reflection on the wet street: the runner mirrored about the road under them
+      sprRefl(g, name, i, runX, fy, 1 + (feet - fy) * 2);
       // shadow
-      g.fillStyle = 'rgba(7,6,13,.45)';
+      g.fillStyle = PAL.ink;
       const sw = Math.max(6, 18 - Math.round(S.y * 4));
-      g.fillRect(runX - (sw >> 1), top + GROUND, sw, 2);
+      for (let x = 0; x < sw; x++) if (dith(runX - (sw >> 1) + x, feet, 0.7)) g.fillRect(runX - (sw >> 1) + x, feet, 1, 2);
       if (fx.white > 0) { spr(g, whiteAt(), name, i, runX, fy); fx.drewWhite(); } // the hit's white hero frame
       else spr(g, at, name, i, runX, fy);
     }
@@ -1000,44 +1328,214 @@
   const say = (t) => { sr.textContent = t; };
   function updMute() { const on = C.sound.on; muteB.textContent = on ? 'Sound on' : 'Sound off'; muteB.setAttribute('aria-pressed', on ? 'true' : 'false'); }
 
-  function pxText(s, color, glow, px) {
-    const c = font.canvas(s, color, glow); c.className = 'tr-px'; c.setAttribute('role', 'img'); c.setAttribute('aria-label', s);
-    if (px) c.style.height = px * 7 + 'px';
-    return c;
-  }
-  function panel(kick, title, lede, extra, actions) {
+  // ---------- menus, made of the street: a tram's destination board on the overhead line ----------
+  // Start, pause and game over are drawn on the game's own canvas, in its palette and pixel scale: a destination
+  // board (amber dot-matrix, like a tram's) rides in along an overhead wire, sparking at its hangers, brakes and
+  // settles; under it an enamel stop plate with the controls (or the run's numbers); under that the buttons, neon
+  // tubes that stay dark until hovered, focused or pressed, and then flicker on. The board rolls to its new
+  // destination when the menu changes, and rides off along the wire when the run starts. Real <button>s lie over
+  // the drawn ones (transparent), so the keyboard, screen readers and taps work as before. On a portrait phone the
+  // board hangs in the sky above the street, so the run under it and the JUMP and SLIDE pads stay in view (lit:
+  // JUMP starts the run). Reduced motion: the board is just there, nothing rides, sways, sparks or flickers.
+  const MN = { kind: null, t: 0, out: -1, roll: 1, prev: null, lines: null, items: [], lay: null, sparked: false };
+  const ease3 = (u) => 1 - Math.pow(1 - u, 3);
+  function menuShow(kind, lines, items) {
+    const again = MN.kind && MN.out < 0 && card && !card.hidden;
+    MN.prev = again ? MN.lines : null; MN.roll = again && !C.reduceMotion ? 0 : 1;
+    if (!again) { MN.t = C.reduceMotion ? 9 : 0; MN.sparked = !!C.reduceMotion; if (!C.reduceMotion) { MN.prev = { kick: '', big: '' }; MN.roll = 0; } }
+    MN.kind = kind; MN.lines = lines; MN.out = -1;
     card.textContent = '';
-    const p = el('div', 'tr-panel');
-    const h = el('h2', 'tr-title'); h.append(pxText(title, '#ffffff', '#ff2a8a')); h.setAttribute('aria-label', title);
-    p.append(el('p', 'tr-kick', kick), h);
-    if (lede) p.append(el('p', 'tr-lede', lede));
-    if (extra) p.append(extra);
-    if (actions && actions.length) {
-      const row = el('div', 'tr-acts');
-      for (const [label, fn, go] of actions) { const b = el('button', 'tr-btn' + (go ? ' go' : ''), label); b.type = 'button'; b.addEventListener('click', fn); row.append(b); }
-      p.append(row);
-    }
+    const p = el('div', 'tr-panel'); p.setAttribute('role', 'group'); p.setAttribute('aria-label', lines.big);
+    const h = el('h2', 'tr-sr', lines.big), d = el('p', 'tr-sr', lines.say || '');
+    p.append(h, d);
+    MN.items = items.map(([label, fn, go]) => {
+      const b = el('button', 'tr-btn' + (go ? ' go' : ''), label); b.type = 'button';
+      const it = { label, fn, go, b, hover: false, down: false, lit: 0, flick: -1 };
+      b.addEventListener('click', () => { if (MN.out < 0) fn(); });
+      b.addEventListener('pointerenter', () => { it.hover = true; });
+      b.addEventListener('pointerleave', () => { it.hover = false; it.down = false; });
+      b.addEventListener('pointerdown', () => { it.down = true; });
+      b.addEventListener('pointerup', () => { it.down = false; });
+      p.append(b);
+      return it;
+    });
     card.append(p); card.hidden = false;
+    menuLayout();
     requestAnimationFrame(() => { const b = p.querySelector('button'); if (b) b.focus({ preventScroll: true }); });
-    return p;
   }
-  function keysList() {
-    const ul = el('ul', 'tr-keys');
-    const rows = [['↑ W Space', 'jump', 'key-only'], ['↓ S', 'slide', 'key-only'], ['P Esc', 'pause', 'key-only'], ['M', 'sound', 'key-only'],
-      ['Tap, swipe ↑ or JUMP', 'jump', 'touch-only'], ['Swipe ↓ or SLIDE', 'slide', 'touch-only']];
-    for (const [k, v, c] of rows) { const s = el('span', c); const kb = el('kbd', null, k); s.append(kb, el('span', null, v)); ul.append(s); }
-    return ul;
+  // the run starts: the board rides off along the wire (or, with reduced motion, is simply gone)
+  function menuHide() {
+    if (!MN.kind) return;
+    card.hidden = true; card.textContent = '';
+    MN.out = C.reduceMotion ? -1 : 0;
+    if (C.reduceMotion) MN.kind = null;
+  }
+  // where everything goes, in logical pixels; the transparent buttons are laid over the drawn ones
+  function menuLayout() {
+    if (!MN.kind || !M) return;
+    const L = M.layout(), touch = matchMedia('(pointer: coarse)').matches;
+    const bw = Math.min(W - 12, 236), bx = Math.round((W - bw) / 2), bh = 44;
+    const minH = touch ? Math.ceil((44 * DPR) / SC) : 0; // a thumb-sized target on touch screens
+    const btn = MN.items.map((it) => { const sc = it.go ? 2 : 1, w = font.width(it.label, sc) + (it.go ? 24 : 16); return { it, sc, w, h: Math.max(it.go ? 21 : 15, minH) }; });
+    // buttons in rows that fit the width
+    const rowsB = []; let row = [], rw = 0;
+    for (const b of btn) { if (row.length && rw + 6 + b.w > bw) { rowsB.push(row); row = []; rw = 0; } rw += (row.length ? 6 : 0) + b.w; row.push(b); }
+    if (row.length) rowsB.push(row);
+    const plateH = MN.lines.plate ? MN.lines.plate.h : 0;
+    const btnH = rowsB.reduce((s, r) => s + Math.max(...r.map((b) => b.h)) + 5, 0);
+    const total = 14 + bh + (plateH ? 6 + plateH : 0) + 8 + btnH;
+    // portrait: in the sky above the street; landscape: over the shopfronts, clear of the street
+    const room = L.portrait ? L.top : Math.max(total + 8, L.top + 232);
+    // (paused and game over: below the score and the Sound and Pause buttons at the top of a phone)
+    const y0 = clamp(Math.round((room - total) / 2), L.portrait && MN.kind !== 'title' ? Math.ceil((54 * DPR) / SC) : 4, Math.max(4, H - total - 4));
+    const wireY = y0 + 2, by = y0 + 14;
+    let y = by + bh + (plateH ? 6 + plateH : 0) + 8;
+    const rows = [];
+    for (const r of rowsB) {
+      const h = Math.max(...r.map((b) => b.h)), w = r.reduce((s, b) => s + b.w, 0) + 6 * (r.length - 1);
+      let x = Math.round((W - w) / 2);
+      for (const b of r) { b.x = x; b.y = y; b.h = h; x += b.w + 6; rows.push(b); }
+      y += h + 5;
+    }
+    MN.lay = { bx, by, bw, bh, wireY, plateY: by + bh + 6, btn: rows };
+    // the real buttons, over the drawn ones (CSS pixels)
+    const k = SC / DPR, left = parseFloat(cv.style.left) || 0;
+    for (const b of rows) Object.assign(b.it.b.style, { left: left + b.x * k + 'px', top: b.y * k + 'px', width: b.w * k + 'px', height: b.h * k + 'px' });
+  }
+  // the dot-matrix: every lit pixel of the 5 px font becomes a 2x2 dot with a hot corner
+  function dots(g2, s, x, y, P) {
+    s = norm(s); x = Math.round(x);
+    for (const ch of s) {
+      const gl = GLYPHS[ch] || GLYPHS['?'], w = gl.length / 5;
+      for (let i = 0; i < gl.length; i++) if (gl.charCodeAt(i) === 49) {
+        const dx = x + (i % w) * 2, dy = y + ((i / w) | 0) * 2;
+        g2.fillStyle = P.cream; g2.fillRect(dx, dy, 1, 1); g2.fillStyle = P.gold; g2.fillRect(dx + 1, dy, 1, 1); g2.fillRect(dx, dy + 1, 1, 1);
+        g2.fillStyle = P.amber; g2.fillRect(dx + 1, dy + 1, 1, 1);
+      }
+      x += (w + 1) * 2;
+    }
+  }
+  function menuDraw(g2, rdt) {
+    if (!MN.kind || !MN.lay || !M) return;
+    const P = M.PAL, calm = C.reduceMotion, lay = MN.lay;
+    MN.t += rdt;
+    if (MN.roll < 1 && MN.t > 0.5) MN.roll = Math.min(1, MN.roll + rdt / 0.32); // the blind rolls once the board has stopped
+    // riding in along the wire, braking with a little overshoot; riding out to the left
+    const u = clamp(MN.t / 0.55, 0, 1), inX = calm ? 0 : Math.round((1 - ease3(u)) * (W * 0.9) + Math.sin(Math.min(1, Math.max(0, (MN.t - 0.45) / 0.5)) * Math.PI) * -3);
+    let ox = inX;
+    if (MN.out >= 0) { MN.out += rdt; ox = -Math.round(Math.pow(Math.min(1, MN.out / 0.4), 2) * W); if (MN.out > 0.4) { MN.kind = null; MN.out = -1; return; } }
+    const { bx, by, bw, bh, wireY } = lay, x0 = bx + ox, hx = [x0 + 22, x0 + bw - 23];
+    // the overhead wire the board hangs from, across the screen
+    g2.fillStyle = P.ink; g2.fillRect(0, wireY, W, 1); g2.fillStyle = P.iris; g2.fillRect(0, wireY + 1, W, 1);
+    for (let x = ((-Math.round(MN.t * 6)) % 11 + 11) % 11; x < W; x += 11) { g2.fillStyle = P.lav; g2.fillRect(x, wireY, 2, 1); }
+    // sparks where the hangers' wheels run on the wire while it moves, a burst as it brakes
+    if (!calm && (u < 1 || MN.out >= 0) && Math.random() < rdt * 40) M.fx.wire(hx[(Math.random() * 2) | 0], wireY + 1, MN.out >= 0 ? -200 : 120, wireY + 40);
+    if (!MN.sparked && u >= 0.8) { MN.sparked = true; for (const x of hx) M.fx.wire(x, wireY + 1, 60, wireY + 50); }
+    // hangers: a trolley on the wire, a rod down to the board
+    for (const x of hx) {
+      g2.fillStyle = P.mist; g2.fillRect(x - 2, wireY - 2, 5, 2); g2.fillStyle = P.lav; g2.fillRect(x - 1, wireY - 3, 3, 1);
+      g2.fillStyle = P.ink; g2.fillRect(x, wireY + 2, 1, by - wireY - 2); g2.fillStyle = P.lav; g2.fillRect(x + 1, wireY + 2, 1, by - wireY - 2);
+    }
+    // the board: a riveted housing, a black window with unlit dots, the destination lit in amber (each part drawn
+    // once into a small canvas and reused while it is on screen)
+    const ww = bw - 8, wh = bh - 8;
+    if (!MN.shell || MN.shell.width !== bw + 3 || MN.shell.height !== bh + 4) {
+      const c = MN.shell = document.createElement('canvas'); c.width = bw + 3; c.height = bh + 4;
+      const q = c.getContext('2d');
+      q.fillStyle = P.ink; q.fillRect(0, 0, bw + 2, bh + 2); q.fillRect(3, bh + 2, bw, 2);
+      q.fillStyle = P.plum; q.fillRect(1, 1, bw, bh);
+      q.fillStyle = P.lav; q.fillRect(1, 1, bw, 1); q.fillRect(1, 1, 1, bh);
+      q.fillStyle = P.deep; q.fillRect(1, bh, bw, 1); q.fillRect(bw, 1, 1, bh);
+      q.fillStyle = P.mist; for (const [rx, ry] of [[2, 2], [bw - 3, 2], [2, bh - 3], [bw - 3, bh - 3]]) q.fillRect(1 + rx, 1 + ry, 1, 1);
+      q.fillStyle = P.ink; q.fillRect(5, 5, ww, wh);
+      q.fillStyle = P.dusk; for (let yy = 1; yy < wh - 1; yy += 2) for (let xx = 1; xx < ww - 1; xx += 2) q.fillRect(5 + xx, 5 + yy, 1, 1);
+      MN.faces = new Map();
+    }
+    const faceImg = (ln) => {
+      let c = MN.faces.get(ln);
+      if (!c) {
+        c = document.createElement('canvas'); c.width = ww; c.height = wh;
+        const q = c.getContext('2d');
+        // a route badge, the kicker in small amber, the destination in big dots
+        const bigW = font.width(ln.big) * 2 + 1, badge = ww - bigW >= 40 ? 16 : 0, tx = Math.round((ww - bigW - badge) / 2) + badge;
+        if (badge && ln.big) { const bx2 = Math.max(4, tx - badge - 4); q.fillStyle = P.pink; q.fillRect(bx2, 15, 14, 14); q.fillStyle = P.wine; q.fillRect(bx2, 28, 14, 1); font.text(q, 'N1', bx2 + 2, 20, P.white); }
+        font.text(q, ln.kick, Math.round((ww - font.width(ln.kick)) / 2), 4, P.amber);
+        dots(q, ln.big, tx, 15, P);
+        if (ln.plate) { // and the enamel stop plate that hangs under the board
+          const pl = ln.plate, pw = bw - 20, pc = ln.plateImg = document.createElement('canvas'); pc.width = pw + 2; pc.height = pl.h + 2;
+          const r = pc.getContext('2d');
+          r.fillStyle = P.ink; r.fillRect(0, 0, pw + 2, pl.h + 2);
+          r.fillStyle = P.deep; r.fillRect(1, 1, pw, pl.h);
+          r.fillStyle = P.iris; r.fillRect(2, 2, pw - 2, 1); r.fillRect(2, pl.h - 1, pw - 2, 1);
+          pl.draw(r, 1, 1, pw, P);
+        }
+        MN.faces.set(ln, c);
+      }
+      return c;
+    };
+    g2.drawImage(MN.shell, x0 - 1, by - 1);
+    const wx = x0 + 4, wy = by + 4;
+    if (MN.roll < 1 && MN.prev) { // the blind rolls: the old destination goes up and out, the new one comes up in
+      const k = Math.round(ease3(MN.roll) * wh), a = faceImg(MN.prev), b = faceImg(MN.lines);
+      if (k < wh) g2.drawImage(a, 0, k, ww, wh - k, wx, wy, ww, wh - k);
+      if (k > 0) g2.drawImage(b, 0, 0, ww, k, wx, wy + wh - k, ww, k);
+    } else g2.drawImage(faceImg(MN.lines), wx, wy);
+    const pl = MN.lines.plate;
+    if (pl && MN.lines.plateImg) {
+      const px = x0 + 10, py = lay.plateY, pw = bw - 20;
+      g2.fillStyle = P.lav; g2.fillRect(px + 10, by + bh + 1, 1, py - by - bh - 1); g2.fillRect(px + pw - 11, by + bh + 1, 1, py - by - bh - 1);
+      g2.drawImage(MN.lines.plateImg, px - 1, py - 1);
+    }
+    // the buttons: neon tubes on a dark backing
+    if (MN.out >= 0) return;
+    const showB = calm || MN.t > 0.5;
+    if (!showB) return;
+    for (const b of lay.btn) {
+      const it = b.it, focus = document.activeElement === it.b, kb = focus && it.b.matches(':focus-visible');
+      const on = it.hover || focus || it.down;
+      if (on && !it.lit) it.flick = calm ? -1 : 0;
+      it.lit = on ? 1 : 0;
+      if (it.flick >= 0) { it.flick += rdt; if (it.flick > 0.16) it.flick = -1; }
+      const flickOff = it.flick >= 0 && it.flick > 0.04 && it.flick < 0.09; // on, off, on: the tube catching
+      const lit = on && !flickOff, col = it.go ? P.pink : P.cyan, dim = it.go ? P.wine : P.sea;
+      const x = b.x + ox, y = b.y + (it.down ? 1 : 0), w = b.w, h = b.h;
+      // a soft halo round a lit tube (dithered, in the tube's dark colour)
+      if (lit) { g2.fillStyle = dim; for (let yy = y - 2; yy < y + h + 2; yy++) for (let xx = x - 2; xx < x + w + 2; xx++) if ((xx < x || xx >= x + w || yy < y || yy >= y + h) && dith(xx, yy, 0.5)) g2.fillRect(xx, yy, 1, 1); }
+      g2.fillStyle = P.ink; g2.fillRect(x, y, w, h);
+      g2.fillStyle = P.night; g2.fillRect(x + 1, y + 1, w - 2, h - 2);
+      // the tube, with rounded corners
+      g2.fillStyle = lit ? col : it.go ? P.berry : P.plum;
+      g2.fillRect(x + 3, y + 2, w - 6, 1); g2.fillRect(x + 3, y + h - 3, w - 6, 1); g2.fillRect(x + 2, y + 3, 1, h - 6); g2.fillRect(x + w - 3, y + 3, 1, h - 6);
+      const sc = b.sc, tw = font.width(it.label, sc), tx = x + Math.round((w - tw) / 2), ty = y + Math.round((h - 5 * sc) / 2);
+      if (lit) { font.text(g2, it.label, tx, ty + 1, dim, sc); font.text(g2, it.label, tx, ty, P.white, sc); }
+      else font.text(g2, it.label, tx, ty, it.go ? P.rose : P.mist, sc);
+      // the keyboard's focus: gold brackets at the corners
+      if (kb) { g2.fillStyle = P.sun; for (const [cx, cy, sx, sy] of [[x - 3, y - 3, 1, 1], [x + w + 2, y - 3, -1, 1], [x - 3, y + h + 2, 1, -1], [x + w + 2, y + h + 2, -1, -1]]) { g2.fillRect(Math.min(cx, cx + sx * 3), cy, 4, 1); g2.fillRect(cx, Math.min(cy, cy + sy * 3), 1, 4); } }
+    }
+  }
+  // the stop plate's contents
+  const touchUI = () => matchMedia('(hover: none) and (pointer: coarse)').matches;
+  function plateKeys(best) {
+    const rows = touchUI() ? [['TAP / SWIPE UP', 'JUMP'], ['SWIPE DOWN', 'SLIDE'], ['OR THE PADS BELOW', '']] : [['SPACE / UP / W', 'JUMP'], ['DOWN / S', 'SLIDE'], ['P PAUSE', 'M SOUND']];
+    if (best) rows.push(['BEST', String(best)]);
+    return { h: rows.length * 8 + 6, draw(g2, x, y, w, P) { rows.forEach(([a, b], i) => { font.text(g2, a, x + 5, y + 4 + i * 8, P.pale); if (b) font.text(g2, b, x + w - 5 - font.width(b), y + 4 + i * 8, i === 3 ? P.sun : P.rose); }); } };
+  }
+  function plateStats(cells) {
+    return { h: 24, draw(g2, x, y, w, P) {
+      const cw = Math.floor((w - 4) / cells.length);
+      cells.forEach(([k, v, col], i) => { const cx = x + 2 + i * cw + Math.round(cw / 2); font.text(g2, k, cx - Math.round(font.width(k) / 2), y + 4, P.mist); font.text(g2, String(v), cx - Math.round(font.width(String(v), 2) / 2), y + 12, M.PAL[col], 2); });
+    } };
   }
   function showTitle() {
     phase = 'title'; hud.hidden = true;
     const best = readBest();
-    panel('Bulevardul Vibe · after midnight', 'Night Line',
-      'Run the tram rails past the shopfronts. Grab the pink sparks, jump the striped barriers and the puddles, slide under the drones.' + (best ? ` Best: ${best}.` : ''),
-      keysList(), [['Start', () => start(), true], ['Back to the city', () => leave()]]);
+    menuShow('title', { kick: 'BULEVARDUL VIBE - AFTER MIDNIGHT', big: 'NIGHT LINE', plate: plateKeys(best),
+      say: 'Run the tram rails past the shopfronts. Grab the pink sparks, jump the striped barriers and the puddles, slide under the drones.' + (best ? ` Best: ${best}.` : '') + (touchUI() ? ' Tap or swipe up to jump, swipe down to slide, or use the JUMP and SLIDE pads.' : ' Space, up or W jumps; down or S slides; P pauses; M toggles sound.') },
+    [['Start', () => start(), true], ['Back to the city', () => leave()]]);
   }
   function start() { if (M) startRun(); }
   function startRun() {
-    newRun(false); phase = 'run'; card.hidden = true; hud.hidden = false; updMute();
+    newRun(false); phase = 'run'; menuHide(); hud.hidden = false; updMute(); pauseB.textContent = 'Pause';
     M.event('start', null, S);
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     say('Run started. Three hearts.');
@@ -1045,17 +1543,18 @@
   function pause() {
     if (phase !== 'run') return;
     phase = 'paused'; pauseB.textContent = 'Resume';
-    panel('Paused', 'Hold on', null, null, [['Resume', () => resume(), true], ['Run again', () => { pauseB.textContent = 'Pause'; startRun(); }], ['Back to the city', () => leave()]]);
+    menuShow('paused', { kick: 'PAUSED', big: 'HOLD ON', plate: plateStats([['SCORE', S.score, 'cyan'], ['SPARKS', S.sparks, 'rose']]), say: `Paused. Score ${S.score}.` },
+      [['Resume', () => resume(), true], ['Run again', () => startRun()], ['Back to the city', () => leave()]]);
   }
-  function resume() { if (phase !== 'paused') return; phase = 'run'; pauseB.textContent = 'Pause'; card.hidden = true; if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); }
+  function resume() { if (phase !== 'paused') return; phase = 'run'; pauseB.textContent = 'Pause'; menuHide(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); }
   function gameOver() {
     phase = 'over'; sfx('over'); hud.hidden = true; overT = 0;
     const best = readBest(), isBest = S.score > best;
     if (isBest) { writeBest(S.score); M.event('best', null, S); }
-    const st = el('div', 'tr-stats');
-    const cell = (k, v, col) => { const d = el('div'); d.append(el('span', null, k), pxText(String(v), col)); d.setAttribute('aria-label', `${k} ${v}`); st.append(d); };
-    cell('Score', S.score, '#7cf3ff'); cell(isBest ? 'New best' : 'Best', Math.max(best, S.score), isBest ? '#ffd98a' : '#7cf3ff'); cell('Sparks', S.sparks, '#ff7cc8');
-    panel(`${Math.round(S.dist)} m down the boulevard`, 'End of the line', null, st, [['Run again', () => startRun(), true], ['Back to the city', () => leave()]]);
+    menuShow('over', { kick: `${Math.round(S.dist)} M DOWN THE BOULEVARD`, big: 'END OF THE LINE',
+      plate: plateStats([['SCORE', S.score, 'cyan'], [isBest ? 'NEW BEST' : 'BEST', Math.max(best, S.score), isBest ? 'sun' : 'cyan'], ['SPARKS', S.sparks, 'rose']]),
+      say: `${Math.round(S.dist)} metres down the boulevard. Score ${S.score}, ${isBest ? 'a new best' : 'best ' + Math.max(best, S.score)}, ${S.sparks} sparks.` },
+    [['Run again', () => startRun(), true], ['Back to the city', () => leave()]]);
     say(`Game over. Score ${S.score}.${isBest ? ' New best.' : ''}`);
   }
 
@@ -1081,7 +1580,7 @@
       // the JUMP and SLIDE pads under the street on a portrait phone act at once
       const r = cv.getBoundingClientRect(), lx = ((e.clientX - r.left) / r.width) * W, ly = ((e.clientY - r.top) / r.height) * H;
       const pad = M && M.padAt(lx, ly);
-      if (pad) { sw.done = true; act(pad); }
+      if (pad) { sw.done = true; if (phase === 'title') { if (pad === 'jump') start(); } else act(pad); }
     });
     cv.addEventListener('pointermove', (e) => {
       if (!sw || sw.done || e.pointerId !== sw.id) return;
@@ -1191,14 +1690,15 @@
     last = now;
     if (!S || !M) return;
     if (phase === 'ride' && ride) return; // the transition covers the screen
-    if (phase === 'run' && S.freeze > 0) { S.freeze -= dt; render(0); } // the freeze on contact: all holds still
+    if (phase === 'run' && S.freeze > 0) { S.freeze -= dt; render(0, dt); } // the freeze on contact: all holds still
     else {
       if (phase === 'run' || phase === 'title' || (phase === 'over' && S.over > 0)) step(dt);
       else if (phase === 'over' || phase === 'leaving') {
         S.t += dt; S.dist += 3 * dt; M.step(S, dt);
         overT += dt; if (phase === 'over' && !C.reduceMotion) M.fx.dim(Math.min(0.4, overT * 1.1)); // the street dims under the card
       }
-      render(phase === 'paused' ? 0 : dt);
+      if (phase === 'paused') M.fx.update(dt); // (sparks already flying, say from the menu's board, finish falling)
+      render(phase === 'paused' ? 0 : dt, dt);
     }
     fpsN++; fpsT += dt;
     if (ms > 0 && ms < 1000) { frameMs.push(ms); if (frameMs.length > 240) frameMs.shift(); }
@@ -1209,7 +1709,7 @@
   function leave() {
     if (!root || phase === 'leaving') return;
     if (C.reduceMotion || !M || !S || phase === 'ride') { close(); return; }
-    phase = 'leaving'; card.hidden = true; hud.hidden = true;
+    phase = 'leaving'; card.hidden = true; hud.hidden = true; MN.kind = null;
     const L = M.layout(); M.fx.irisClose(L.runX, L.ground - 24);
     setTimeout(close, 480);
   }
@@ -1256,5 +1756,16 @@
     return M.padRects().map((q) => ({ act: q.act, x: r.left + ((q.x + q.w / 2) / W) * r.width, y: r.top + ((q.y + q.h / 2) / H) * r.height }));
   };
   TramRun.peek = (ahead) => (S ? S.ents.filter((e) => !e.hit && e.type !== 'spark' && e.z - S.dist > -0.5 && e.z - S.dist < (ahead || 30)).map((e) => ({ type: e.type, dz: +(e.z - S.dist).toFixed(2) })) : []);
+  // the menu as drawn (logical pixels) and as laid over (CSS pixels), and whether the thumb pads are live
+  TramRun.menu = () => {
+    if (!M) return null;
+    const L = M.layout(), lay = MN.lay, k = SC / DPR;
+    return { kind: MN.kind, arrived: MN.kind ? MN.t >= 0.6 && MN.roll >= 1 : false, street: L.top, kerb: L.kerb, pads: phase === 'run' || phase === 'title',
+      board: lay && MN.kind ? { x: lay.bx, y: lay.by, w: lay.bw, h: lay.bh, wire: lay.wireY } : null,
+      bottom: lay && MN.kind ? Math.max(...lay.btn.map((b) => b.y + b.h)) : null,
+      buttons: lay && MN.kind ? lay.btn.map((b) => { const r = b.it.b.getBoundingClientRect(), left = parseFloat(cv.style.left) || 0; return { label: b.it.label, x: b.x, y: b.y, w: b.w, h: b.h, css: { x: r.x, y: r.y, w: r.width, h: r.height }, drawnCss: { x: left + b.x * k, y: b.y * k } }; }) : [] };
+  };
+  TramRun.lamps = () => (M ? M.lamps() : []);
+  TramRun.layout = () => (M ? M.layout() : null);
   window.TramRun = TramRun;
 })();

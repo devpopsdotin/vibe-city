@@ -484,10 +484,10 @@ Details:
 
   | File | Size |
   |---|---|
-  | `tram-run.js` (the whole game, effects included) | 76 KB (25 KB gzipped) |
+  | `tram-run.js` (the whole game: effects, the street's code-drawn layers, the menus) | 109 KB (36 KB gzipped) |
   | `interior.webp` (the ride still), `egg.json` | 206 KB |
-  | `px/side-far.png`, `side-facade.png`, `side-ground.png`, `side-sprites.png` + `.json` | 158 KB |
-  | **Boarding, 8 files** | **433 KB** |
+  | `px/side-far.png`, `side-facade.png`, `side-ground.png` (the pavement only), `side-sprites.png` + `.json` | 143 KB |
+  | **Boarding, 8 files** | **454 KB** |
 
   (`NOTICE-pixelfx.md` sits next to them in `dist/egg/` and is never fetched.)
 
@@ -495,11 +495,34 @@ Details:
   "Back to the city" returns to the same scroll position.
 - **Pixels:** the street is drawn on a small canvas (304 rows of art; 480x300 at 1440x900, about 240 columns
   on a portrait phone) scaled up by a whole number of device pixels with `image-rendering: pixelated`. Score
-  and hearts are drawn on it in a 5-pixel font made for the game (`GLYPHS` in `tram-run.js`); the menus stay
-  HTML (buttons, focus, screen readers), their titles in the same font. On a tall phone (412x915) the street
-  sits low: above it the night sky carries on, dithered from the far layer's colour to black with a few stars;
-  below it a kerb, the wet glow of the street, and two thumb pads, JUMP and SLIDE. The canvas is small enough
-  that the scale-up is the only real GPU work.
+  and hearts are drawn on it in a 5-pixel font made for the game (`GLYPHS` in `tram-run.js`). Everything the
+  game draws in code (the road, reflections, lamp light, the wire, the menus) uses one palette (`PAL`, 33
+  colours taken from the street's art) at that one pixel scale. On a tall phone (412x915) the street sits low:
+  above it the night sky carries on, dithered from the far layer's colour to black with a few stars; below it
+  the wet road goes on under two thumb pads, JUMP and SLIDE. The canvas is small enough that the scale-up is
+  the only real GPU work.
+- **The street, layer by layer** (`makeScene()`), far to near, each at its own scroll speed: the sky and
+  skyline (0.1); the street front (0.55): the shopfronts with the apps' names on their neon signs **and the
+  pavement the lamp posts stand on, in one layer**, so a post never parts from its foot; each lamp's halo in
+  the rain (drops falling through it are lit) and its pool of light on the pavement; the overhead contact wire
+  (1); the wet road (1), built like water in six layers: the stone (granite setts in rows that grow towards the
+  viewer, darker far off, lighter near where it mirrors the sky, two grooved rails), the street front mirrored
+  (squashed to half height, each row darkened into the palette, only lit pixels kept, every other row left
+  out, rows shifted by whole pixels as the water moves), the neon names as broken smears of their colour, each
+  lamp's long broken reflection, the gutter's shallow edge (water lapping, the kerb's dark line creeping on it),
+  ripples where drops land and glints; then the tram on the far rail with its reflection and headlight, the
+  barriers (warning lamps blinking in turn), drones (a red searchlight on the stone), sparks (a glow and a glint
+  in the water) and puddles (a pool that mirrors the street more brightly, a lit far rim, rings), each with its
+  reflection; the runner and theirs; the rain. The mirrored street is baked once into a small image, so a frame
+  draws it in a few dozen row copies.
+- **Menus** are drawn on the game's canvas from the street's own parts: a tram's destination board (amber
+  dot-matrix, route badge) hanging from an overhead wire rides in along it, sparking at its hangers, brakes and
+  settles, and its blind rolls to "NIGHT LINE" ("HOLD ON" when paused, "END OF THE LINE" at the end); an enamel
+  stop plate under it carries the controls (or the score, best and sparks); the buttons are neon tubes that stay
+  dark until hovered, focused or pressed, then flicker on (gold brackets mark keyboard focus). Start sends the
+  board off along the wire and the run goes at once. Real `<button>`s lie transparent over the drawn ones, so
+  keys, screen readers and taps work as before (`.tr-card`). On a portrait phone the board hangs in the sky
+  above the street, so the street, the runner and the lit JUMP and SLIDE pads stay in view; JUMP starts the run.
 - **The ride is data:** `egg.json` → `transition` (`still`, `clip`, `seconds`, `focus`, `push`). To swap in a
   clip, put it in `src/egg/` and set `"clip": "ride.mp4"` (and `seconds`); the still stays its fallback. Game
   tuning (`startSpeed`, `maxSpeed`, `accel`, `hearts`) is in `egg.json` → `game`.
@@ -519,8 +542,10 @@ Details:
   under the game over card, and an iris closing on the runner on the way back to the city. At most 260
   particles. Reduced motion: no freeze, shake, flash, dimming or iris and nothing in the background; a pickup
   leaves a still glint, a hit obstacle fades where it stood, a puddle only ripples.
-- **Code layout:** `tram-run.js` is the whole game: the core (ride, menus, input, rules, sound, font, HUD),
-  `makeFx()`, the pixel effects, and `makeScene()`, the street (art loading, layers, sprites, the phone's sky and pads).
+- **Code layout:** `tram-run.js` is the whole game: the core (ride, input, rules, sound, font, HUD),
+  `makeFx()`, the pixel effects, the palette and the baking helpers (`mirror()`, `darkCopy()`, `lightImg()`),
+  `makeScene()`, the street (art loading, layers, sprites, the phone's sky and pads), and the menus (`menuShow()`,
+  `menuDraw()`).
 - **Controls:** ↑ / W / Space jump, ↓ / S slide, P / Esc pause, M sound. On a phone tap or swipe up to jump,
   swipe down to slide, or use the JUMP and SLIDE pads under the street; sideways swipes do nothing. Pause,
   Run again and Back to the city on screen.
@@ -528,7 +553,8 @@ Details:
   is 64 px with a slightly warmer glow. A mouse gets the small 44 px ring, so the secret stays quiet on desktop.
 - **Sound:** the game's Sound button is the site's sound setting (`vc-sound`). The street's rain and music
   keep playing under the game; its effects are a tiny square-wave synth, only when sound is on.
-- **Reduced motion:** no animated ride (straight to the start screen) and no screen shake.
+- **Reduced motion:** no animated ride (straight to the start screen) and no screen shake; the menu's board is
+  simply there (nothing rides in, rolls, sparks or flickers), the water holds still, barrier lamps stay lit, no glints.
 - **Modes:** the hotspot needs the footage player or `?mode=stills` (it sits on the tram in the street still);
   `?mode=3d` has the deep link only.
 - **Art:** `ai/egg/interior.png` is the source of the ride still (`interior.webp`: 1600 px, WebP q72, made
@@ -536,7 +562,9 @@ Details:
   `tools/egg_pixel.py` slices the sheets into frames (cut at transparent gaps, feet on a common baseline,
   stray pixels and specks detached from the body dropped), downsizes everything onto a true pixel grid (box
   filter, hard alpha; ÷5 for the backgrounds, ÷8 for the sprites), keys out the strip's sky so the far layer
-  shows through, and writes palette PNGs and frame rectangles to `src/egg/px/`. Its output is the same on
+  shows through (then gives the roofs back their own pixels under a cleaned roofline, so they are not torn),
+  keys a sheet's backdrop only where it touches the edge (so the tram's dark window frames stay solid), keeps
+  only the pavement rows of the street strip's ground, and writes palette PNGs and frame rectangles to `src/egg/px/`. Its output is the same on
   every run. Re-run it after changing the art: `tools/.venv/bin/python tools/egg_pixel.py`. The concept
   pictures and screenshots (`side-desk.jpg`, `side-phone.jpg`, `start-desk.jpg`, `phone-hotspot.jpg`) are in
   `docs/egg/`.
@@ -555,7 +583,7 @@ cd tools && npm install --no-save three@0.128.0 @fontsource/teko @fontsource/cha
 .venv/bin/python functional.py out/ --mode stills
 .venv/bin/python charset_check.py                     # built pages declare UTF-8; ↗ · ș survive a charset-less server
 .venv/bin/python site_check.py                        # canonical / og / twitter use SITE.url; no stray addresses; no file over 25 MiB
-.venv/bin/python egg_check.py out/egg                 # tram Easter egg: marker findable at 4 sizes, Directory entry, deep links, ride, the run, back to the city
+.venv/bin/python egg_check.py out/egg                 # tram Easter egg: marker findable at 4 sizes, Directory entry, deep links, ride, the menu, whole lamp posts, the run, back to the city
 .venv/bin/python version_check.py                     # a changed film file gets a new ?v= address, unchanged ones keep theirs
 .venv/bin/python cache_check.py <old dist>            # a returning visitor: old build then this one in one browser profile, no stale film file
 .venv/bin/playwright install webkit && .venv/bin/python webkit_check.py out/webkit   # scrub + frame times in Safari's engine

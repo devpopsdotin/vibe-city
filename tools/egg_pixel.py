@@ -265,10 +265,30 @@ def background(name, f, colors, crop=None):
 
 
 def key_bg(a, tol=60):
-    """Make the flat backdrop of a sheet transparent (colour of the top-left corner)."""
+    """Make the flat backdrop of a sheet transparent (colour of the top-left corner). Only backdrop that is
+    connected to the sheet's edge goes: dark parts of a sprite in the backdrop's colour (the tram's window
+    frames and undercarriage) stay opaque instead of becoming holes."""
     bg = a[4, 4, :3]
-    d = np.abs(a[..., :3] - bg).sum(2)
-    a = a.copy(); a[..., 3] = np.where(d > tol, 255, 0)
+    near = np.abs(a[..., :3] - bg).sum(2) <= tol
+    H, W = near.shape
+    c = 4  # flood on a coarse grid (cells of c px that are all backdrop), then keep pixel detail at the edges
+    h, w = H // c, W // c
+    cell = near[: h * c, : w * c].reshape(h, c, w, c).all(axis=(1, 3))
+    seen = np.zeros_like(cell)
+    q = deque((y, x) for y in range(h) for x in (0, w - 1) if cell[y, x])
+    q += deque((y, x) for x in range(w) for y in (0, h - 1) if cell[y, x])
+    for y, x in q:
+        seen[y, x] = True
+    while q:
+        y, x = q.popleft()
+        for ny, nx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+            if 0 <= ny < h and 0 <= nx < w and cell[ny, nx] and not seen[ny, nx]:
+                seen[ny, nx] = True; q.append((ny, nx))
+    grow = seen.copy()  # the backdrop's ragged rim: backdrop-coloured pixels in cells next to flooded ones
+    grow[1:] |= seen[:-1]; grow[:-1] |= seen[1:]; grow[:, 1:] |= seen[:, :-1]; grow[:, :-1] |= seen[:, 1:]
+    full = np.zeros((H, W), bool)
+    full[: h * c, : w * c] = np.repeat(np.repeat(seen, c, 0), c, 1) | (np.repeat(np.repeat(grow, c, 0), c, 1) & near[: h * c, : w * c])
+    a = a.copy(); a[..., 3] = np.where(full, 0, 255)
     return a
 
 
@@ -299,8 +319,14 @@ def main():
     ex = key_bg(load("sprites-side-extra-tram-lamp.png"))
     eb = merge_small(components(ex[..., 3] > 128, gap=2), min_area=2000, reach=60)
     tram = max(eb, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+    # the pantograph's open frame on the roof: backdrop seen through it is backdrop too (the flood can't reach it)
+    raw = load("sprites-side-extra-tram-lamp.png")
+    y0, y1 = tram[1], tram[1] + int((tram[3] - tram[1]) * 0.2)
+    near = np.abs(raw[y0:y1, tram[0]:tram[2], :3] - raw[4, 4, :3]).sum(2) <= 60
+    ex[y0:y1, tram[0]:tram[2], 3] = np.where(near, 0, ex[y0:y1, tram[0]:tram[2], 3])
     frames = [("run", *fr) for fr in run] + [(n, *fr) for n, fr in zip(names2, poses)] + [(n, *fr) for n, fr in zip(names3, props)]
     t = frames_of(ex, [tram], 8.5, align=False)[0]
+    t = (drop_islands(t[0], 12, 12), *t[1:])  # the wire's hanger dots floating over the roof
     frames += [("tram", *t)]  # the sheet's lamp post is not used: the strip has its own lamps
     atlas, rects = pack(frames)
     report["side-sprites.png"] = save(quantize_rgba(atlas, 96), "side-sprites.png")
@@ -312,12 +338,35 @@ def main():
     KERB = 1205  # source row just under the lamp bases on the pavement: facade layer above, pavement + road below
     fac = strip[:KERB].copy()
     fac = key_sky(fac)
-    fs = drop_islands(downscale(fac, F_SIDE), 60, 110)
+    fs = drop_islands(downscale(fac, F_SIDE), 260, 110)  # rain streaks and torn-off cloud bits over the roofs
+    fs = fill_roofs(fs, downscale(strip[:KERB], F_SIDE))
     report["side-facade.png"] = save(quantize_rgba(fs, 96), "side-facade.png")
-    report["side-ground.png"] = save(background("side-street-strip.png", F_SIDE, 64, crop=(0, KERB, 2688, 1520)), "side-ground.png")
+    # only the pavement under the facade (12 rows at the game's scale, down to the kerb's top): the game draws the
+    # road itself, in layers (wet stone, reflections, rails), so the strip's painted road is not shipped
+    report["side-ground.png"] = save(background("side-street-strip.png", F_SIDE, 64, crop=(0, KERB, 2688, KERB + 12 * F_SIDE)), "side-ground.png")
     for k, v in report.items():
         print(f"{k:22s} {v / 1024:7.1f} KB")
     print(f"{'total':22s} {sum(report.values()) / 1024:7.1f} KB")
+
+
+def fill_roofs(keyed, full, rows=110, thin=3, notch=12):
+    """The sky keying eats into the dark slate roofs (their colours are close to the sky's), leaving them torn
+    and full of holes. The roofline is taken column by column (the first opaque row), thin spikes are opened
+    away and notches up to 2 x `notch` px closed, and everything under that cleaned roofline gets the strip's
+    own pixels back (from `full`, the same strip downscaled without keying). Spires and antennas above it stay."""
+    a = keyed.copy()
+    h, w = a.shape[:2]
+    m = a[:rows, :, 3] > 0
+    top = np.where(m.any(0), np.argmax(m, 0), rows).astype(int)
+    def erode(t, k):  # the solid (rows below the line) shrinks: the line goes down
+        return np.array([t[max(0, x - k):x + k + 1].max() for x in range(w)])
+    def dilate(t, k):
+        return np.array([t[max(0, x - k):x + k + 1].min() for x in range(w)])
+    line = erode(dilate(dilate(erode(top, thin), thin), notch), notch)
+    fill = (np.arange(h)[:, None] >= line[None, :]) & (np.arange(h)[:, None] < rows)
+    a[fill] = full[fill]
+    a[fill, 3] = 255
+    return a
 
 
 def key_sky(a):
