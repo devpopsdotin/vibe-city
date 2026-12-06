@@ -764,12 +764,13 @@
     cg.putImageData(out, 0, 0);
     return c;
   }
-  // a darkened, thinned copy of the sprite sheet in the palette (the sprites' reflections; flipped when drawn)
-  function darkCopy(img, a) {
+  // a darkened copy of the sprite sheet in the palette, every other row left out (the sprites' reflections, lying
+  // on the water in lines like the street's; flipped when drawn)
+  function darkCopy(img) {
     const w = img.width, h = img.height, d = pixels(img, w, h), px = d.data, c = mk(w, h);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
       const i = (y * w + x) * 4;
-      if (px[i + 3] < 128 || !dith(x, y, a)) { px[i + 3] = 0; continue; }
+      if (px[i + 3] < 128 || y % 2) { px[i + 3] = 0; continue; }
       const lit = (0.3 * px[i] + 0.55 * px[i + 1] + 0.15 * px[i + 2]) / 255, k = 0.35 + 0.45 * lit, p = nearest(px[i] * k + 4, px[i + 1] * k + 3, px[i + 2] * k + 16);
       px[i] = p[0]; px[i + 1] = p[1]; px[i + 2] = p[2]; px[i + 3] = 255;
     }
@@ -842,7 +843,7 @@
         reflHi = mirror(front, KERB - 10, 122, 2, () => 0.85);
         const tr = at.rects.tram[0], tc = mk(tr[2], tr[3]); tc.getContext('2d').drawImage(at.img, tr[0], tr[1], tr[2], tr[3], 0, 0, tr[2], tr[3]);
         tramRefl = mirror(tc, tr[3], 34, 2, (j) => 0.8 - j * 0.015, 1, true);
-        atDark = { img: darkCopy(at.img, 0.5), rects: at.rects };
+        atDark = { img: darkCopy(at.img), rects: at.rects };
         cat = buildWire(96);
         hal = halo(28, [PAL.ember, PAL.rust, PAL.amber, PAL.gold]);
         halS = { gold: halo(8, [PAL.ember, PAL.rust, PAL.amber, PAL.gold]), red: halo(7, [PAL.brick, PAL.red, PAL.rose]), pink: halo(7, [PAL.wine, PAL.berry, PAL.rose]), cyan: halo(7, [PAL.sea, PAL.teal, PAL.cyan2]) };
@@ -1065,7 +1066,7 @@
           for (let jj = ja + 1; jj < jb; jj++) {
             const yy = y0 + jj, dx = wave(jj, t) * 2, mid = jj === ((ja + jb) >> 1);
             for (let xx = 3; xx < sw - 3; xx++) {
-              if ((xx + jj * 3 + Math.floor(t * 4)) % 7 > (mid ? 4 : 2)) continue; // dashes, sliding as the water moves
+              if ((xx + Math.floor(t * 4)) % 6 > (mid ? 3 : 1)) continue; // dashes, sliding as the water moves
               g.fillStyle = mid && xx > 6 && xx < sw - 7 ? PAL.white : n.color; g.fillRect(x + xx + dx, yy, 1, 1);
             }
           }
@@ -1385,7 +1386,8 @@
     const total = 14 + bh + (plateH ? 6 + plateH : 0) + 8 + btnH;
     // portrait: in the sky above the street; landscape: over the shopfronts, clear of the street
     const room = L.portrait ? L.top : Math.max(total + 8, L.top + 232);
-    const y0 = clamp(Math.round((room - total) / 2), 4, Math.max(4, H - total - 4));
+    // (paused and game over: below the score and the Sound and Pause buttons at the top of a phone)
+    const y0 = clamp(Math.round((room - total) / 2), L.portrait && MN.kind !== 'title' ? Math.ceil((54 * DPR) / SC) : 4, Math.max(4, H - total - 4));
     const wireY = y0 + 2, by = y0 + 14;
     let y = by + bh + (plateH ? 6 + plateH : 0) + 8;
     const rows = [];
@@ -1434,36 +1436,55 @@
       g2.fillStyle = P.mist; g2.fillRect(x - 2, wireY - 2, 5, 2); g2.fillStyle = P.lav; g2.fillRect(x - 1, wireY - 3, 3, 1);
       g2.fillStyle = P.ink; g2.fillRect(x, wireY + 2, 1, by - wireY - 2); g2.fillStyle = P.lav; g2.fillRect(x + 1, wireY + 2, 1, by - wireY - 2);
     }
-    // the board: a riveted housing, a black window with unlit dots, the destination lit in amber
-    g2.fillStyle = P.ink; g2.fillRect(x0 - 1, by - 1, bw + 2, bh + 2); g2.fillRect(x0 + 2, by + bh + 1, bw, 2);
-    g2.fillStyle = P.plum; g2.fillRect(x0, by, bw, bh);
-    g2.fillStyle = P.lav; g2.fillRect(x0, by, bw, 1); g2.fillRect(x0, by, 1, bh);
-    g2.fillStyle = P.deep; g2.fillRect(x0, by + bh - 1, bw, 1); g2.fillRect(x0 + bw - 1, by, 1, bh);
-    g2.fillStyle = P.mist; for (const [rx, ry] of [[2, 2], [bw - 3, 2], [2, bh - 3], [bw - 3, bh - 3]]) g2.fillRect(x0 + rx, by + ry, 1, 1);
-    const wx = x0 + 4, wy = by + 4, ww = bw - 8, wh = bh - 8;
-    g2.fillStyle = P.ink; g2.fillRect(wx, wy, ww, wh);
-    g2.fillStyle = P.dusk; for (let yy = wy + 1; yy < wy + wh - 1; yy += 2) for (let xx = wx + 1; xx < wx + ww - 1; xx += 2) g2.fillRect(xx, yy, 1, 1);
-    g2.save(); g2.beginPath(); g2.rect(wx, wy, ww, wh); g2.clip();
-    const face = (ln, dy) => {
-      // a route badge, the kicker in small amber, the destination in big dots
-      const bigW = font.width(ln.big) * 2 + 1, badge = ww - bigW >= 40 ? 16 : 0, tx = wx + Math.round((ww - bigW - badge) / 2) + badge;
-      if (badge) { const bx2 = wx + Math.max(4, tx - wx - badge - 4); g2.fillStyle = P.pink; g2.fillRect(bx2, wy + 15 + dy, 14, 14); g2.fillStyle = P.wine; g2.fillRect(bx2, wy + 28 + dy, 14, 1); font.text(g2, 'N1', bx2 + 2, wy + 20 + dy, P.white); }
-      const kw = font.width(ln.kick);
-      font.text(g2, ln.kick, wx + Math.round((ww - kw) / 2), wy + 4 + dy, P.amber);
-      dots(g2, ln.big, tx, wy + 15 + dy, P);
+    // the board: a riveted housing, a black window with unlit dots, the destination lit in amber (each part drawn
+    // once into a small canvas and reused while it is on screen)
+    const ww = bw - 8, wh = bh - 8;
+    if (!MN.shell || MN.shell.width !== bw + 3 || MN.shell.height !== bh + 4) {
+      const c = MN.shell = document.createElement('canvas'); c.width = bw + 3; c.height = bh + 4;
+      const q = c.getContext('2d');
+      q.fillStyle = P.ink; q.fillRect(0, 0, bw + 2, bh + 2); q.fillRect(3, bh + 2, bw, 2);
+      q.fillStyle = P.plum; q.fillRect(1, 1, bw, bh);
+      q.fillStyle = P.lav; q.fillRect(1, 1, bw, 1); q.fillRect(1, 1, 1, bh);
+      q.fillStyle = P.deep; q.fillRect(1, bh, bw, 1); q.fillRect(bw, 1, 1, bh);
+      q.fillStyle = P.mist; for (const [rx, ry] of [[2, 2], [bw - 3, 2], [2, bh - 3], [bw - 3, bh - 3]]) q.fillRect(1 + rx, 1 + ry, 1, 1);
+      q.fillStyle = P.ink; q.fillRect(5, 5, ww, wh);
+      q.fillStyle = P.dusk; for (let yy = 1; yy < wh - 1; yy += 2) for (let xx = 1; xx < ww - 1; xx += 2) q.fillRect(5 + xx, 5 + yy, 1, 1);
+      MN.faces = new Map();
+    }
+    const faceImg = (ln) => {
+      let c = MN.faces.get(ln);
+      if (!c) {
+        c = document.createElement('canvas'); c.width = ww; c.height = wh;
+        const q = c.getContext('2d');
+        // a route badge, the kicker in small amber, the destination in big dots
+        const bigW = font.width(ln.big) * 2 + 1, badge = ww - bigW >= 40 ? 16 : 0, tx = Math.round((ww - bigW - badge) / 2) + badge;
+        if (badge && ln.big) { const bx2 = Math.max(4, tx - badge - 4); q.fillStyle = P.pink; q.fillRect(bx2, 15, 14, 14); q.fillStyle = P.wine; q.fillRect(bx2, 28, 14, 1); font.text(q, 'N1', bx2 + 2, 20, P.white); }
+        font.text(q, ln.kick, Math.round((ww - font.width(ln.kick)) / 2), 4, P.amber);
+        dots(q, ln.big, tx, 15, P);
+        if (ln.plate) { // and the enamel stop plate that hangs under the board
+          const pl = ln.plate, pw = bw - 20, pc = ln.plateImg = document.createElement('canvas'); pc.width = pw + 2; pc.height = pl.h + 2;
+          const r = pc.getContext('2d');
+          r.fillStyle = P.ink; r.fillRect(0, 0, pw + 2, pl.h + 2);
+          r.fillStyle = P.deep; r.fillRect(1, 1, pw, pl.h);
+          r.fillStyle = P.iris; r.fillRect(2, 2, pw - 2, 1); r.fillRect(2, pl.h - 1, pw - 2, 1);
+          pl.draw(r, 1, 1, pw, P);
+        }
+        MN.faces.set(ln, c);
+      }
+      return c;
     };
-    if (MN.roll < 1 && MN.prev) { const k = Math.round(ease3(MN.roll) * wh); face(MN.prev, -k); face(MN.lines, wh - k); }
-    else face(MN.lines, 0);
-    g2.restore();
-    // the enamel stop plate under it
+    g2.drawImage(MN.shell, x0 - 1, by - 1);
+    const wx = x0 + 4, wy = by + 4;
+    if (MN.roll < 1 && MN.prev) { // the blind rolls: the old destination goes up and out, the new one comes up in
+      const k = Math.round(ease3(MN.roll) * wh), a = faceImg(MN.prev), b = faceImg(MN.lines);
+      if (k < wh) g2.drawImage(a, 0, k, ww, wh - k, wx, wy, ww, wh - k);
+      if (k > 0) g2.drawImage(b, 0, 0, ww, k, wx, wy + wh - k, ww, k);
+    } else g2.drawImage(faceImg(MN.lines), wx, wy);
     const pl = MN.lines.plate;
-    if (pl) {
-      const pw = bw - 20, px = x0 + 10, py = lay.plateY;
-      g2.fillStyle = P.ink; g2.fillRect(px - 1, py - 1, pw + 2, pl.h + 2);
-      g2.fillStyle = P.deep; g2.fillRect(px, py, pw, pl.h);
-      g2.fillStyle = P.iris; g2.fillRect(px + 1, py + 1, pw - 2, 1); g2.fillRect(px + 1, py + pl.h - 2, pw - 2, 1);
+    if (pl && MN.lines.plateImg) {
+      const px = x0 + 10, py = lay.plateY, pw = bw - 20;
       g2.fillStyle = P.lav; g2.fillRect(px + 10, by + bh + 1, 1, py - by - bh - 1); g2.fillRect(px + pw - 11, by + bh + 1, 1, py - by - bh - 1);
-      pl.draw(g2, px, py, pw, P);
+      g2.drawImage(MN.lines.plateImg, px - 1, py - 1);
     }
     // the buttons: neon tubes on a dark backing
     if (MN.out >= 0) return;
@@ -1676,6 +1697,7 @@
         S.t += dt; S.dist += 3 * dt; M.step(S, dt);
         overT += dt; if (phase === 'over' && !C.reduceMotion) M.fx.dim(Math.min(0.4, overT * 1.1)); // the street dims under the card
       }
+      if (phase === 'paused') M.fx.update(dt); // (sparks already flying, say from the menu's board, finish falling)
       render(phase === 'paused' ? 0 : dt, dt);
     }
     fpsN++; fpsT += dt;

@@ -341,7 +341,9 @@ def main():
     fs = drop_islands(downscale(fac, F_SIDE), 260, 110)  # rain streaks and torn-off cloud bits over the roofs
     fs = fill_roofs(fs, downscale(strip[:KERB], F_SIDE))
     report["side-facade.png"] = save(quantize_rgba(fs, 96), "side-facade.png")
-    report["side-ground.png"] = save(background("side-street-strip.png", F_SIDE, 64, crop=(0, KERB, 2688, 1520)), "side-ground.png")
+    # only the pavement under the facade (12 rows at the game's scale, down to the kerb's top): the game draws the
+    # road itself, in layers (wet stone, reflections, rails), so the strip's painted road is not shipped
+    report["side-ground.png"] = save(background("side-street-strip.png", F_SIDE, 64, crop=(0, KERB, 2688, KERB + 12 * F_SIDE)), "side-ground.png")
     for k, v in report.items():
         print(f"{k:22s} {v / 1024:7.1f} KB")
     print(f"{'total':22s} {sum(report.values()) / 1024:7.1f} KB")

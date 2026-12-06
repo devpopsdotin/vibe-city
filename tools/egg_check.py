@@ -15,7 +15,12 @@ too), that the canvas is scaled by a whole number, that the controls work and a 
 left, that "Back to the city" returns to the street stop, reduced motion, a localStorage that throws, and
 0 console errors. The pixel effects: a hit is acted out (white frame, freeze, flare, sparks, the obstacle knocked
 away, red edges), particles stay under their cap, the way back closes an iris; with reduced motion a hit has no
-freeze, shake, flash or flare, nothing dims or flies, and the way back is immediate. Screenshots land in <outdir>. Exits non-zero on a failure.
+freeze, shake, flash or flare, nothing dims or flies, and the way back is immediate. The street: the lamp posts stand
+whole on their feet while it scrolls (read off the canvas). The menu: a destination board hung on an overhead wire with
+the real buttons laid exactly over the drawn neon ones; on a phone it hangs in the sky clear of the street, its buttons
+thumb-sized, the pads lit, and JUMP starts the run; with reduced motion the board is simply there.
+Screenshots land in <outdir>. Exits non-zero on a failure. EGG_SKIP_MARKER=1 skips the marker's timing checks (they
+need an idle machine), for working on the game itself.
 """
 import sys, os, pathlib, json
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
