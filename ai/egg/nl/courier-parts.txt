@@ -1,0 +1,106 @@
+# Night Line's courier, part by part, on the true pixel grid. Traced from the approved turnaround sheet (grid pitch
+# 11.4 source px, a 40 px standing figure) and cleaned by hand; tools/nl_art.py (step `courier`) puts the parts
+# together into the 21 frames. One character is one pixel:
+#   # ink   R coat   d coat in shadow   l coat in light   s skin   h hair   t teal   T teal in light   u strap shadow
+#   b trousers   B boots, leather   . clear
+# Each part: [name  anchor-x  anchor-y]. The head's anchor is the neck; a torso's is the hip; `neck` and the two
+# shoulders are given after it as x,y pairs.
+
+[head 7 12]
+.....####.....
+...##llRR##...
+..#lRRRRRRR#..
+.#lRRRRRRRRR#.
+#RRRRRRRRRR###
+#RRRRRRRR##hh#
+#RRRRRRR#hhhh#
+#RRRRRRR#hs#s#
+#dRRRRRR#s#ss#
+#dRRRRRR#s#ss#
+.#dRRRRR#ssss#
+.##dRRRRR#ss#.
+...##ddRR###..
+
+[head_hurt 7 12]
+.....####.....
+...##llRR##...
+..#lRRRRRRR#..
+.#lRRRRRRRRR#.
+#RRRRRRRRRR###
+#RRRRRRRR##hh#
+#RRRRRRR#hhhh#
+#RRRRRRR#hsss#
+#dRRRRRR#s##s#
+#dRRRRRR#ssss#
+.#dRRRRR#s##s#
+.##dRRRRR#ss#.
+...##ddRR###..
+
+[torso_up 9 15 neck 11 1 near 11 4 far 13 4]
+.......#####.....
+.....##ddddd#....
+...##TT#RRRRR#...
+..#tTTTt#RRRRR#..
+..#tTTTt#RRRtR#..
+..#tTTtt#dRRtR#..
+..#ttttt#dRRtR#..
+..#tuuut#dRRtR#..
+..#tuuut#dRRRR#..
+..#tttt##dRRRR#..
+...####dddddddd#.
+......#dRRRRRRR#.
+......#dRRddddR#.
+......#dRRdRRdR#.
+......#dRRRRRRR#.
+.....#ddRRRRRRRR#
+.....############
+
+[torso_run 8 14 neck 13 1 near 12 3 far 14 4]
+.........######...
+....###.##dddd#...
+...#TTT##dRRRRR#..
+..#tTTTt##RRRRR#..
+..#tTTTtt#RRRtR#..
+.#tTTTtt#dRRRtR#..
+.#ttttt##dRRtRR#..
+.#tuuut#ddRRtRR#..
+#ttuut#ddRRtRRR#..
+#tttt##dRRRRRRR#..
+.####ddddddddd#...
+...#dRRRRRRRRR#...
+...#dRRddddRRR#...
+..#ddRRRRRRRRR#...
+..#dRRRRRRRRR#....
+...###########....
+
+[torso_low 9 11 neck 13 1 near 11 3 far 13 4]
+.........#####....
+...####.#dddd#....
+..#TTTT##RRRRR#...
+.#tTTTtt#RRRRR#...
+.#tTTTtt#dRRtR#...
+.#ttttt##dRtRR#...
+.#tuuut#ddRtRR#...
+.#tttt#ddRRRRR#...
+..####ddddddd#....
+...#dRRRRRRRRR#...
+...#dRRddddRRR#...
+...############...
+
+[torso_lie 10 9 neck 12 1 near 11 3 far 13 4]
+........#####....
+..####.#dddd#....
+.#TTTT##RRRRR#...
+#tTTTt#dRRRtR##..
+#tTTtt#dRRtRRRR#.
+#ttutt#dRtRRRRR#.
+#tuut#ddRRRRRRR#.
+.#tt#ddddRddRRR#.
+..##dRRRRRRRRR#..
+...##########....
+
+[wrap 6 1]
+.#######..
+#ddRRRRdd#
+#dRRlRRRd#
+.#dddddd#.
