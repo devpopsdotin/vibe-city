@@ -1790,9 +1790,11 @@
     const lights = Array.from({ length: 7 }, (_, i) => ({ c: ['255,79,180', '51,240,255', '255,200,120'][i % 3], y: 0.15 + Math.random() * 0.45, ph: Math.random(), sp: 0.35 + Math.random() * 0.5, side: i % 2 }));
     const t0 = performance.now();
     return new Promise((res) => {
-      let fin = false;
+      let fin = false, late = false;
       const end = () => {
-        if (fin) return; fin = true; cancelAnimationFrame(rq);
+        if (fin) return;
+        if (root && !M) { late = true; fade.style.animation = 'none'; fade.style.opacity = '0'; return; } // the street is not here yet: ride on
+        fin = true; cancelAnimationFrame(rq);
         if (!root) { res(); return; } // the game closed during the ride (its art could not load)
         if (document.activeElement === skip) skip.blur();
         box.classList.add('out'); ride = null;
@@ -1805,7 +1807,7 @@
       let rq = 0;
       const tick = (now) => {
         const kk = (now - t0) / 1000;
-        if (kk >= dur) { end(); return; }
+        if (kk >= dur && !late || late && M || !root) { end(); if (fin) return; }
         rq = requestAnimationFrame(tick);
         rg.clearRect(0, 0, rw, rh);
         for (const L of lights) {

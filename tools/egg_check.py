@@ -30,6 +30,8 @@ need an idle machine), for working on the game itself.
 import sys, os, pathlib, json
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from shoot import route, serve, launch, DIST
+import socketserver
+socketserver.TCPServer.request_queue_size = 64  # (the default queue of 5 drops requests when a page asks for everything at once)
 from playwright.sync_api import sync_playwright
 
 OUT = pathlib.Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
