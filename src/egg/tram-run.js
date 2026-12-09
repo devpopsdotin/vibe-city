@@ -959,8 +959,8 @@
       },
       render(g, S, dt, phase) {
         const lead = S.still ? 0 : (S.lead || 0) * S.v; // the part of a step not simulated yet, so motion is even at any refresh rate
-        cam = (S.dist + lead) * PXM;
-        const t = calm ? 0 : T, X = (z) => Math.round(runX + z * PXM - cam);
+        cam = Math.round((S.dist + lead) * PXM); // whole pixels, the same for all: a lamp, its image and the stones never shift against each other
+        const t = calm ? 0 : T, X = (z) => runX + Math.round(z * PXM) - cam;
         camY = calm ? 0 : Math.round(Math.min(6, S.y * YPX * 0.12));
         g.save(); g.translate(0, camY);
         // ---- sky, far city, towers
@@ -1280,7 +1280,7 @@
       for (const s of shown) {
         const cx = s.x - x + 3, w = Math.min(portrait ? 14 : 24, Math.round(s.w * 0.5)); if (cx < 6 || cx > e.w || !s.c || s.c === 'gold') continue;
         const c = hue[s.c][0];
-        for (let j = 0; j < (portrait ? 3 : 4); j++) { const ww = j < 2 ? w : j === 2 ? Math.round(w * 0.6) : 7, px = cx - (ww >> 1) + wave(j + 4, t), k = inWater(j + 4, px, ww); if (!k) continue; rect(q, c, k[0], j + 5, k[1], 1); if (j > 0 && j < 3) { const m = inWater(j + 4, px + 3, ww - 6); if (m) rect(q, P.mirror, m[0], j + 5, m[1], 1); } }
+        for (let j = 0; j < (portrait ? 3 : 4); j++) { const ww = j < 2 ? w : j === 2 ? Math.round(w * 0.6) : 7, px = cx - (ww >> 1) + wave(j + 4, t), k = inWater(j + 4, px, ww); if (!k) continue; rect(q, c, k[0], j + 5, k[1], 1); if (!portrait && j > 0 && j < 3) { const m = inWater(j + 4, px + 3, ww - 6); if (m) rect(q, P.mirror, m[0], j + 5, m[1], 1); } }
         mir.push({ kind: s.c, x: s.x });
       }
       if (tram) for (const wx of WIN) { const cx = Math.round(tram.x) + wx - x + 3; for (let j = 2; j < (portrait ? 4 : 5); j++) { const k = inWater(j, cx - 6 + wave(j, t), j < 4 ? 13 : 9); if (k) rect(q, P.amber, k[0], j + 1, k[1], 1); } }
@@ -1288,7 +1288,7 @@
         const cx = p.x - x + 3; if (cx < 8 || cx > e.w - 4) continue;
         if (p.kind === 'lamp') { img(lampRefl, 0, 0, 15, 12, cx, D - 13); mir.push({ kind: 'lamp', x: p.x }); }
       }
-      for (const s of S.ents) if (s.type === 'sign') { const sx = Math.round(runX + s.z * PXM - cam), cx = sx - x + 3; if (cx < -14 || cx > e.w + 16) continue; for (let j = 0; j < 6; j++) { const ww = j < 3 ? 30 : j === 3 ? 26 : 16, px = cx - (ww >> 1) + wave(j + 3, t), k = inWater(j + 3, px, ww); if (k) rect(q, j === 1 ? P.slate4 : P.cyan, k[0], j + 4, k[1], 1); } if (cx > 12 && cx < e.w - 8) mir.push({ kind: 'sign', x: sx }); }
+      for (const s of S.ents) if (s.type === 'sign') { const sx = runX + Math.round(s.z * PXM) - cam, cx = sx - x + 3; if (cx < -14 || cx > e.w + 16) continue; for (let j = 0; j < 6; j++) { const ww = j < 3 ? 30 : j === 3 ? 26 : 16, px = cx - (ww >> 1) + wave(j + 3, t), k = inWater(j + 3, px, ww); if (k) rect(q, j === 1 ? P.slate4 : P.cyan, k[0], j + 4, k[1], 1); } if (cx > 12 && cx < e.w - 8) mir.push({ kind: 'sign', x: sx }); }
       // the courier, under their own feet
       const cr = runX - x + 3;
       if (cr > -20 && cr < e.w + 26 && S.hitT <= 0) { const f = frame(S), sink = 5 + Math.round(S.y * YPX * 0.14); const [cw] = courMeta.cell, ax = courMeta.anchor[0]; for (let j = 0; j < 12; j++) { const jj = sink + 1 + j; if (jj > D - 2) break; const px = cr - ax + wave(jj, t), k = inWater(jj, px, cw); if (k) q.drawImage(redC, f * cw + k[0] - px, j, k[1], 1, k[0], jj + 1, k[1], 1); } if (cr > 6 && cr < e.w - 6) mir.push({ kind: 'courier', x: runX }); }
