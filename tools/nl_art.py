@@ -175,6 +175,8 @@ PLATES = {  # name: plate, crop in source px, pitch in source px (found per plat
     "shops-a": ("plate-shopfronts-a.png", (0, 60, 2688, 1152), 6.3), "shops-b": ("plate-shopfronts-b.png", (0, 60, 2688, 1152), 6.3),
     "ground-b": ("plate-street-canal-b.png", (0, 290, 2688, 1152), 6.0), "ground-a": ("plate-street-canal.png", (0, 250, 2688, 1152), 6.0),
     "skyline": ("plate-far-skyline.png", (0, 330, 2688, 806), 7.9), "towers": ("plate-mid-towers.png", (0, 60, 2688, 1152), 6.4),
+    "lamp": ("../concept/05-objects-sheet.png", (500, 20, 700, 510), 5.9), "bracket": ("../concept/05-objects-sheet.png", (440, 880, 760, 1110), 5.9),
+    "tram": ("sheet-tram.png", (180, 0, 2500, 780), 8.6),
 }
 
 
@@ -358,7 +360,401 @@ def courier():
     print("  standing", meta["stand"], "px")
 
 
-STEPS = ["palette", "courier"]
+
+# ---------- backdrops ----------
+BACK = ["ink", "slate1", "slate2", "slate3", "slate4", "slate5", "slate6", "indigo1", "indigo2", "indigo3", "indigo4", "indigo5",
+        "mauve1", "mauve2", "mauve3", "wood", "leather", "amber", "gold", "pink", "cyan"]
+
+
+def master(name):
+    return np.asarray(Image.open(SRC / f"{name}.png").convert("RGB")).copy()
+
+
+def keyed(a):
+    """The magenta as alpha, with the one-pixel fringe it leaves on the edges taken off."""
+    r, g, b = (a[..., i].astype(int) for i in range(3))
+    m = (r > 190) & (b > 200) & (g < 60)
+    fringe = m.copy()
+    for _ in range(2):
+        p = np.pad(fringe, 1)
+        near = p[:-2, 1:-1] | p[2:, 1:-1] | p[1:-1, :-2] | p[1:-1, 2:]
+        fringe |= near & (r > g + 30) & (b > g + 45)
+    return np.dstack([a, np.where(fringe, 0, 255).astype(np.uint8)])
+
+
+def calm(a, d=7.0):
+    """Brings a pixel to the mean of the neighbours it nearly matches, so flat stone lands on one colour."""
+    L = lab(a[..., :3]); acc = a[..., :3].astype(float).copy(); n = np.ones(a.shape[:2])
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            if dy or dx:
+                q = np.roll(np.roll(L, dy, 0), dx, 1); w = np.linalg.norm(L - q, axis=-1) < d
+                acc += np.where(w[..., None], np.roll(np.roll(a[..., :3].astype(float), dy, 0), dx, 1), 0); n += w
+    out = a.copy(); out[..., :3] = np.clip(acc / n[..., None], 0, 255).astype(np.uint8)
+    return out
+
+
+def lone(a, keep=("pink", "cyan", "gold", "amber")):
+    """A pixel unlike all four neighbours, whose neighbours agree, becomes what they are (never neon or light)."""
+    k = (a[..., 0].astype(int) << 16) | (a[..., 1].astype(int) << 8) | a[..., 2]
+    hold = {(COL[c][0] << 16) | (COL[c][1] << 8) | COL[c][2] for c in keep}
+    out = a.copy(); n = 0
+    for y in range(1, a.shape[0] - 1):
+        for x in range(1, a.shape[1] - 1):
+            if not a[y, x, 3] or int(k[y, x]) in hold or not (a[y - 1, x, 3] and a[y + 1, x, 3] and a[y, x - 1, 3] and a[y, x + 1, 3]):
+                continue
+            q = [k[y - 1, x], k[y + 1, x], k[y, x - 1], k[y, x + 1]]
+            if k[y, x] not in q and max(q.count(v) for v in q) >= 3:
+                v = max(q, key=q.count); out[y, x, :3] = (v >> 16, (v >> 8) & 255, v & 255); n += 1
+    return out, n
+
+
+# module: plate, x0, x1, ground row, the painted fall's column (or None), a blank name frame (x, y, w, h) or None,
+# its neon colour, and the neon's centre and width for the mirror in the water
+MODS = [
+    ("noodles", "shops-a", 1, 101, 168, 93, None, "cyan", (51, 26)),
+    ("pharmacy", "shops-a", 104, 183, 168, 175, None, "cyan", (141, 18)),
+    ("arcade", "shops-a", 186, 283, 168, 278, None, "pink", (234, 62)),
+    ("cafe", "shops-a", 287, 360, 168, 354, None, "pink", (322, 20)),
+    ("shutter", "shops-a", 362, 433, 168, 426, (371, 101, 50, 9), "pink", (396, 46)),
+    ("laundry", "shops-b", 2, 109, 170, 10, "frame", "cyan", (57, 56)),
+    ("books", "shops-b", 111, 202, 170, 118, "frame", "gold", (157, 46)),
+    ("flowers", "shops-b", 351, 453, 170, 360, "frame", "pink", (403, 54)),
+    ("alley", "shops-b", 313, 350, 170, None, None, "gold", (331, 8)),
+]
+NAME_ROWS = {"laundry": (28, 86, 94, 111), "books": (133, 181, 94, 111), "flowers": (375, 431, 94, 111)}
+
+
+def shops():
+    mods = []
+    for name, plate, x0, x1, gy, fall, frame, neon, (nx, nw) in MODS:
+        a = keyed(master(plate))
+        if fall is not None:  # the painted waterfall and its splash go: the wall beside them comes across
+            for y in range(127, gy):
+                r = 8 if y > gy - 9 else 4
+                a0, b0 = max(x0, fall - r), min(x1 - 1, fall + r)
+                L, R = a[y, max(x0, a0 - 1)].copy(), a[y, min(x1 - 1, b0 + 1)].copy()
+                for x in range(a0, b0 + 1):
+                    a[y, x] = L if (x - a0) < (b0 - a0) / 2 and a0 > x0 else R
+        a = calm(a)
+        q = to_pal(a, BACK)
+        sign = None
+        if frame == "frame":  # keep the neon outline, blank the inside for a name drawn by the game
+            fx0, fx1, fy0, fy1 = NAME_ROWS[name]; lum = a[fy0:fy1 + 1, fx0:fx1 + 1, :3].astype(int).max(-1)
+            line = lum > 150
+            for i in range(line.shape[1]):
+                ys = np.nonzero(line[:, i])[0]
+                if len(ys) < 1:
+                    continue
+                for j in range(ys[0], ys[-1] + 1):
+                    edge = j <= ys[0] + 0 or j == ys[-1] or i <= 0 or i >= line.shape[1] - 1
+                    q[fy0 + j, fx0 + i] = (*COL[neon if edge else "slate1"], 255)
+            sign = (fx0 + 3, fy1 - 9, fx1 - fx0 - 5, 8)
+        elif frame:
+            sign = frame
+            q[frame[1]:frame[1] + frame[3], frame[0]:frame[0] + frame[2]] = (*COL["slate1"], 255)
+        q = q[:gy, x0:x1]
+        top = int(np.nonzero((q[..., 3] > 0).sum(1) > 0)[0][0])
+        q, n = lone(q[top:])
+        mods.append(dict(name=name, px=q, neon=neon, nx=nx - x0, nw=nw, fall=None if fall is None else [fall - x0, 128 - top],
+                         sign=None if sign is None else [sign[0] - x0, sign[1] - top, sign[2], sign[3]]))
+    # the open pieces, where the sky and the far houses show: the tram shelter with its stop pole, and a railing
+    a = calm(keyed(master("shops-b")))[115:170, 204:305]
+    q = to_pal(a, BACK)
+    cut = np.zeros(q.shape[:2], bool)
+    for y in range(q.shape[0]):
+        inset = max(0, 6 - y * 2) if y < 10 else 4
+        if y < 10:
+            cut[y, 1 + inset:82 - inset] = True
+        elif y < 51:
+            cut[y, 5:80] = True
+        else:
+            cut[y, [5, 6, 7, 8, 28, 29, 49, 50, 73, 74, 75, 76]] = True
+    cut[1:16, 85:100] = True; cut[16:55, 91:94] = True; cut[51:55, 88:97] = True
+    q[~cut] = 0
+    shelter = Px(q.shape[1], q.shape[0]); shelter.a[:] = q
+    mods.append(dict(name="shelter", px=shelter.a, neon="cyan", nx=92, nw=12, fall=None, sign=None))
+    r = Px(96, 22)
+    for x in range(0, 96, 6):
+        r.rect(x + 2, 4, 1, 14, "slate1"); r.put(x + 2, 3, "slate4")
+    r.rect(0, 5, 96, 1, "slate1"); r.rect(0, 6, 96, 1, "slate4"); r.rect(0, 15, 96, 1, "slate1")
+    r.rect(0, 18, 96, 4, "slate3"); r.rect(0, 18, 96, 1, "slate5")
+    for x in (0, 47):
+        r.rect(x, 1, 5, 21, "slate2"); r.rect(x, 1, 1, 21, "slate5"); r.rect(x - 1, 0, 7, 1, "slate5"); r.rect(x + 4, 2, 1, 20, "slate1")
+    mods.append(dict(name="railing", px=r.a, neon=None, nx=0, nw=0, fall=None, sign=None))
+    # pack: the pavement strip on top, then rows of modules
+    W = 400; pave = Px(W, 6); rng = np.random.RandomState(5)
+    pave.rect(0, 0, W, 6, "indigo3"); pave.rect(0, 0, W, 1, "indigo4"); pave.rect(0, 5, W, 1, "slate1")
+    x = 0
+    while x < W:
+        w = int(rng.randint(24, 44)); w = W - x if W - x - w < 24 else w
+        pave.rect(x, 0, 1, 5, "slate2"); pave.rect(x + 2, 1, max(2, w // 3), 1, "indigo5" if rng.rand() < .4 else "indigo4"); x += w
+    order = sorted(mods, key=lambda m: -m["px"].shape[0]); sheet = Px(W, 900); sheet.blit(pave, 0, 0); x, y, rh = 0, 6, 0
+    for m in order:
+        h, w = m["px"].shape[:2]
+        if x + w > W:
+            x, y, rh = 0, y + rh, 0
+        sheet.a[y:y + h, x:x + w] = m["px"]; m["rect"] = [x, y, w, h]; x += w; rh = max(rh, h)
+    save(sheet.a[:y + rh], "nl-shops.png")
+    META["shops"] = [{k: m[k] for k in ("name", "rect", "neon", "nx", "nw", "fall", "sign")} for m in mods]
+    META["pave"] = [0, 0, W, 6]
+
+
+def back():
+    """Two strips under each other: the far skyline, and the towers one step darker, flatter and with fewer lit windows."""
+    a = master("skyline"); H, W = a.shape[:2]
+    m = np.stack([np.median(np.stack([np.roll(np.roll(a[..., c], dy, 0), dx, 1) for dy in (-1, 0, 1) for dx in (-1, 0, 1)]), axis=0) for c in range(3)], -1)
+    l = m @ np.array([.3, .59, .11]); sky = (m[..., 0] > 76) | (m[..., 2] > 158)
+    out = Px(W, H)
+    for x in range(W):
+        col = [("front" if l[y, x] < 74 else "sky" if sky[y, x] else "far") for y in range(H)]
+        ff = next((y for y in range(H) if col[y:y + 4].count("front") >= 3), H - 1)
+        fb = next((y for y in range(H) if col[y:y + 5].count("sky") <= 1), ff)
+        for y in range(min(fb, ff), H):
+            out.put(x, y, "indigo2" if y >= ff else "indigo3")
+        for y in range(ff + 2, H):
+            r, g, b = a[y, x].astype(int)
+            if r > 150 and r > b:
+                out.put(x, y, "amber")
+            elif g > 140:
+                out.put(x, y, "slate6")
+            elif l[y, x] > 70 and y > ff + 6:
+                out.put(x, y, "slate3")
+    far = lone(out.a)[0]
+    t = keyed(master("towers"))[:, :412]  # the right-hand house is cut by the plate's edge; the strip closes before it
+    g = t.astype(float); lum = g[..., :3].max(-1); lit = (g[..., 0] > 170) & (g[..., 2] < 140); neon = (lum > 190) & ~lit
+    g[..., :3] *= .8
+    q = to_pal(calm(np.dstack([np.clip(g[..., :3], 0, 255).astype(np.uint8), t[..., 3]])), ["slate1", "slate2", "slate3", "indigo1", "indigo2"])
+    q[lit & (t[..., 3] > 0)] = (*COL["amber"], 255)
+    k = np.random.RandomState(3); seen = np.zeros(lit.shape, bool)  # every other window is dark
+    for y in range(lit.shape[0]):
+        for x in range(lit.shape[1]):
+            if lit[y, x] and not seen[y, x]:
+                st, cells = [(y, x)], []; seen[y, x] = True
+                while st:
+                    cy, cx = st.pop(); cells.append((cy, cx))
+                    for ny in range(cy - 2, cy + 3):
+                        for nx in range(cx - 2, cx + 3):
+                            if 0 <= ny < lit.shape[0] and 0 <= nx < lit.shape[1] and lit[ny, nx] and not seen[ny, nx]:
+                                seen[ny, nx] = True; st.append((ny, nx))
+                off = k.rand() < .5; big = len(cells) > 150
+                for c in cells:
+                    if off or big:
+                        q[c] = (*COL["leather" if big and not off else "slate1"], 255)
+    for n, c in (("pink", (1, 0)), ("cyan", (0, 1))):
+        mk = neon & (t[..., 3] > 0) & ((g[..., 0] > g[..., 1]) == (n == "pink"))
+        q[mk] = (*COL["mauve2" if n == "pink" else "slate6"], 255)
+    tow = lone(q)[0]
+    w = max(far.shape[1], tow.shape[1]); sheet = Px(w, far.shape[0] + tow.shape[0])
+    sheet.a[:far.shape[0], :far.shape[1]] = far; sheet.a[far.shape[0]:, :tow.shape[1]] = tow
+    save(sheet.a, "nl-back.png")
+    META["far"] = [0, 0, far.shape[1], far.shape[0]]; META["towers"] = [0, far.shape[0], tow.shape[1], tow.shape[0]]
+
+
+# ---------- the ground: tram track 14 rows, lane 36, quay wall 18, canal 84; all tile every 480 px ----------
+def ground():
+    """Drawn on the grid in the proportions and colours of plate B's true-pixel master (ground-b.png), since the
+    plate's own clear stretches between its painted puddles are too short to tile."""
+    W = 480; g = Px(W, 152); r = np.random.RandomState(1905)
+
+    def cobbles(y0, h, base, joint, light, sizes, seed):
+        q = np.random.RandomState(seed); g.rect(0, y0, W, h, base); y, band = y0, 0
+        while y < y0 + h:
+            bh = int(q.choice(sizes)); bh = min(bh, y0 + h - y); x = int(q.randint(0, 14)); start = x
+            while x < start + W:
+                w = int(q.randint(13, 30)); w = start + W - x if start + W - x - w < 12 else w
+                for d in range(bh - 1):  # the side joint leans a pixel, its corners are worn away
+                    if 0 < d < bh - 1:
+                        g.put((x + (d > bh // 2 and w % 3 == 0)) % W, y + d, joint)
+                gap = int(q.randint(3, max(4, w - 9))); glen = int(q.randint(3, 9)) if q.rand() < .75 else 0
+                for d in range(1, w):  # the bed joint is broken where the stones have settled, as on the plate
+                    if not gap <= d < gap + glen:
+                        g.put((x + d) % W, y + bh - 1, joint)
+                if light and q.rand() < .22 and bh > 4:
+                    for d in range(3, 3 + int(q.randint(3, max(4, w - 8)))):
+                        g.put((x + d) % W, y + 1, light)
+                x += w
+            y += bh; band += 1
+
+    cobbles(0, 14, "slate2", "slate1", None, [5, 4], 4)
+    for y in (3, 10):  # two rails: polished head, dark groove
+        g.rect(0, y - 1, W, 1, "slate1"); g.rect(0, y, W, 1, "indigo4"); g.rect(0, y + 1, W, 1, "ink")
+        x = 0
+        while x < W:
+            w = int(r.randint(6, 18)); g.rect(x, y, w, 1, "indigo5"); x += w + int(r.randint(16, 46))
+    cobbles(14, 36, "slate3", "slate2", "slate4", [7, 8, 9], 11)
+    g.rect(0, 14, W, 1, "slate2")
+    # coping: four rows of pale slabs with slanted joints, then the wall's blocks
+    g.rect(0, 50, W, 4, "indigo4"); g.rect(0, 50, W, 1, "indigo5"); g.rect(0, 53, W, 1, "indigo3"); x = 0
+    while x < W:
+        w = int(r.randint(26, 42)); w = W - x if W - x - w < 26 else w
+        for d in range(4):
+            g.put(x + 3 - d, 50 + d, "indigo2")
+        if r.rand() < .6:
+            g.rect(x + 8, 51, int(r.randint(4, 9)), 1, "indigo5")
+        x += w
+    g.rect(0, 54, W, 14, "slate2"); g.rect(0, 54, W, 1, "slate1")
+    for y, off in ((55, 0), (62, 15)):
+        h = 6; x = off
+        while x < W + off:
+            w = int(r.randint(22, 40)); w = W + off - x if W + off - x - w < 22 else w
+            c = "slate3" if r.rand() < .25 else "slate2"
+            for d in range(w):
+                for e in range(h):
+                    g.put((x + d) % W, y + e, c)
+            for e in range(h + 1):
+                g.put(x % W, y + e, "slate1")
+            x += w
+        g.rect(0, y + h, W, 1, "slate1")
+    # canal: four flat teals; the surface line and its dashes are drawn by the game
+    g.rect(0, 68, W, 84, "canal2"); g.rect(0, 68, W, 9, "canal1")
+    for x in range(W):  # the wall's shadow ends in broken steps
+        d = int(2 + 1.6 * math.sin(x * 2 * math.pi / 60) + 1.2 * math.sin(x * 2 * math.pi / 32 + 1))
+        g.rect(x, 77, 1, max(0, d), "canal1")
+    q = np.random.RandomState(8); boxes = []
+    for _ in range(900):  # under the surface: big sunken blocks, barely darker; nearer it, long ripples
+        deep = len(boxes) < 12
+        w, h = (int(q.randint(34, 70)), int(q.randint(9, 15))) if deep else (int(q.randint(8, 30)), 1)
+        x, y = int(q.randint(0, W)), int(q.randint(98, 150 - h)) if deep else int(80 + 60 * q.rand() ** 1.6)
+        if any(abs(y + h / 2 - b[1] - b[3] / 2) < (h + b[3]) / 2 + 4 and min(abs(x + w / 2 - b[0] - b[2] / 2), W - abs(x + w / 2 - b[0] - b[2] / 2)) < (w + b[2]) / 2 + 9 for b in boxes):
+            continue
+        boxes.append((x, y, w, h))
+        for dx in range(w):
+            for dy in range(h):
+                if h > 1 and dx in (0, w - 1) and dy in (0, h - 1):
+                    continue
+                g.put((x + dx) % W, y + dy, "canal1" if deep else "canal3")
+        if len(boxes) > 58:
+            break
+    save(g.a, "nl-ground.png")
+    META["ground"] = {"w": W, "track": [0, 14], "lane": [14, 36], "wall": [50, 18], "canal": [68, 84]}
+
+
+# ---------- props ----------
+def cutout(a, tol=9.0):
+    """Key a sheet's flat dark background away from the edges inwards, so dark parts inside the drawing stay."""
+    L = lab(a); bg = np.median(L[[0, -1]].reshape(-1, 3), 0); like = np.linalg.norm(L - bg, axis=-1) < tol
+    H, W = like.shape; out = np.zeros((H, W), bool); st = [(y, x) for y in range(H) for x in (0, W - 1)] + [(y, x) for x in range(W) for y in (0, H - 1)]
+    while st:
+        y, x = st.pop()
+        if 0 <= y < H and 0 <= x < W and like[y, x] and not out[y, x]:
+            out[y, x] = True; st += [(y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)]
+    return np.dstack([a, np.where(out, 0, 255).astype(np.uint8)])
+
+
+def trim(a):
+    ys, xs = np.nonzero(a[..., 3]); return a[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+
+
+def props():
+    P = []
+    iron = ["ink", "slate1", "slate2", "slate3", "slate4", "slate5"]
+    # the lamp: its iron from the approved sheet, without the painted halo and floor light
+    a = master("lamp"); H, W = a.shape[:2]; r, g, b = (a[..., i].astype(int) for i in range(3))
+    glass = np.zeros((H, W), bool); glass[17:31, 8:29] = True; glass &= (r > 190) & (g > 130)
+    cool = (b >= r - 4) | (a.max(-1) < 38)
+    q = to_pal(a, iron); q[glass] = to_pal(a, ["amber", "gold", "white"], 1.6)[glass]
+    body = np.zeros((H, W), bool)
+    for y in range(H):
+        hw = 4 if y < 9 else 11 if y < 17 else 10 if y < 32 else 10 if y < 42 else 4 if y < 72 else 6 if y < 80 else 8
+        xs = np.arange(W); near = abs(xs - 18) <= hw
+        dark = np.linalg.norm(lab(a[y][None])[0] - lab(np.array([[[29, 34, 38]]]))[0, 0], axis=-1) > 7
+        body[y] = near & ((cool[y] & (dark | (abs(xs - 18) <= (2 if 31 < y < 43 else max(1, hw - 2))))) | glass[y])
+        if 31 < y < 43:  # the scrolls: only their drawn line
+            body[y] &= (abs(xs - 18) <= 2) | (a[y].max(-1) > 72)
+    body[87:] = False
+    q[~body] = 0
+    l = Px(W, H); l.a[:] = q
+    l.a[32:43, :15] = 0; l.a[32:43, 22:] = 0
+    for dx, dy, c in ((3, 2, 4), (4, 1, 4), (5, 0, 5), (6, 0, 5), (7, 1, 4), (8, 2, 4), (8, 3, 4), (7, 4, 3), (6, 4, 3), (6, 3, 3), (3, 6, 3), (4, 5, 3), (2, 7, 3)):
+        for s_ in (-1, 1):
+            l.put(18 + s_ * dx, 34 + dy, f"slate{c}")
+    l.outline(); l = trim(l.a)
+    P.append(("lamp", [lone(l)[0]], (l.shape[1] // 2, l.shape[0] - 1)))
+    # the tram, three windows shorter, off its painted rail
+    a = master("tram")[:93]; c = cutout(a, 7); c[:27, 218:] = c[:27, 218:]; c = np.concatenate([c[:, :98], c[:, 166:]], 1)
+    r, g, b = (c[..., i].astype(int) for i in range(3))
+    q = to_pal(c, ["ink", "slate1", "indigo2", "slate4", "wood", "leather", "amber", "gold", "mauve1", "mauve2"], 1.0)
+    red = (r > g * 1.9) & (r > b * 1.5) & (g < 70); q[red & (c[..., 3] > 0)] = (*COL["mauve1"], 255)
+    hot = red & (r > 165); q[hot & (c[..., 3] > 0)] = (*COL["mauve2"], 255)
+    yy, xx = np.mgrid[:q.shape[0], :q.shape[1]]
+    spark = (yy < 18) & (xx > 168) | (yy < 15) & (xx > 155) & (r > 120) & ~((yy >= 6) & (yy <= 7) & (xx < 174)); q[spark] = 0
+    q = trim(lone(q)[0]); P.append(("tram", [q], (q.shape[1] // 2, q.shape[0] - 1)))
+    # the works barrier, 20x22: striped boards on two legs, a beacon on top (the beacon's light is the game's)
+    b = Px(22, 24)
+    for x in (3, 17):
+        b.rect(x, 7, 2, 16, "indigo3"); b.rect(x, 7, 1, 16, "indigo5"); b.rect(x - 2, 21, 6, 2, "indigo2"); b.rect(x - 2, 21, 6, 1, "indigo4")
+    for y, h in ((6, 6), (15, 4)):
+        b.rect(1, y, 20, h, "white")
+        for x in range(1, 21):
+            for d in range(h):
+                if ((x + d) // 4) % 2 == 0:
+                    b.put(x, y + d, "amber")
+        b.rect(1, y + h - 1, 20, 1, "leather")
+    b.rect(9, 2, 4, 3, "indigo5"); b.rect(8, 5, 6, 1, "indigo2"); b.outline()
+    P.append(("barrier", [b.a], (11, 22)))
+    # the hanging shop sign: post, arm and scroll, chains, the neon fan and a blank name board under it
+    a = master("bracket"); s = Px(52, 66)
+    s.rect(2, 2, 3, 58, "slate4"); s.rect(2, 2, 1, 58, "slate5"); s.rect(4, 2, 1, 58, "slate2"); s.rect(0, 59, 7, 5, "slate2"); s.rect(0, 59, 7, 2, "slate4"); s.rect(0, 59, 7, 1, "slate5"); s.rect(1, 1, 5, 1, "slate5")
+    s.rect(5, 6, 45, 2, "slate4"); s.rect(5, 6, 45, 1, "slate5"); s.rect(50, 5, 1, 4, "slate5")
+    for i in range(11):
+        s.put(5 + i, 19 - i, "slate4"); s.put(5 + i, 20 - i, "slate2")
+    for x, y in ((9, 10), (10, 10), (8, 11), (8, 12), (9, 13), (11, 11), (11, 12), (10, 12)):
+        s.put(x, y, "slate4")
+    for x in (16, 44):
+        for y in range(8, 22):
+            s.put(x + (y % 2), y, "slate5" if y % 4 < 2 else "slate4")
+    fan = cutout(a[20:38, 12:54], 12); fr = fan[..., 1].astype(int)
+    f = Px(42, 18)
+    for y in range(18):
+        for x in range(42):
+            if fan[y, x, 3]:
+                f.put(x, y, "cyan" if fr[y, x] > 165 else "slate1" if fr[y, x] > 60 else None)
+    s.blit(f, 9, 21)
+    s.rect(11, 39, 38, 11, "slate1"); s.rect(11, 39, 38, 1, "cyan"); s.rect(11, 49, 38, 1, "cyan"); s.rect(11, 39, 1, 11, "cyan"); s.rect(48, 39, 1, 11, "cyan")
+    s.outline(); st = s.a
+    P.append(("sign", [st], (30, 50)))  # its anchor: the middle of the board, its lower edge
+    P.append(("board", [st[38:51, 10:50].copy()], (20, 12)))
+    META["signName"] = [13, 41, 34, 7]
+    # sparks: a four-point star turning, four frames, white-hot core
+    fr = []
+    for arm, dg in ((4, 1), (3, 2), (2, 1), (3, 0)):
+        p = Px(11, 11)
+        for d in range(1, arm + 1):
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                p.put(5 + dx * d, 5 + dy * d, "gold" if d < arm else "amber")
+        for d in range(1, dg + 1):
+            for dx, dy in ((1, 1), (-1, 1), (1, -1), (-1, -1)):
+                p.put(5 + dx * d, 5 + dy * d, "gold")
+        p.rect(4, 4, 3, 3, "gold"); p.rect(5, 4, 1, 3, "white"); p.rect(4, 5, 3, 1, "white"); fr.append(p.a)
+    P.append(("spark", fr, (5, 5)))
+    # the drain spout in the quay wall
+    d = Px(12, 10)
+    d.rect(1, 0, 10, 3, "indigo4"); d.rect(1, 0, 10, 1, "indigo5"); d.rect(3, 3, 6, 4, "indigo3"); d.rect(3, 3, 1, 4, "indigo4"); d.rect(4, 5, 4, 3, "ink"); d.outline("slate1")
+    P.append(("spout", [d.a], (6, 8)))
+    W = 224; sheet = Px(W, 400); x, y, rh = 0, 0, 0; out = {}
+    for name, frames, an in sorted(P, key=lambda p: -p[1][0].shape[0]):
+        rects = []
+        for f in frames:
+            h, w = f.shape[:2]
+            if x + w > W:
+                x, y, rh = 0, y + rh, 0
+            sheet.a[y:y + h, x:x + w] = f; rects.append([x, y, w, h]); x += w; rh = max(rh, h)
+        out[name] = {"rects": rects, "anchor": list(an)}
+    save(sheet.a[:y + rh], "nl-props.png"); META["props"] = out
+
+
+META = {}
+
+
+def write_meta():
+    p = OUT / "nl-props.json"; old = json.loads(p.read_text()) if p.exists() else {}
+    old.update(META); p.write_text(json.dumps(old, separators=(",", ":"), sort_keys=True) + "\n"); print("  nl-props.json", p.stat().st_size, "B")
+
+
+STEPS = ["palette", "shops", "back", "ground", "courier", "props"]
 if __name__ == "__main__":
-    for s in sys.argv[1:] or [x for x in STEPS if x != "plates"]:
+    for s in sys.argv[1:] or STEPS:
         print(s); globals()[s]()
+    if META:
+        write_meta()
