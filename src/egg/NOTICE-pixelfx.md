@@ -4,7 +4,9 @@ The pixel effects in `tram-run.js` (the section "pixel effects", `makeFx()`) are
 adapt some of its recipes: the particle kinds and their motion (sparks that stretch with speed, fall and bounce
 off the floor; grit that bounces once and settles; dust that swells and thins), the 4x4 Bayer threshold for
 fades, the pickup's flash, rings and twinkles (after its `pickups/collect-burst`), the hit's lopsided cross
-flare round a white diamond (after its `impacts/hit-spark`), and its acting notes: a white hero frame, a freeze
+flare round a white diamond (after its `impacts/hit-spark`), the water splash's crown that leaps up, flares, tears
+into beads and bounces back as a jet (after its `water/splash`), the beads that plink where they land (after its
+`water/rain-splash`), and its acting notes: a white hero frame, a freeze
 on contact, a target that reacts, a recovery. No pixelfx file is copied or loaded; the code is rewritten for this
 game's canvas and palette.
 

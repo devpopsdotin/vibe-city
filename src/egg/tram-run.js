@@ -1257,15 +1257,15 @@
         }
       };
       // the lit windows of the shops, upside down at the far bank
-      for (const s of shown) for (const [wx, ww] of s.win) { const cx = s.x0 + wx - x + 3; for (let j = 1; j < 4; j++) { const k = inWater(j, cx + wave(j, t), j < 3 ? ww : ww >> 1); if (k) rect(q, j < 3 || !calm && (j + wx) % 2 ? P.amber : P.gold, k[0], j + 1, k[1], 1); } }
+      for (const s of shown) for (const [wx, ww] of s.win) { const cx = s.x0 + wx - x + 3; for (let j = 1; j < (portrait ? 3 : 4); j++) { const k = inWater(j, cx + wave(j, t), j < 3 ? ww : ww >> 1); if (k) rect(q, j < 3 || !calm && (j + wx) % 2 ? P.amber : P.gold, k[0], j + 1, k[1], 1); } }
       // neon over the shops: their arches upside down, in two tones (they drift: they stand further off)
       for (const s of shown) {
-        const cx = s.x - x + 3, w = Math.min(24, Math.round(s.w * 0.5)); if (cx < 6 || cx > e.w || !s.c || s.c === 'gold') continue;
+        const cx = s.x - x + 3, w = Math.min(portrait ? 18 : 24, Math.round(s.w * 0.5)); if (cx < 6 || cx > e.w || !s.c || s.c === 'gold') continue;
         const c = hue[s.c][0];
         for (let j = 0; j < 4; j++) { const ww = j < 2 ? w : j === 2 ? Math.round(w * 0.6) : 7, px = cx - (ww >> 1) + wave(j + 4, t), k = inWater(j + 4, px, ww); if (!k) continue; rect(q, c, k[0], j + 5, k[1], 1); if (j > 0 && j < 3) { const m = inWater(j + 4, px + 3, ww - 6); if (m) rect(q, P.mirror, m[0], j + 5, m[1], 1); } }
         mir.push({ kind: s.c, x: s.x });
       }
-      if (tram) for (const wx of WIN) { const cx = Math.round(tram.x) + wx - x + 3; for (let j = 2; j < 5; j++) { const k = inWater(j, cx - 6 + wave(j, t), j < 4 ? 13 : 9); if (k) rect(q, P.amber, k[0], j + 1, k[1], 1); } }
+      if (tram) for (const wx of WIN) { const cx = Math.round(tram.x) + wx - x + 3; for (let j = 2; j < (portrait ? 4 : 5); j++) { const k = inWater(j, cx - 6 + wave(j, t), j < 4 ? 13 : 9); if (k) rect(q, P.amber, k[0], j + 1, k[1], 1); } }
       for (const p of posts) {
         const cx = p.x - x + 3; if (cx < 8 || cx > e.w - 4) continue;
         if (p.kind === 'lamp') { img(lampRefl, 0, 0, 15, 12, cx, D - 13); mir.push({ kind: 'lamp', x: p.x }); }

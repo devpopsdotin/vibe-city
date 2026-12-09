@@ -11,7 +11,7 @@
   ground    tileable tram track, lane, quay wall and canal
   courier   the runner: 21 frames from the traced parts in ai/egg/nl/courier-parts.txt, sheet and JSON
   props     lamp, tram, barrier, hanging sign, spark, spout
-  look      checks: palette membership, lone pixels, a contact sheet (into NL_LOOK=<folder>)
+  look      checks: palette membership, hard edges, lone pixels; NL_LOOK=<folder> also gets the courier's sheet at 6x
 
 The plates are pictures of pixel art, not pixel art: their "pixels" are soft blobs on a grid that drifts. `snap()`
 finds the grid lines themselves (the best chain of colour edges about one pitch apart, rows and columns), then takes
@@ -766,6 +766,22 @@ def props():
     save(sheet.a[:y + rh], "nl-props.png"); META["props"] = out
 
 
+def look():
+    """Checks on what ships: only palette colours, hard edges, few lone pixels; with NL_LOOK=<folder> also the courier at 6x on the lane."""
+    pal = set(COL.values())
+    for p in sorted(OUT.glob("nl-*.png")):
+        a = np.asarray(Image.open(p).convert("RGBA")); on = a[..., 3] > 0; used = {tuple(int(v) for v in c) for c in np.unique(a[on][:, :3], axis=0)}
+        assert used <= pal and set(np.unique(a[..., 3])) <= {0, 255}, p.name
+        same = np.zeros(on.shape, bool); k = a.astype(np.int64); key = k[..., 0] * 65536 + k[..., 1] * 256 + k[..., 2] + np.where(on, 0, 1 << 25)
+        for dy, dx in [(0, 1), (1, 0), (1, 1), (1, -1)]:
+            h, w = on.shape; A = key[:h - dy, max(0, -dx):w - max(0, dx)]; B = key[dy:, max(0, dx):w - max(0, -dx)]; eq = A == B
+            same[:h - dy, max(0, -dx):w - max(0, dx)] |= eq; same[dy:, max(0, dx):w - max(0, -dx)] |= eq
+        print(f"  {p.name}: {len(used)} palette colours, lone pixels {100 * (on & ~same).sum() / on.sum():.2f} %")
+    if os.environ.get("NL_LOOK"):
+        d = pathlib.Path(os.environ["NL_LOOK"]); d.mkdir(parents=True, exist_ok=True); im = Image.open(OUT / "nl-courier.png").convert("RGBA")
+        bg = Image.new("RGBA", im.size, (*COL["slate3"], 255)); bg.alpha_composite(im); bg.resize((im.width * 6, im.height * 6), 0).convert("RGB").save(d / "courier-sheet-x6.png")
+
+
 META = {}
 
 
@@ -774,7 +790,7 @@ def write_meta():
     old.update(META); p.write_text(json.dumps(old, separators=(",", ":"), sort_keys=True) + "\n"); print("  nl-props.json", p.stat().st_size, "B")
 
 
-STEPS = ["palette", "shops", "back", "ground", "courier", "props"]
+STEPS = ["palette", "shops", "back", "ground", "courier", "props", "look"]
 if __name__ == "__main__":
     for s in sys.argv[1:] or STEPS:
         print(s); globals()[s]()
