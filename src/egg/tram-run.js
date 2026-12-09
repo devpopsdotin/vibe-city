@@ -1259,7 +1259,7 @@
       e.gl = Array.from({ length: e.kind === 'flood' ? 5 : 2 }, () => [0.15 + r() * 0.7, 4 + Math.floor(r() * (D - 7)), r()]);
       e.fa = [0.3 + r() * 0.1, 0.62 + r() * 0.12];
     }
-    const wave = (j, t) => Math.round(Math.sin(j * 0.9 + Math.floor(t / 0.12) * 0.36) * (0.5 + j * 0.03));
+    const wave = (j, t) => Math.round(Math.sin(j * 0.9 + Math.floor(t / 0.12) * (portrait ? 0.26 : 0.36)) * (0.5 + j * 0.03));
     function puddle(g, e, x, t, S, posts, shown) {
       if (!e.img || e.img.width !== e.w + 6) bakePuddle(e);
       const D = depth, o = e.out, q = o.getContext('2d'), y = top0();
@@ -1278,9 +1278,9 @@
       for (const s of shown) for (const [wx, ww] of s.win) { const cx = s.x0 + wx - x + 3; for (let j = 1; j < (portrait ? 3 : 4); j++) { const k = inWater(j, cx + wave(j, t), j < 3 ? ww : ww >> 1); if (k) rect(q, j < 3 || !calm && (j + wx) % 2 ? P.amber : P.gold, k[0], j + 1, k[1], 1); } }
       // neon over the shops: their arches upside down, in two tones (they drift: they stand further off)
       for (const s of shown) {
-        const cx = s.x - x + 3, w = Math.min(portrait ? 18 : 24, Math.round(s.w * 0.5)); if (cx < 6 || cx > e.w || !s.c || s.c === 'gold') continue;
+        const cx = s.x - x + 3, w = Math.min(portrait ? 14 : 24, Math.round(s.w * 0.5)); if (cx < 6 || cx > e.w || !s.c || s.c === 'gold') continue;
         const c = hue[s.c][0];
-        for (let j = 0; j < 4; j++) { const ww = j < 2 ? w : j === 2 ? Math.round(w * 0.6) : 7, px = cx - (ww >> 1) + wave(j + 4, t), k = inWater(j + 4, px, ww); if (!k) continue; rect(q, c, k[0], j + 5, k[1], 1); if (j > 0 && j < 3) { const m = inWater(j + 4, px + 3, ww - 6); if (m) rect(q, P.mirror, m[0], j + 5, m[1], 1); } }
+        for (let j = 0; j < (portrait ? 3 : 4); j++) { const ww = j < 2 ? w : j === 2 ? Math.round(w * 0.6) : 7, px = cx - (ww >> 1) + wave(j + 4, t), k = inWater(j + 4, px, ww); if (!k) continue; rect(q, c, k[0], j + 5, k[1], 1); if (j > 0 && j < 3) { const m = inWater(j + 4, px + 3, ww - 6); if (m) rect(q, P.mirror, m[0], j + 5, m[1], 1); } }
         mir.push({ kind: s.c, x: s.x });
       }
       if (tram) for (const wx of WIN) { const cx = Math.round(tram.x) + wx - x + 3; for (let j = 2; j < (portrait ? 4 : 5); j++) { const k = inWater(j, cx - 6 + wave(j, t), j < 4 ? 13 : 9); if (k) rect(q, P.amber, k[0], j + 1, k[1], 1); } }
