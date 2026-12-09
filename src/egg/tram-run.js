@@ -167,6 +167,11 @@
 
   // ---------- kit: images, sprites (what the street draws with) ----------
   const imgCache = {};
+  // a dropped request (a tunnel, a weak signal) is asked again twice, after a short wait, while the ride is still on
+  const tries = (ask, waits = [300, 1200]) => ask().catch((e) => {
+    if (!waits.length || !C) throw e;
+    return new Promise((r) => setTimeout(r, waits[0])).then(() => { if (!C) throw e; return tries(ask, waits.slice(1)); });
+  });
   function loadImg(name) {
     if (!imgCache[name]) {
       const once = () => new Promise((res, rej) => {
@@ -174,9 +179,8 @@
         im.onload = () => res(im); im.onerror = () => rej(new Error('egg ' + name));
         im.src = C.base + name;
       });
-      // a dropped request gets a second try, and a failure is not remembered: opening the game again asks again
-      imgCache[name] = once().catch(() => { if (!C) throw new Error('egg closed'); return once(); });
-      imgCache[name].catch(() => { delete imgCache[name]; });
+      imgCache[name] = tries(once);
+      imgCache[name].catch(() => { delete imgCache[name]; }); // a failure is not remembered: boarding again asks again
     }
     return imgCache[name];
   }
@@ -189,7 +193,7 @@
     else g2.drawImage(at.img, r[0], r[1], r[2], r[3], dx, dy, r[2], r[3]);
   }
   const param = (k) => new URLSearchParams(location.search).get(k);
-  const KIT = { clamp, lerp, rng, font, icon, loadImg, spr, get C() { return C; }, get cfg() { return cfg; },
+  const KIT = { clamp, lerp, rng, font, icon, loadImg, tries, spr, get C() { return C; }, get cfg() { return cfg; },
     scarf: () => param('scarf') || cfg.game.scarf, tailGoal: (s) => 10 + Math.min(8, s.streak * 0.8) };
 
   // ---------- the run's rules ----------
@@ -853,7 +857,7 @@
       fx,
       async load() {
         const base = K.C.base, get = (n) => fetch(base + n).then((r) => { if (!r.ok) throw new Error('egg ' + n); return r.json(); });
-        const json = (n) => get(n).catch(() => get(n));
+        const json = (n) => K.tries(() => get(n));
         let propsImg;
         [meta, courMeta, propsImg, shopsImg, backImg, groundImg, cour] = await Promise.all([json('px/nl-props.json'), json('px/nl-courier.json'),
           K.loadImg('px/nl-props.png'), K.loadImg('px/nl-shops.png'), K.loadImg('px/nl-back.png'), K.loadImg('px/nl-ground.png'), K.loadImg('px/nl-courier.png')]);
