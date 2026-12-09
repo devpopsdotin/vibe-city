@@ -10,6 +10,8 @@
     "startSpeed": 12,
     "maxSpeed": 29,
     "accel": 0.16,
-    "hearts": 3
+    "hearts": 3,
+    "view": "close",
+    "scarf": "b"
   }
 }
