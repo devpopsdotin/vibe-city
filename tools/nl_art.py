@@ -562,6 +562,10 @@ def back():
                 tow[cy + dy, cx + dx] = (*COL["leather" if d >= 42 else "amber"], 255)
     for dx, dy in [(0, -d) for d in range(5)] + [(d, 0) for d in range(4)] + [(0, 1)]:
         tow[cy + dy, cx + dx] = (*COL["ink"], 255)
+    # the night haze between them and the shops: one step paler and bluer than the shops' slate, so the houses in front stand out
+    haze = {"slate1": "slate2", "indigo1": "slate2", "slate2": "indigo2", "slate3": "indigo2", "indigo2": "slate3"}; src = tow.copy()
+    for a, b in haze.items():
+        tow[(src[..., :3] == COL[a]).all(-1) & (src[..., 3] > 0)] = (*COL[b], 255)
     w = max(far.shape[1], tow.shape[1]); sheet = Px(w, far.shape[0] + tow.shape[0])
     sheet.a[:far.shape[0], :far.shape[1]] = far; sheet.a[far.shape[0]:, :tow.shape[1]] = tow
     save(sheet.a, "nl-back.png")

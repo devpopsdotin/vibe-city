@@ -999,7 +999,7 @@
       // the water on screen: { kind, x, y, w, h, mirrors: what stands in it, under its source }
       water(S) {
         const out = [];
-        for (const e of S.ents) if (e.type === 'puddle' && e.x != null && e.x < W && e.x + e.w > 0) out.push({ kind: e.kind, id: e.id, x: e.x, y: top0() + camY, w: e.w, h: depth, mirrors: (e.mir || []).slice() });
+        for (const e of S.ents) if (e.type === 'puddle' && e.x != null && e.x < W && e.x + e.w > 0) out.push({ kind: e.kind, id: e.id, x: e.x, y: top0() + camY, w: e.w, h: depth, inset: e.ins, mirrors: (e.mir || []).slice() });
         out.push({ kind: 'canal', x: 0, y: yCanal + camY, w: W, h: H - yCanal - camY, mirrors: [] });
         return out;
       },
@@ -1014,7 +1014,7 @@
     function water(S, z, frac, o) { const w = Math.round(clamp(frac * W, 44, 420)), e = add(S, 'puddle', z, Object.assign({ w, len: w / PXM, kind: frac >= (portrait ? 0.7 : 0.45) ? 'flood' : 'puddle' }, o)); return e; }
     const sparks = (S, z0, z1, n, h, arc) => { for (let i = 0; i < n; i++) { const u = n > 1 ? i / (n - 1) : 0; add(S, 'spark', z0 + (z1 - z0) * u, { h: Math.round(h + (arc ? Math.sin(u * Math.PI) * arc : 0)), ph: i }); } };
     const hang = (S, z) => { const e = add(S, 'sign', z, { n: names.length ? names[uid % names.length] : 'NIGHT LINE' }); S.posts.push({ z: z - 28 / PXM, kind: 'post' }); return e; };
-    const P_ = () => (portrait ? 0.46 : close ? 0.3 : 0.26), F_ = () => (portrait ? 0.92 : close ? 0.72 : 0.64);
+    const P_ = () => (portrait ? 0.49 : close ? 0.3 : 0.27), F_ = () => (portrait ? 0.96 : close ? 0.74 : 0.66);
     // the first metres, the same under the start menu and under the run: the courier by a wide puddle, a lamp in it
     function opening(S) {
       const w = portrait ? 0.62 : 0.36, e = water(S, 20 / PXM, w, { soft: true, kind: 'puddle' });
@@ -1029,13 +1029,14 @@
       const D = (t) => (t <= ta ? Gm.startSpeed * t + Gm.accel * t * t / 2 : Gm.startSpeed * ta + Gm.accel * ta * ta / 2 + vmax * (t - ta));
       const p = P_(), f = F_(), low = (e, n) => sparks(S, e.z + e.len * 0.2, e.z + e.len * 0.86, n, 8);
       let e;
-      sparks(S, D(2.1), D(3.1), 3, 20);
-      low(water(S, D(5.2), p, { teach: true }), 4);
-      low(water(S, D(8.6), f), 7);
+      sparks(S, D(1.9), D(2.9), 3, 20);
+      low(water(S, D(4.6), p, { teach: true }), 4);
+      low(water(S, D(8), f), 7);
       add(S, 'barrier', D(13)); sparks(S, D(12.7), D(13.35), 5, 44, 26);
-      hang(S, D(17)); sparks(S, D(16.8), D(17.3), 3, 12);
-      e = water(S, D(20.6), p * 1.1); hang(S, e.z + e.len * 0.55); low(e, 4);
-      sparks(S, D(24.4), D(27.4), 8, 20);
+      low(water(S, D(14.7), p), 3);
+      hang(S, D(17.6)); sparks(S, D(17.4), D(17.9), 3, 12);
+      e = water(S, D(20.6), p * 1.05); hang(S, e.z + e.len * 0.55); low(e, 4);
+      sparks(S, D(23.8), D(24.8), 4, 20); low(water(S, D(25.4), f * 0.9), 6); low(water(S, D(27.9), p), 4);
       add(S, 'barrier', D(30)); low(water(S, D(32.3), p), 4); add(S, 'barrier', D(35)); sparks(S, D(34.7), D(35.3), 4, 44, 26);
       add(S, 'barrier', D(37.6)); low(water(S, D(38.9), p), 3); hang(S, D(41.6)); add(S, 'barrier', D(43.2));
       e = water(S, D(46), portrait ? 1 : 0.75); sparks(S, e.z + e.len * 0.08, e.z + e.len * 0.3, 3, 8); add(S, 'barrier', e.z + e.len * 0.55); sparks(S, e.z + e.len * 0.3, e.z + e.len * 0.8, 5, 30, 40);
@@ -1049,8 +1050,8 @@
       const jumpArc = () => { if (r() < 0.6) { const h = S.speed * 0.3; sparks(S, z - h, z + h, 5, 40, 28); } };
       if (k < 0.26) { add(S, 'barrier', z); jumpArc(); }
       else if (k < 0.44) { hang(S, z); if (r() < 0.5) sparks(S, z - 2, z + 2, 3, 12); }
-      else if (k < 0.66) { const e = water(S, z, P_() * (0.9 + r() * 0.22)); extra = e.len; if (r() < 0.7) low(e, 4); }
-      else if (k < 0.78) { const e = water(S, z, F_() * (0.85 + r() * 0.24)); extra = e.len; low(e, 6); if (lvl > 0.2 && r() < 0.5) hang(S, e.z + e.len * 0.6); }
+      else if (k < 0.66) { const e = water(S, z, P_() * (0.88 + r() * 0.18)); extra = e.len; if (r() < 0.7) low(e, 4); }
+      else if (k < 0.78) { const e = water(S, z, F_() * (0.82 + r() * 0.2)); extra = e.len; low(e, 6); if (lvl > 0.2 && r() < 0.5) hang(S, e.z + e.len * 0.6); }
       else if (k < 0.9 && lvl > 0.1) { add(S, 'barrier', z); if (r() < 0.5) hang(S, z + S.speed * 0.95 + 4); else { const e = water(S, z + S.speed * 0.8, P_()); low(e, 3); extra = e.len; } extra += S.speed * 0.95 + 4; }
       else sparks(S, z, z + 8, 5, 20);
       S.nextRow = z + extra + S.speed * (1.25 - lvl * 0.3) + 5 + r() * 7;
@@ -1199,7 +1200,7 @@
     }
     // a lamp's light: two flat rings with hard edges on what is behind it, and a pool on the stones at its foot
     function disc(g, x, y, rx, ry) { for (let j = -ry; j <= ry; j++) { const hw = Math.round(rx * Math.sqrt(Math.max(0, 1 - (j * j) / (ry * ry + 0.01)))); g.fillRect(x - hw, y + j, hw * 2 + 1, 1); } }
-    const WARM = '#a05a10'; // a lamp's light, added to what it falls on
+    const WARM = '#b25c00'; // a lamp's light, added to what it falls on
     const SHEEN = [[-21, 1, 7, P.leather], [-13, 3, 9, P.amber], [-19, 4, 6, P.leather], [9, 1, 8, P.amber], [5, 4, 11, P.leather], [14, 3, 7, P.amber], [-5, 6, 9, P.amber], [-9, 5, 5, P.leather], [-2, 8, 7, P.leather]];
     function halo(g, x) {
       const y = lampY(); g.globalCompositeOperation = 'lighter'; g.fillStyle = WARM;
@@ -1229,18 +1230,18 @@
       for (let j = 0; j < D; j++) rect(q, P.slate2, X0(j) - 2, j + 1, X1(j) - X0(j) + 4, 2); // the damp stone round it
       for (let j = 0; j < D; j++) rect(q, j === 0 ? P.slate1 : P.pool, X0(j), j + 1, X1(j) - X0(j), 1);
       let x = X0(1), h = 1; // the street front, mirrored: one mass with a stepped edge
-      while (x < X1(1)) { const n = 5 + Math.floor(r() * 11); h = r() < 0.5 ? 1 : 2; if (r() < 0.16) h = 3; for (let j = 1; j <= h; j++) { const a = Math.max(x, X0(j)), b = Math.min(x + n, X1(j)); if (b > a) rect(q, P.mirror, a, j + 1, b - a, 1); } x += n; }
-      const nl = D - 4; // the near light, a long lens
+      while (x < X1(1)) { const n = 5 + Math.floor(r() * 11); h = r() < 0.62 ? 1 : 2; for (let j = 1; j <= h; j++) { const a = Math.max(x, X0(j)), b = Math.min(x + n, X1(j)); if (b > a) rect(q, P.mirror, a, j + 1, b - a, 1); } x += n; }
+      const nl = D - 3; // the near light, a long lens
       for (let j = nl; j < D - 1; j++) { const k = (D - 1 - j) * 5; if (X1(j) - X0(j) > k * 2) rect(q, P.poolLight, X0(j) + k, j + 1, X1(j) - X0(j) - k * 2, 1); }
       for (let j = Math.floor(D * 0.55); j < D; j++) { // the rim, unbroken from end to end
         const a = X0(j), b = X1(j), na = j < D - 1 ? X0(j + 1) : (a + b) >> 1, nb = j < D - 1 ? X1(j + 1) : (a + b) >> 1;
         rect(q, P.white, a, j + 1, Math.max(1, na - a), 1); rect(q, P.white, Math.min(nb, b - 1), j + 1, Math.max(1, b - nb), 1);
       }
       e.img = c; e.out = mk(w + 6, D + 3); e.ins = ins;
-      e.gl = Array.from({ length: e.kind === 'flood' ? 5 : 3 }, () => [0.15 + r() * 0.7, 4 + Math.floor(r() * (D - 7)), r()]);
+      e.gl = Array.from({ length: e.kind === 'flood' ? 5 : 2 }, () => [0.15 + r() * 0.7, 4 + Math.floor(r() * (D - 7)), r()]);
       e.fa = [0.3 + r() * 0.1, 0.62 + r() * 0.12];
     }
-    const wave = (j, t) => Math.round(Math.sin(j * 0.9 + Math.floor(t / 0.12) * 0.62) * (0.5 + j * 0.035));
+    const wave = (j, t) => Math.round(Math.sin(j * 0.9 + Math.floor(t / 0.12) * 0.36) * (0.5 + j * 0.03));
     function puddle(g, e, x, t, S, posts, shown) {
       if (!e.img || e.img.width !== e.w + 6) bakePuddle(e);
       const D = depth, o = e.out, q = o.getContext('2d'), y = top0();
@@ -1256,15 +1257,15 @@
         }
       };
       // the lit windows of the shops, upside down at the far bank
-      for (const s of shown) for (const [wx, ww] of s.win) { const cx = s.x0 + wx - x + 3; for (let j = 1; j < 5; j++) { const k = inWater(j, cx + wave(j, t), j < 4 ? ww : ww >> 1); if (k) rect(q, j < 3 || !calm && (j + wx) % 2 ? P.amber : P.gold, k[0], j + 1, k[1], 1); } }
+      for (const s of shown) for (const [wx, ww] of s.win) { const cx = s.x0 + wx - x + 3; for (let j = 1; j < 4; j++) { const k = inWater(j, cx + wave(j, t), j < 3 ? ww : ww >> 1); if (k) rect(q, j < 3 || !calm && (j + wx) % 2 ? P.amber : P.gold, k[0], j + 1, k[1], 1); } }
       // neon over the shops: their arches upside down, in two tones (they drift: they stand further off)
       for (const s of shown) {
-        const cx = s.x - x + 3, w = Math.min(34, Math.round(s.w * 0.7)); if (cx < 6 || cx > e.w || !s.c || s.c === 'gold') continue;
+        const cx = s.x - x + 3, w = Math.min(24, Math.round(s.w * 0.5)); if (cx < 6 || cx > e.w || !s.c || s.c === 'gold') continue;
         const c = hue[s.c][0];
-        for (let j = 0; j < 5; j++) { const ww = j < 2 ? w : j === 2 ? Math.round(w * 0.7) : j === 3 ? Math.round(w * 0.44) : 5, px = cx - (ww >> 1) + wave(j + 4, t), k = inWater(j + 4, px, ww); if (!k) continue; rect(q, c, k[0], j + 5, k[1], 1); if (j > 0 && j < 3) { const m = inWater(j + 4, px + 3, ww - 6); if (m) rect(q, P.mirror, m[0], j + 5, m[1], 1); } }
+        for (let j = 0; j < 4; j++) { const ww = j < 2 ? w : j === 2 ? Math.round(w * 0.6) : 7, px = cx - (ww >> 1) + wave(j + 4, t), k = inWater(j + 4, px, ww); if (!k) continue; rect(q, c, k[0], j + 5, k[1], 1); if (j > 0 && j < 3) { const m = inWater(j + 4, px + 3, ww - 6); if (m) rect(q, P.mirror, m[0], j + 5, m[1], 1); } }
         mir.push({ kind: s.c, x: s.x });
       }
-      if (tram) for (const wx of WIN) { const cx = Math.round(tram.x) + wx - x + 3; for (let j = 2; j < 7; j++) { const k = inWater(j, cx - 7 + wave(j, t), 14); if (k) rect(q, P.amber, k[0], j + 1, k[1], 1); } }
+      if (tram) for (const wx of WIN) { const cx = Math.round(tram.x) + wx - x + 3; for (let j = 2; j < 5; j++) { const k = inWater(j, cx - 6 + wave(j, t), j < 4 ? 13 : 9); if (k) rect(q, P.amber, k[0], j + 1, k[1], 1); } }
       for (const p of posts) {
         const cx = p.x - x + 3; if (cx < 8 || cx > e.w - 4) continue;
         if (p.kind === 'lamp') { img(lampRefl, 0, 0, 15, 12, cx, D - 13); mir.push({ kind: 'lamp', x: p.x }); }
@@ -1277,7 +1278,7 @@
         // a shine sweeps it twice: as it comes into view, and just before the courier reaches it
         const right = x + e.w * 0.5 < W, eta = (x - runX) / (S.speed * PXM);
         if (right && e.s1 == null) e.s1 = t; if (eta < 0.6 && !S.attract && e.s2 == null) e.s2 = t; if (S.attract && e.s1 != null && t - e.s1 > 4) e.s1 = t;
-        for (const s of [e.s1, e.s2]) if (s != null && t - s < 0.45) { const px = Math.round(((t - s) / 0.45) * (e.w + 24)) - 8; for (let j = 1; j < D - 1; j++) { const k = inWater(j, px - j, e.kind === 'flood' ? 8 : 6); if (k) rect(q, P.white, k[0], j + 1, k[1], 1); } }
+        for (const s of [e.s1, e.s2]) if (s != null && t - s < 0.45) { const px = Math.round(((t - s) / 0.45) * (e.w + 24)) - 8; for (let j = 1; j < D - 1; j++) { const k = inWater(j, px - j, e.kind === 'flood' ? 6 : 3); if (k) rect(q, P.white, k[0], j + 1, k[1], 1); } }
         for (const [u, j, ph] of e.gl) { const k = (t * 0.7 + ph * 3) % 1.6; if (k < 0.34) { const a = inWater(j, 3 + Math.round(u * e.w) - 2, k > 0.1 && k < 0.24 ? 5 : 3); if (a) rect(q, P.white, a[0], j + 1, a[1], 1); } }
         const rg = (t * 0.8 + e.ph) % 1.7; // one rain ring at a time
         if (rg < 0.5) { const n = Math.floor(rg / 0.17), hw = 2 + n * 3, cx = Math.round(e.w * (0.25 + ((Math.floor((t * 0.8 + e.ph) / 1.7) * 37) % 50) / 100)), cy = Math.floor(D * 0.55); for (const [dx, dy, ww] of [[-hw + 2, -1 - (n >> 1), hw * 2 - 3], [-hw + 2, 1 + (n >> 1), hw * 2 - 3], [-hw, 0, 1], [hw, 0, 1]]) { const a = inWater(clamp(cy + dy, 1, D - 2), cx + dx, ww); if (a) rect(q, P.white, a[0], cy + dy + 1, a[1], 1); } }
@@ -1349,7 +1350,7 @@
       const sq = calm ? 0 : take > 0 ? 3 : landT > 0 ? -Math.ceil(landT * 60) : 0; // stretch on takeoff, squash on landing
       if (!S.water) rect(g, P.slate1, runX - (8 - Math.min(5, Math.round(S.y * 3))), G, 2 * (8 - Math.min(5, Math.round(S.y * 3))), 1);
       const nk = courMeta.neck[i], b = boxes[i];
-      heroNow = { x: runX - ax + b[0], y: fy - ay + b[1] + camY, w: b[2], h: b[3], frame: i, feet: fy + camY };
+      heroNow = { x: runX - ax + b[0], y: fy - ay + b[1] + camY, w: b[2], h: b[3], frame: i, x0: runX - ax, y0: fy - ay + camY };
       scarfTail(g, runX - ax + nk[0], fy - ay + nk[1] - sq, S, t);
       const src = fx.white > 0 ? whiteC : cour;
       g.drawImage(src, (i % cols) * cw, Math.floor(i / cols) * ch, cw, ch, runX - ax, fy - ay - sq, cw, ch + Math.round(sq * ch / ay));
@@ -1872,8 +1873,8 @@
     return new Promise((res) => { resolveOpen = res; });
   };
   // read-only state and inputs for tools/egg_check.py
-  TramRun.state = () => (S ? { phase, ride: !!ride, score: S.score, hearts: S.hearts, sparks: S.sparks, speed: +S.speed.toFixed(2), dist: Math.round(S.dist), y: +S.y.toFixed(2), jumps: S.jumps, slides: S.slides, slide: S.slide > 0, skim: !!S.skim, skims: S.skims, skimMetres: +S.skimM.toFixed(1), inWater: !!S.water, invuln: +S.invuln.toFixed(2), vmax: +M.vmax().toFixed(2), best: readBest(), fps, scale: SC, w: W, h: H, dpr: +DPR.toFixed(2), frameMs: frameMs.slice() } : { phase, ride: !!ride });
-  TramRun.act = (a) => act(a);
+  TramRun.state = () => (S ? { phase, ride: !!ride, t: +S.t.toFixed(2), score: S.score, hearts: S.hearts, sparks: S.sparks, speed: +S.speed.toFixed(2), dist: Math.round(S.dist), y: +S.y.toFixed(2), jumps: S.jumps, slides: S.slides, slide: S.slide > 0, skim: !!S.skim, skims: S.skims, skimMetres: +S.skimM.toFixed(1), inWater: !!S.water, invuln: +S.invuln.toFixed(2), vmax: +M.vmax().toFixed(2), best: readBest(), fps, scale: SC, w: W, h: H, dpr: +DPR.toFixed(2), frameMs: frameMs.slice() } : { phase, ride: !!ride });
+  TramRun.act = (a, held) => act(a, held);
   TramRun.letGo = () => letGo();
   // what the pixel effects are doing (tools/egg_check.py): live counts, and whether a freeze or shake is on
   TramRun.fx = () => (M && S ? { ...M.fx.count(), freeze: S.freeze > 0, shake: S.shake > 0 } : null);

@@ -17,8 +17,13 @@ left, that "Back to the city" returns to the street stop, reduced motion, a loca
 away, red edges), particles stay under their cap, the way back closes an iris; with reduced motion a hit has no
 freeze, shake, flash or flare, nothing dims or flies, and the way back is immediate. The street: the lamp posts stand
 whole on their feet while it scrolls (read off the canvas). The menu: a destination board hung on an overhead wire with
-the real buttons laid exactly over the drawn neon ones; on a phone it hangs in the sky clear of the street, its buttons
+the real buttons laid exactly over the drawn neon ones; it hangs over the shops, clear of the street, its buttons
 thumb-sized, the pads lit, and JUMP starts the run; with reduced motion the board is simply there.
+Before all that, in Chromium and WebKit on a phone and a desktop size, the water is measured on the real canvas
+(street(): size, contrast with the stones, its own shape in three greys, a lamp mirrored right under itself, movement,
+how soon and how often it is in view), the courier against what is round them, the input buffer and the two jump
+heights; at four sizes the time there is to react; and on the files the palette and the weight of boarding.
+Numbers and canvases land in <outdir>/water-*. EGG_ONLY_STREET=1 runs just these.
 Screenshots land in <outdir>. Exits non-zero on a failure. EGG_SKIP_MARKER=1 skips the marker's timing checks (they
 need an idle machine), for working on the game itself.
 """
@@ -55,7 +60,7 @@ def waitn(page, key, n):
         return False
 
 
-# Hands off: the next barrier or drone hits, and the run ends.
+# Hands off: the next barriers and signs hit, and the run ends.
 CRASH = "() => clearInterval(window.__bot)"
 
 
@@ -65,13 +70,13 @@ def end_run(page):
     page.evaluate("clearInterval(window.__bot)")
 
 
-# Plays like a careful visitor: jumps barriers and puddles, slides under drones.
+# Plays like a careful visitor: jumps the barriers, slides under the hanging signs, slides into the water to skim it.
 BOT = """() => { window.__bot = setInterval(() => {
-  const s = window.TramRun.state(); if (s.phase !== 'run') return;
-  const near = window.TramRun.peek(s.speed * 0.5).filter((e) => e.dz > 0).sort((a, b) => a.dz - b.dz)[0];
-  if (!near) return;
-  if ((near.type === 'barrier' || near.type === 'puddle') && near.dz < s.speed * 0.3 && s.y === 0) window.TramRun.act('jump');
-  if (near.type === 'drone' && near.dz < s.speed * 0.3 && !s.slide && s.y === 0) window.TramRun.act('slide');
+  const R = window.TramRun, s = R.state(); if (s.phase !== 'run') return;
+  for (const e of R.peek(40)) { if (e.safe) continue; const t = e.dz / s.speed;
+    if (e.type === 'barrier' && t > 0 && t < 0.3 && s.y === 0) { R.act('jump'); return; }
+    if ((e.type === 'sign' || e.type === 'drone') && t > -0.1 && t < 0.25 && !s.slide) { R.act('slide'); return; }
+    if (e.type === 'puddle' && t < 0.08 && e.dz + e.len > 0 && !s.slide && s.y === 0) { R.act('slide'); return; } }
 }, 16); }"""
 
 
@@ -141,7 +146,7 @@ def controls(page, ctx, name, phone, w, h):
     landed(page)
     page.keyboard.press("ArrowUp")
     up = waitn(page, "jumps", j0 + 2)
-    if not up:  # a press while still in the air is ignored by design; land and try once more
+    if not up:  # a press well before landing is forgotten by design (only the last 0.1 s is kept); land and try once more
         landed(page)
         page.keyboard.press("ArrowUp"); up = waitn(page, "jumps", j0 + 2)
     ok(up, f"{name}: ↑ jumps")
@@ -185,45 +190,43 @@ def fx_seen(page, name, calm=False):
         ok(w["max"] <= FX_MAX, f"{name}: particles stay under the cap ({w['max']} <= {FX_MAX})")
 
 
-# The lamp posts stand whole: from under the lantern down to the pavement, every row of the post's column is
-# darker than the wall beside it (the post was once cut in two, its top scrolling with the shopfronts and its foot
-# with the road). TramRun.lamps() says where the posts are; the canvas says what is drawn there.
+# The lamps stand whole: each is one sprite on the play layer, so from under the lantern down to the foot every row has
+# the post's dark outline, in an unbroken column right under the lantern, in three frames a second apart while the
+# street scrolls (the posts were once cut in two). TramRun.lamps() says where; the canvas says what is drawn there.
 POLE = """() => { const c = document.querySelector('#tramRun canvas.tr-game'), g = c.getContext('2d'), W = c.width, out = [];
-  const d = g.getImageData(0, 0, W, c.height).data, lum = (x, y) => { const i = (y * W + x) * 4; return 0.3 * d[i] + 0.55 * d[i + 1] + 0.15 * d[i + 2]; };
-  const run = window.TramRun.layout().runX; // (the runner may stand in front of a post)
-  for (const L of window.TramRun.lamps()) { if (L.x < 16 || L.x > W - 16 || Math.abs(L.x - run) < 26) continue; let n = 0; const bad = [];
-    for (let y = L.head + 30; y <= L.foot; y++) { if (Math.abs(y - L.wire) <= 1) continue; n++;
-      let mn = 1e9; const side = []; for (let x = L.x - 3; x <= L.x + 3; x++) mn = Math.min(mn, lum(x, y));
-      for (let x = L.x - 14; x <= L.x + 14; x++) if (Math.abs(x - L.x) > 5) side.push(lum(x, y)); side.sort((a, b) => a - b);
-      if (mn > 0.7 * side[side.length >> 1]) bad.push(y); }
+  const d = g.getImageData(0, 0, W, c.height).data, ink = (x, y) => { const i = (y * W + x) * 4; return d[i] < 40 && d[i + 1] < 60 && d[i + 2] < 95; };
+  const run = window.TramRun.layout().runX; // (the courier may stand in front of a post)
+  for (const L of window.TramRun.lamps()) { if (L.x < 16 || L.x > W - 16 || Math.abs(L.x - run) < 40) continue; let n = 0; const bad = [];
+    for (let y = L.head + 22; y <= L.foot - 1; y++) { n++; let l = 99, r = -99;
+      for (let x = -12; x <= 12; x++) if (ink(L.x + x, y)) { l = Math.min(l, x); r = Math.max(r, x); }
+      if (!(l < 0 && r > 0)) bad.push(y); }
     out.push({ x: L.x, rows: n, bad }); }
   return out; }"""
 
 
 def poles_whole(page, name):
     seen, bad = 0, []
-    for _ in range(8):
+    for _ in range(5):
         for L in page.evaluate(POLE):
             seen += 1
-            if len(L["bad"]) >= 3:  # (a spark or a drone can pass in front of a post for a row or two)
+            if len(L["bad"]) >= 3:  # (a spark or the rain can pass in front of a post for a row or two)
                 bad.append(L)
-        page.wait_for_timeout(300)
-    ok(seen >= 3 and len(bad) <= 1, f"{name}: the lamp posts stand whole on their feet while the street scrolls ({seen} looks, broken: {bad[:2]})")
+        page.wait_for_timeout(1000)
+    ok(seen >= 3 and len(bad) <= 1, f"{name}: the lamps stand whole, post under the lantern down to the foot, while the street scrolls ({seen} looks, broken: {bad[:2]})")
 
 
 def menu_drawn(page, name, phone, h):
     """The menu is made of the game's art: a destination board hung on a wire, neon buttons drawn on the canvas with
-    the real buttons laid exactly over them; on a phone it hangs in the sky over the street, which stays in view."""
+    the real buttons laid exactly over them; it hangs over the shops, so the street with its water stays in view."""
     page.wait_for_function("window.TramRun.menu() && window.TramRun.menu().arrived", timeout=5000)
     m = page.evaluate("window.TramRun.menu()")
     ok(m["kind"] == "title" and m["board"] and m["board"]["wire"] < m["board"]["y"], f"{name}: the start menu is a destination board hung on an overhead wire ({m['board']})")
     off = max(max(abs(b["css"]["x"] - b["drawnCss"]["x"]), abs(b["css"]["y"] - b["drawnCss"]["y"])) for b in m["buttons"])
     ok(len(m["buttons"]) == 2 and off < 1.5, f"{name}: its buttons are drawn neon with the real buttons laid over them (off by {off:.2f} px)")
+    ok(m["bottom"] <= m["street"], f"{name}: the menu hangs over the shops, above the street (bottom {m['bottom']}, street from {m['street']}), so the courier and the water stay in view")
     if phone:
-        ok(m["bottom"] <= m["street"] + 8 and m["pads"], f"{name}: on a phone the menu hangs in the sky (bottom {m['bottom']} above the street at {m['street']}) and the thumb pads are lit")
+        ok(m["pads"], f"{name}: on a phone the thumb pads are lit under the start menu")
         ok(all(b["css"]["h"] >= 43.5 for b in m["buttons"]), f"{name}: the menu's buttons are thumb-sized ({[round(b['css']['h']) for b in m['buttons']]})")
-    else:
-        ok(m["bottom"] < m["kerb"] - 60, f"{name}: the menu leaves the street and the runner in view (bottom {m['bottom']}, kerb {m['kerb']})")
 
 
 def play(page, name, s0):
@@ -236,6 +239,7 @@ def play(page, name, s0):
     s1 = st(page)
     page.screenshot(path=str(OUT / f"{NAME[0]}-4-run.png"))
     ok(s1["phase"] == "run" and s1["hearts"] >= h0 - 1, f"{name}: jumping and sliding clears the obstacles ({s1})")
+    ok(s1["skims"] >= 1 and s1["skimMetres"] > 1, f"{name}: sliding into the water skims it ({s1['skims']} skims, {s1['skimMetres']} m)")
     ok(s1["speed"] > s0["speed"], f"{name}: the speed rises ({s0['speed']} → {s1['speed']})")
     end_run(page)
     page.wait_for_timeout(700)
@@ -247,7 +251,7 @@ def play(page, name, s0):
 
 
 NAME = [""]
-EGG_FILES = ["egg.json", "interior.webp", "side-facade.png", "side-far.png", "side-ground.png", "side-sprites.json", "side-sprites.png", "tram-run.js"]
+EGG_FILES = ["egg.json", "interior.webp", "nl-back.png", "nl-courier.json", "nl-courier.png", "nl-ground.png", "nl-props.json", "nl-props.png", "nl-shops.png", "tram-run.js"]
 
 def device(b, name, w, h, phone):
     print(f"--- {name} {w}x{h}")
@@ -539,7 +543,157 @@ def still_marker(b):
     ctx.close()
 
 
+# ---- the water can be seen, and the rest of the street's promises, read off the real canvas in both engines ----
+LIB = """() => {
+  const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }, LT = Array.from({ length: 256 }, (_, i) => lin(i));
+  const f = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+  const lab = (r, g, b) => { r = LT[r]; g = LT[g]; b = LT[b]; const x = f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047), y = f(0.2126 * r + 0.7152 * g + 0.0722 * b), z = f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883); return [116 * y - 16, 500 * (x - y), 200 * (y - z)]; };
+  const Y = (d, i) => 0.2126 * LT[d[i]] + 0.7152 * LT[d[i + 1]] + 0.0722 * LT[d[i + 2]], luma = (d, i) => 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+  const grab = () => { const c = document.querySelector('#tramRun canvas.tr-game'); return { W: c.width, H: c.height, d: c.getContext('2d').getImageData(0, 0, c.width, c.height).data, url: () => c.toDataURL() }; };
+  const inHero = (h, x, y, m) => h && x >= h.x - m && x < h.x + h.w + m && y >= h.y - m && y < h.y + h.h + m;
+  const dE = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), mean = (a) => a[0].map((_, k) => a.reduce((s, v) => s + v[k], 0) / a.length);
+  // one puddle's own pixels: its rows, set in at the ends as it is round; not where the courier is
+  const shape = (p, W, hero) => { const out = []; for (let j = 0; j < p.h; j++) for (let x = p.x + p.inset[j]; x < p.x + p.w - p.inset[j]; x++) if (x >= 0 && x < W && !inHero(hero, x, p.y + j, 5)) out.push([x, p.y + j]); return out; };
+  const L = window.__lib = { lab, luma, grab, inHero, dE, mean, shape };
+  // what a puddle looks like against the stones beside it in the same rows
+  L.puddle = (p) => {
+    const R = window.TramRun, { W, H, d, url } = grab(), all = R.water().filter((q) => q.kind !== 'canal'), hero = R.layout().hero, at = (x, y) => (y * W + x) * 4;
+    const px = shape(p, W, hero), lane = [], full = p.h * p.w - 2 * p.inset.reduce((a, b) => a + b, 0);
+    for (let j = 1; j < p.h - 1; j++) for (let x = 0; x < W; x++) if (!inHero(hero, x, p.y + j, 14) && all.every((q) => x < q.x - 6 || x >= q.x + q.w + 6) && R.peek(60).every((e) => e.type !== 'barrier' || Math.abs(R.layout().runX + e.dz * R.layout().pxm - x) > 18)) lane.push([x, p.y + j]);
+    if (lane.length < 40) return null;
+    const m = (a) => a.reduce((s, [x, y]) => s + Y(d, at(x, y)), 0) / a.length, wy = m(px), ly = m(lane);
+    const col = (a) => mean(a.map(([x, y]) => { const i = at(x, y); return lab(d[i], d[i + 1], d[i + 2]); }));
+    const tone = (v) => (v < 85 ? 0 : v < 170 ? 1 : 2), tones = (a) => { const n = [0, 0, 0]; for (const [x, y] of a) n[tone(luma(d, at(x, y)))]++; return n; };
+    const tl = tones(lane), own = tl.indexOf(Math.max(...tl)), tw = tones(px);
+    const body = px.filter(([x, y]) => { const i = at(x, y); return d[i] === 0xa8 && d[i + 1] === 0xa6 && d[i + 2] === 0xe0; }).length / px.length;
+    // a lamp standing over the water, and its own image in it: warm pixels of the canvas under the lantern
+    const lamps = R.lamps(); let mirrored = null;
+    for (const q of p.mirrors) { if (q.kind !== 'lamp' || !lamps.some((l) => Math.abs(l.x - q.x) <= 1)) continue;
+      let sx = 0, n = 0; for (const [x, y] of px) { const i = at(x, y); if (y > p.y + 4 && Math.abs(x - q.x) <= 10 && d[i] > 215 && d[i + 2] < 145 && d[i + 1] > 140) { sx += x; n++; } }
+      if (n >= 20) mirrored = { lamp: q.x, image: +(sx / n).toFixed(1), pixels: n }; }
+    return { kind: p.kind, id: p.id, x: p.x, y: p.y, w: p.w, h: p.h, share: +(100 * full / (W * H)).toFixed(2), contrast: +((Math.max(wy, ly) + 0.05) / (Math.min(wy, ly) + 0.05)).toFixed(2), dE: +dE(col(px), col(lane)).toFixed(1),
+      tones: +(1 - tw[own] / px.length).toFixed(3), laneTone: +(tl[own] / lane.length).toFixed(3), body: +body.toFixed(2), mirrored, others: p.mirrors.filter((q) => q.kind !== 'lamp').map((q) => q.kind) };
+  };
+  // how many of its pixels are different a quarter of a second later (the puddle itself has moved along: compare in its own place)
+  L.moves = async (id) => {
+    const find = () => window.TramRun.water().find((q) => q.id === id), a = find(); if (!a) return null; const A = grab(), ha = window.TramRun.layout().hero;
+    const t0 = performance.now(); await new Promise((r) => setTimeout(r, 235)); await new Promise((r) => requestAnimationFrame(() => r()));
+    const b = find(); if (!b) return null; const B = grab(), hb = window.TramRun.layout().hero, dx = b.x - a.x, dy = b.y - a.y; let n = 0, c = 0;
+    for (const [x, y] of shape(a, A.W, ha)) { const x2 = x + dx, y2 = y + dy; if (x2 < 0 || x2 >= B.W || inHero(hb, x2, y2, 5)) continue; n++; const i = (y * A.W + x) * 4, j = (y2 * B.W + x2) * 4; if (A.d[i] !== B.d[j] || A.d[i + 1] !== B.d[j + 1] || A.d[i + 2] !== B.d[j + 2]) c++; }
+    return n > 80 ? { ms: Math.round(performance.now() - t0), share: +(100 * c / n).toFixed(1) } : null;
+  };
+  L.frame = () => { // the whole picture: how much of it is water, its middle value, how calm the stones are
+    const R = window.TramRun, { W, H, d } = grab(), w = R.water(), l = R.layout(); let n = 0; for (const p of w) n += p.kind === 'canal' ? p.w * p.h : Math.max(0, Math.min(W, p.x + p.w) - Math.max(0, p.x)) * p.h;
+    const v = []; for (let i = 0; i < d.length; i += 4) v.push(luma(d, i)); v.sort((a, b) => a - b);
+    return { rest: l.camY === 0, water: +(100 * n / (W * H)).toFixed(1), median: Math.round(v[v.length >> 1]), dark: +(100 * v.filter((q) => q < 32).length / v.length).toFixed(1), hero: +(100 * 41 / H).toFixed(1) };
+  };
+  L.hero = async () => { // the courier against what is round them: every pixel of the drawing against the ring twelve pixels wide
+    if (!L.sheet) { const base = [...document.querySelectorAll('script')].map((s) => s.src).find((s) => /tram-run\\.js/.test(s)).replace(/tram-run\\.js.*/, ''), j = await (await fetch(base + 'px/nl-courier.json')).json(), im = new Image(); im.src = base + 'px/nl-courier.png'; await im.decode();
+      const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0); L.sheet = { j, w: im.width, d: g.getImageData(0, 0, im.width, im.height).data }; }
+    await new Promise((r) => requestAnimationFrame(() => r()));
+    const { W, H, d } = grab(), h = window.TramRun.layout().hero, { j, w, d: sd } = L.sheet, [cw, ch] = j.cell, ox = (h.frame % j.cols) * cw, oy = Math.floor(h.frame / j.cols) * ch, me = [], ring = [];
+    const on = (x, y) => { const a = x - h.x0, b = y - h.y0; return a >= 0 && b >= 0 && a < cw && b < ch && sd[((oy + b) * w + ox + a) * 4 + 3] > 127; };
+    for (let y = Math.max(0, h.y - 12); y < Math.min(H, h.y + h.h + 12); y++) for (let x = Math.max(0, h.x - 12); x < Math.min(W, h.x + h.w + 12); x++) { const i = (y * W + x) * 4, v = lab(d[i], d[i + 1], d[i + 2]); (on(x, y) ? me : ring).push(v); }
+    const r = mean(ring); return { h: h.h, share: +(100 * h.h / H).toFixed(1), dE: +(me.reduce((s, v) => s + dE(v, r), 0) / me.length).toFixed(1) };
+  };
+}"""
+VIEWS = [("phone", 412, 915, True), ("desktop", 1440, 900, False)]
+FIRST = """() => { const w = window.__first = { soft: null, real: null, on: 0, n: 0 }; const id = setInterval(() => { const R = window.TramRun, s = R.state(); if (s.phase !== 'run') return clearInterval(id);
+  const t = s.t, p = R.water().filter((q) => q.kind !== 'canal'), seen = p.filter((q) => Math.min(s.w, q.x + q.w) - Math.max(0, q.x) >= 12); if (t > 30) return clearInterval(id);
+  w.n++; if (seen.length) { w.on++; if (w.soft == null) w.soft = +t.toFixed(1); } }, 100); }"""
+
+
+def street(pw, eng, name, w, h, phone):
+    """A run from Start in one engine at one size: every puddle that comes whole into view is measured on the canvas."""
+    tag = f"{eng} {name}"
+    b = (pw.chromium if eng == "chromium" else pw.webkit).launch()  # (plain: the software WebGL of launch() halves the frame rate)
+    ctx, page = deep(b, tag, w, h, phone)
+    phase_is(page, "title", 30000)
+    page.evaluate(LIB)
+    press(page, phone, page.get_by_role("button", name="Start")); phase_is(page, "run", 5000)
+    page.evaluate(FIRST); page.evaluate(BOT)
+    got, heroes, frames, shot = {}, [], [], False
+    while page.evaluate("window.TramRun.state().t") < 30.5 and st(page)["phase"] == "run":
+        r = page.evaluate("""async () => { const L = window.__lib, R = window.TramRun, s = R.state(), p = R.water().find((q) => q.kind !== 'canal' && q.inset && q.x + q.w <= s.w && q.x > -q.w * 0.3 && !(window.__done || (window.__done = {}))[q.id]);
+          if (!p) return null; const m = L.puddle(p), url = document.querySelector('#tramRun canvas.tr-game').toDataURL(); if (!m) return null; window.__done[p.id] = 1; m.t = s.t; m.moves = await L.moves(p.id); return { m, url }; }""")
+        if r:
+            m = r["m"]
+            if m["moves"] or m["id"] not in got:
+                got[m["id"]] = m
+            import base64
+            (OUT / f"water-{eng}-{name}-{len(got)}.png").write_bytes(base64.b64decode(r["url"].split(",")[1]))
+        heroes.append(page.evaluate("window.__lib.hero()")); frames.append(page.evaluate("window.__lib.frame()"))
+        page.wait_for_timeout(120)
+    ms = list(got.values()); first = page.evaluate("window.__first"); s = st(page)
+    moves = [m["moves"]["share"] for m in ms if m["moves"]]
+    mir = [m for m in ms if m["mirrored"] and abs(m["mirrored"]["image"] - m["mirrored"]["lamp"]) <= 3]
+    med = lambda a: sorted(a)[len(a) // 2]
+    res = {"puddles": ms, "first": first, "hero": {"share": med([x["share"] for x in heroes]), "dE_min": min(x["dE"] for x in heroes), "dE": med([x["dE"] for x in heroes])},
+           "frame": {k: med([x[k] for x in frames]) for k in frames[0] if k != "rest"}, "state": s, "water_min": min(x["water"] for x in frames if x["rest"])}
+    print("   ", json.dumps({k: v for k, v in res.items() if k != "puddles"}))
+    for m in ms:
+        print("    ", json.dumps(m))
+    floor = {k: min(m[k] for m in ms) for k in ("share", "contrast", "dE", "tones", "laneTone", "body")} if ms else {}
+    ok(len(ms) >= 4 and any(m["kind"] == "flood" for m in ms) and floor["share"] >= 0.8, f"water_reads {tag}: every puddle and flood is at least 0.8 % of the picture ({len(ms)} measured, smallest {floor.get('share')} %)")
+    ok(ms and floor["contrast"] >= 3, f"water_reads {tag}: at least 3:1 against the stones in the same rows (lowest {floor.get('contrast')}:1)")
+    ok(ms and floor["dE"] >= 30, f"water_reads {tag}: a colour of its own, ΔE at least 30 (lowest {floor.get('dE')})")
+    ok(ms and floor["tones"] >= 0.8 and floor["laneTone"] >= 0.8, f"water_reads {tag}: in three greys it is still its own shape (at least {floor.get('tones', 0):.0%} of its pixels in another grey than the stones, {floor.get('laneTone', 0):.0%} of the stones in one)")
+    ok(len(mir) >= len(ms) - 1 and all(m["others"] or m["mirrored"] for m in ms), f"water_reads {tag}: a lamp stands upside down in the water right under itself ({len(mir)} of {len(ms)}, the others mirror {[m['others'] for m in ms if m not in mir]})")
+    ok(moves and min(moves) >= 2 and max(moves) <= 25, f"water_reads {tag}: the water moves, 2 to 25 % of its pixels in a quarter second ({min(moves or [0])} to {max(moves or [0])} %)")
+    if phone:
+        ok(res["water_min"] >= 25, f"water_reads {tag}: canal and puddles cover at least a quarter of the picture (never under {res['water_min']} %)")
+    ok(first["soft"] is not None and first["soft"] <= 5 and any(m["t"] <= 10 and m["id"] != ms[0]["id"] for m in ms), f"water_reads {tag}: water in the lane is on screen from {first['soft']} s, the first to skim by 10 s")
+    ok(first["on"] / max(1, first["n"]) >= 0.5, f"water_reads {tag}: water lies in the lane in view for {first['on'] / max(1, first['n']):.0%} of the first 30 s")
+    ok(res["hero"]["share"] >= 12 and res["hero"]["dE"] >= 40 and res["hero"]["dE_min"] >= 35, f"hero_reads {tag}: the courier is {res['hero']['share']} % of the height and stands out from what is round them (ΔE {res['hero']['dE']}, never under {res['hero']['dE_min']})")
+    ok(70 <= res["frame"]["median"] <= 95 and res["frame"]["dark"] < 12, f"picture {tag}: middle value {res['frame']['median']}, {res['frame']['dark']} % nearly black")
+    (OUT / f"water-{eng}-{name}.json").write_text(json.dumps(res, indent=1))
+    # a press a moment before landing counts; one well before does not; letting go early makes a lower jump
+    buf = page.evaluate("""async () => { const R = window.TramRun; clearInterval(window.__bot); const S = () => R.state(), raf = () => new Promise((r) => requestAnimationFrame(r)), land = async () => { while (S().phase === 'run' && (S().y > 0 || S().slide)) await raf(); };
+      const left = (y, py) => { if (y >= py || y <= 0) return 9; const v = Math.sqrt(Math.max(0, 2 * 22 * (64 / 44 - y))); return (-v + Math.sqrt(v * v + 2 * 22 * y)) / 22; };
+      const clear = async () => { while (S().phase === 'run' && (S().skim || R.peek(S().speed * 1.9).some((e) => e.type !== 'puddle'))) { const e = R.peek(S().speed * 0.3).find((q) => !q.safe && q.type !== 'puddle' && q.dz > 0); if (e && e.dz < S().speed * 0.28 && S().y === 0) R.act(e.type === 'sign' ? 'slide' : 'jump'); await raf(); } await land(); };
+      const go = async (when) => { await clear(); const j = S().jumps; R.act('jump'); let py = 0, at = null; for (let i = 0; i < 200; i++) { await raf(); const y = S().y, l = left(y, py); py = y; if (l < when) { at = l; R.act('jump'); break; } } const t = performance.now(); while (performance.now() - t < 420) await raf(); const n = S().jumps - j; await land(); return { at: at && +at.toFixed(3), jumps: n }; };
+      const top = async (cut) => { await clear(); R.act('jump', true); let m = 0; if (cut) { await raf(); await raf(); R.letGo(); } for (let i = 0; i < 400; i++) { await raf(); const y = S().y; m = Math.max(m, y); if (y <= 0 && i > 5) break; } return Math.round(m * 44); };
+      return { late: await go(0.075), early: await go(0.24), full: await top(false), low: await top(true), phase: S().phase }; }""")
+    ok(buf["late"]["jumps"] == 2 and buf["early"]["jumps"] == 1, f"input_buffer {tag}: a jump pressed {buf['late']['at']} s before landing happens on landing, one pressed {buf['early']['at']} s before does not ({buf})")
+    ok(abs(buf["full"] - 64) <= 3 and 32 <= buf["low"] <= 42, f"variable jump {tag}: a full jump is {buf['full']} art pixels high, one let go early {buf['low']}")
+    ctx.close(); b.close()
+
+
+def reaction(pw):
+    """Whatever the screen, there is time to see a thing coming: 1.5 s at the start of a run, 0.8 s at top speed."""
+    b = launch(pw)
+    for w, h, dpr, phone in ((360, 640, 3, True), (390, 844, 3, True), (412, 915, 2, True), (1440, 900, 1, False)):
+        ctx = b.new_context(viewport={"width": w, "height": h}, device_scale_factor=dpr, is_mobile=phone, has_touch=phone, reduced_motion="reduce")
+        page = ctx.new_page(); route(page, logs)
+        page.goto(serve() + "?egg=tram"); page.wait_for_function("window.TramRun && window.TramRun.state().phase === 'title'", timeout=T)
+        r = page.evaluate("(() => { const l = window.TramRun.layout(), s = window.TramRun.state(); return { start: (l.W - l.runX) / l.pxm / 12, top: (l.W - l.runX) / l.pxm / s.vmax, vmax: s.vmax, canvas: l.W + 'x' + l.H, hero: 100 * 41 / l.H, pads: window.TramRun.pads().length }; })()")
+        ok(r["start"] >= 1.5 and r["top"] >= 0.8 - 1e-3, f"reaction_time {w}x{h}: {r['start']:.2f} s at the start, {r['top']:.2f} s at top speed ({r['vmax']} m/s, canvas {r['canvas']}, courier {r['hero']:.1f} % of the height)")
+        ctx.close()
+    b.close()
+
+
+def files_check():
+    """The pictures use only the 36 colours, and boarding is no heavier than before the redraw."""
+    import gzip, re
+    from PIL import Image
+    js = (DIST / "egg" / "tram-run.js").read_text()
+    block = js[js.index("// NL-PALETTE"):js.index("// /NL-PALETTE")]
+    pal = {tuple(int(c[i:i + 2], 16) for i in (0, 2, 4)) for c in re.findall(r"#([0-9a-f]{6})", block)}
+    for p in sorted((DIST / "egg" / "px").glob("*.png")):
+        im = Image.open(p).convert("RGBA"); cols = {c for _, c in im.getcolors(1 << 20)}
+        ok(len(pal) == 36 and all(a in (0, 255) for *_, a in cols) and {c[:3] for c in cols if c[3]} <= pal, f"palette: {p.name} uses only the 36 colours, no half-transparent pixel ({len({c[:3] for c in cols if c[3]})} of them)")
+    wire = {p.name: len(gzip.compress(p.read_bytes(), 6)) if p.suffix in (".js", ".json") else p.stat().st_size for p in (DIST / "egg").rglob("*") if p.is_file() and p.suffix != ".md"}
+    ok(sorted(wire) == EGG_FILES and len(wire) <= 10 and sum(wire.values()) <= 395965, f"payload: boarding is {len(wire)} requests, {sum(wire.values())} bytes compressed (before: 395965)")
+
+
 with sync_playwright() as pw:
+    files_check()
+    reaction(pw)
+    for eng_ in ("chromium", "webkit"):
+        for v_ in VIEWS:
+            street(pw, eng_, *v_)
+    if os.environ.get("EGG_ONLY_STREET"):  # (just the new street, for working on it)
+        print("ALL PASS (street)" if not fails else f"{len(fails)} FAILED"); sys.exit(1 if fails else 0)
     b = launch(pw)
     if not os.environ.get("EGG_SKIP_MARKER"):  # (the marker's timings need an idle machine)
         for sz in SIZES:
