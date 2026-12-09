@@ -133,8 +133,6 @@
 .tr-btn:hover { border-color: #ffd98a; color: #ffe3a3; }
 .tr-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #07060d; }
 .tr-btn:focus-visible { outline: 2px solid #ffd98a; outline-offset: 3px; }
-.tr-btn.go { background: #ff2a8a; border-color: #ffd0e6; color: #fff; font-size: 13px; padding: 12px 18px; }
-.tr-btn.go:hover { background: #ff4fa0; color: #fff; }
 .tr-btn[aria-busy="true"] { opacity: .6; cursor: progress; }
 .tr-skip { position: absolute; z-index: 6; right: max(16px, env(safe-area-inset-right)); bottom: calc(env(safe-area-inset-bottom) + 22px); }
 .tr-hud { position: absolute; top: 0; right: 0; z-index: 3; pointer-events: none; padding: calc(env(safe-area-inset-top) + 10px) max(12px, env(safe-area-inset-right)) 0 0; }
@@ -170,11 +168,14 @@
   const imgCache = {};
   function loadImg(name) {
     if (!imgCache[name]) {
-      imgCache[name] = new Promise((res, rej) => {
+      const once = () => new Promise((res, rej) => {
         const im = new Image(); im.decoding = 'async';
         im.onload = () => res(im); im.onerror = () => rej(new Error('egg ' + name));
         im.src = C.base + name;
       });
+      // a dropped request gets a second try, and a failure is not remembered: opening the game again asks again
+      imgCache[name] = once().catch(() => { if (!C) throw new Error('egg closed'); return once(); });
+      imgCache[name].catch(() => { delete imgCache[name]; });
     }
     return imgCache[name];
   }
@@ -848,7 +849,8 @@
       behind: 14,
       fx,
       async load() {
-        const json = (n) => fetch(K.C.base + n).then((r) => { if (!r.ok) throw new Error('egg ' + n); return r.json(); });
+        const base = K.C.base, get = (n) => fetch(base + n).then((r) => { if (!r.ok) throw new Error('egg ' + n); return r.json(); });
+        const json = (n) => get(n).catch(() => get(n));
         let propsImg;
         [meta, courMeta, propsImg, shopsImg, backImg, groundImg, cour] = await Promise.all([json('px/nl-props.json'), json('px/nl-courier.json'),
           K.loadImg('px/nl-props.png'), K.loadImg('px/nl-shops.png'), K.loadImg('px/nl-back.png'), K.loadImg('px/nl-ground.png'), K.loadImg('px/nl-courier.png')]);
@@ -1774,6 +1776,7 @@
       let fin = false;
       const end = () => {
         if (fin) return; fin = true; cancelAnimationFrame(rq);
+        if (!root) { res(); return; } // the game closed during the ride (its art could not load)
         if (document.activeElement === skip) skip.blur();
         box.classList.add('out'); ride = null;
         setTimeout(() => box.remove(), 500);
