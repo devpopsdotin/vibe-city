@@ -1207,13 +1207,22 @@
       const y = yTrack + rowsTrack - 4 - 93, w = 168, o = ((Math.round(cam) % w) + w) % w; g.fillStyle = P.ink; g.fillRect(0, y, W, 1);
       for (let x = 0; x < W; x++) { const u = ((x + o) % w) / w, dy = Math.round(12 - 34 * u * (1 - u)); g.fillRect(x, y - dy, 1, 1); if ((x + o) % 28 === 14) g.fillRect(x, y - dy, 1, dy); }
     }
-    // a lamp's light: two flat rings with hard edges on what is behind it, and a pool on the stones at its foot
+    // a lamp's light: warm round the lantern and fading out in five dithered steps, and a pool on the stones at its foot
     function disc(g, x, y, rx, ry) { for (let j = -ry; j <= ry; j++) { const hw = Math.round(rx * Math.sqrt(Math.max(0, 1 - (j * j) / (ry * ry + 0.01)))); g.fillRect(x - hw, y + j, hw * 2 + 1, 1); } }
     const WARM = '#b25c00'; // a lamp's light, added to what it falls on
     const SHEEN = [[-21, 1, 7, P.leather], [-13, 3, 9, P.amber], [-19, 4, 6, P.leather], [9, 1, 8, P.amber], [5, 4, 11, P.leather], [14, 3, 7, P.amber], [-5, 6, 9, P.amber], [-9, 5, 5, P.leather], [-2, 8, 7, P.leather]];
+    const GLOW = 34; let glow = null;
+    function bakeGlow() {
+      glow = mk(GLOW * 2 + 1, GLOW * 2 + 1); const q = glow.getContext('2d'), N = 5, B = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+      for (let j = -GLOW; j <= GLOW; j++) for (let i = -GLOW; i <= GLOW; i++) {
+        const u = 1 - Math.hypot(i, j) / GLOW; if (u <= 0) continue;
+        const v = Math.pow(u, 1.35) * N, n = Math.min(N, Math.floor(v) + (v % 1 > 0.25 + ((B[(j & 3) * 4 + (i & 3)] + 0.5) / 16) * 0.5 ? 1 : 0)); // flat steps, dithered only where they meet
+        if (n) { q.globalAlpha = n / N; rect(q, '#e06a08', GLOW + i, GLOW + j); }
+      }
+    }
     function halo(g, x) {
-      const y = lampY(); g.globalCompositeOperation = 'lighter'; g.fillStyle = WARM;
-      g.globalAlpha = 0.32; disc(g, x, y, 27, 27); g.globalAlpha = 0.42; disc(g, x, y, 16, 16);
+      if (!glow) bakeGlow();
+      const y = lampY(); g.globalCompositeOperation = 'lighter'; g.drawImage(glow, x - GLOW, y - GLOW); g.fillStyle = WARM;
       g.globalAlpha = 0.4; disc(g, x, yLane + 3, 26, 5); g.globalAlpha = 0.6; disc(g, x, yLane + 3, 15, 3);
       g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
       for (const [dx, dy, n, c] of SHEEN) rect(g, c, x + dx, yLane + 3 + dy, n, 1); // the wet stones catch it in strokes
