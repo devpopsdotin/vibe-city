@@ -16,7 +16,8 @@ At every stop the building shows past the card: in portrait at least 45% of the 
 landscape (card on the left) a fifth of the screen above it and 40% of the width beside it.
 
 Then, at 390x844 and 844x390 with the notch and home bar of an iPhone (Chromium's safe-area override): no
-control sits under them, and the stop rail clears the home bar at every stop. Mid-ride at 412x915: the address bar showing and hiding (the window 56 px taller) and
+control sits under them, and the stop rail clears the home bar at every stop, and the
+game's thumb pads, score and buttons stay clear of both. Mid-ride at 412x915: the address bar showing and hiding (the window 56 px taller) and
 turning the phone keep the same frame on screen and never stretch the picture (the canvas always matches the
 window). In WebKit: the first frame scrubbed in a clip is the wanted frame, not the clip's opening picture. With
 Data Saver on (navigator.connection.saveData) the ride uses the stills and fetches no clip. Touch screens can't
@@ -240,6 +241,23 @@ with sync_playwright() as pw:
                 page.screenshot(path=str(OUT / f"safe-{size}.jpg"), type="jpeg", quality=70)
                 ok(rail_low <= h - ins["bottom"] + 0.5, f"{eng} {size}: the stop rail clears the home bar at every stop (its buttons end {h - rail_low:.0f} px above the bottom, the home bar takes {ins['bottom']})")
                 ok(not under, f"{eng} {size} with an iPhone's notch and home bar: nothing sits under them, at every stop and in the Directory" + "".join("\n     " + x for x in sorted(under)[:10]))
+                ctx.close()
+
+                # Night Line with the same notch and home bar: its thumb pads, score and buttons stay clear of them
+                ctx, page = phone(b, eng, size, 3)
+                ctx.new_cdp_session(page).send("Emulation.setSafeAreaInsetsOverride", {"insets": ins})
+                page.goto(url() + "?egg=tram")
+                page.wait_for_function("window.TramRun && window.TramRun.state().phase === 'title'", timeout=T)
+                page.wait_for_timeout(900)
+                box = "(q) => [...document.querySelectorAll(q)].filter((e) => e.offsetWidth).map((e) => { const r = e.getBoundingClientRect(); return [e.textContent, r.left, r.top, r.right, r.bottom]; })"
+                things = page.evaluate(box, ".tr-card .tr-btn")
+                page.locator(".tr-btn.go").first.tap(); page.wait_for_timeout(700)
+                pads, hud = page.evaluate("window.TramRun.pads()"), page.evaluate("window.TramRun.hud()")
+                things += page.evaluate(box, ".tr-tools .tr-btn") + [["pad " + q["act"], q["x"] - q["w"] / 2, q["y"] - q["h"] / 2, q["x"] + q["w"] / 2, q["y"] + q["h"] / 2] for q in pads] + [["score", hud["x"], hud["y"], hud["x"] + 60, hud["y"] + 40]]
+                low = [f"{n} ({l:.0f},{t:.0f},{r_:.0f},{bt:.0f})" for n, l, t, r_, bt in things if l < ins["left"] - 0.5 or t < ins["top"] - 0.5 or r_ > w - ins["right"] + 0.5 or bt > h - ins["bottom"] + 0.5]
+                thin = [q for q in pads if q["h"] < 44]
+                page.screenshot(path=str(OUT / f"safe-{size}-game.jpg"), type="jpeg", quality=70)
+                ok(not low and not thin and len(pads) == (2 if h > w else 0), f"{eng} {size} with the notch and home bar: Night Line's pads, score and buttons stay clear of them ({len(things)} looked at{', pads %.0f px tall' % pads[0]['h'] if pads else ''})" + "".join("\n     " + x for x in low))
                 ctx.close()
 
         # ---------- address bar and rotation, mid-ride ----------

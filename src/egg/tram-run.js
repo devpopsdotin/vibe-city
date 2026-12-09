@@ -145,7 +145,8 @@
   font-size: 1px; overflow: hidden; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .tr-card .tr-btn:focus-visible { outline: none; }
 .tr-card .tr-btn:active { transform: none; box-shadow: none; }
-.tr-safe { position: absolute; visibility: hidden; pointer-events: none; bottom: 0; left: 0; width: 0; height: env(safe-area-inset-bottom, 0px); }
+.tr-safe { position: absolute; visibility: hidden; pointer-events: none; top: 0; left: 0; width: 0; height: 0;
+  padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
 .tr-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .trun .touch-only { display: none; }
 .trun .key-only { display: contents; }
@@ -340,7 +341,7 @@
   // A phone gets about 138 art pixels across, the pictures' own grid, so the courier, the lamps and the water are
   // big. A wide screen gets the closer view (about 222 art rows: the roofs are cropped, the street is not) or, with
   // game.view 'wide' in egg.json, the whole 300 rows.
-  let safeEl = null;
+  let safeEl = null, safe = { t: 0, l: 0, b: 0 }; // the notch and the home bar, in logical pixels
   function resize() {
     const vw = window.innerWidth, vh = window.innerHeight;
     DPR = window.devicePixelRatio || 1;
@@ -352,15 +353,17 @@
     cv.style.width = cssW + 'px'; cv.style.height = cssH + 'px';
     cv.style.left = Math.round((vw - cssW) / 2) + 'px';
     g.imageSmoothingEnabled = false;
-    if (M) M.resize(W, H, { portrait, safeB: Math.ceil(((safeEl ? safeEl.offsetHeight : 0) * DPR) / SC) });
+    if (safeEl) { const q = getComputedStyle(safeEl), n = (v) => Math.ceil(((parseFloat(v) || 0) * DPR) / SC); safe = { t: n(q.paddingTop), l: n(q.paddingLeft), b: n(q.paddingBottom) }; }
+    if (M) M.resize(W, H, { portrait, safeB: safe.b });
     if (M && MN.kind) menuLayout();
   }
 
   // ---------- HUD, drawn on the canvas in the pixel fonts ----------
   // light shapes with a dark edge, straight on the picture: the score, the hearts, the sparks
   function edged(draw) { for (const [x, y] of [[-1, 0], [1, 0], [0, -1], [0, 1], [1, 1]]) draw(x, y, PAL.ink); draw(0, 0, null); }
+  const hudAt = () => ({ x: Math.max(6, safe.l + 3), y: Math.max(6, Math.ceil(10 * DPR / SC)) + safe.t }); // clear of the notch
   function drawHud() {
-    const x = 6, y = Math.max(6, Math.ceil(10 * DPR / SC)), y2 = y + 11;
+    const { x, y } = hudAt(), y2 = y + 11;
     edged((dx, dy, c) => font.big(g, String(S.score).padStart(5, '0'), x + dx, y + dy, c || PAL.white));
     for (let i = 0; i < cfg.game.hearts; i++) {
       const hx = x + i * 11, on = i < S.hearts;
@@ -1280,10 +1283,11 @@
         // a shine sweeps it twice: as it comes into view, and just before the courier reaches it
         const right = x + e.w * 0.5 < W, eta = (x - runX) / (S.speed * PXM);
         if (right && e.s1 == null) e.s1 = t; if (eta < 0.6 && !S.attract && e.s2 == null) e.s2 = t; if (S.attract && e.s1 != null && t - e.s1 > 4) e.s1 = t;
-        for (const s of [e.s1, e.s2]) if (s != null && t - s < 0.45) { const px = Math.round(((t - s) / 0.45) * (e.w + 24)) - 8; for (let j = 1; j < D - 1; j++) { const k = inWater(j, px - j, e.kind === 'flood' ? 6 : 3); if (k) rect(q, P.white, k[0], j + 1, k[1], 1); } }
+        for (const s of [e.s1, e.s2]) if (s != null && t - s < 0.45) { const px = Math.round(((t - s) / 0.45) * (e.w + 24)) - 8; for (let j = 1; j < D - 1; j++) { const k = inWater(j, px - j, e.kind === 'flood' ? 6 : portrait ? 2 : 3); if (k) rect(q, P.white, k[0], j + 1, k[1], 1); } }
         for (const [u, j, ph] of e.gl) { const k = (t * 0.7 + ph * 3) % 1.6; if (k < 0.34) { const a = inWater(j, 3 + Math.round(u * e.w) - 2, k > 0.1 && k < 0.24 ? 5 : 3); if (a) rect(q, P.white, a[0], j + 1, a[1], 1); } }
         const rg = (t * 0.8 + e.ph) % 1.7; // one rain ring at a time
-        if (rg < 0.5) { const n = Math.floor(rg / 0.17), hw = 2 + n * 3, cx = Math.round(e.w * (0.25 + ((Math.floor((t * 0.8 + e.ph) / 1.7) * 37) % 50) / 100)), cy = Math.floor(D * 0.55); for (const [dx, dy, ww] of [[-hw + 2, -1 - (n >> 1), hw * 2 - 3], [-hw + 2, 1 + (n >> 1), hw * 2 - 3], [-hw, 0, 1], [hw, 0, 1]]) { const a = inWater(clamp(cy + dy, 1, D - 2), cx + dx, ww); if (a) rect(q, P.white, a[0], cy + dy + 1, a[1], 1); } }
+        const shining = [e.s1, e.s2].some((s) => s != null && t - s < 0.45); // (one thing at a time on a small puddle)
+        if (rg < 0.5 && !(shining && portrait)) { const n = Math.floor(rg / 0.17), hw = 2 + n * 3, cx = Math.round(e.w * (0.25 + ((Math.floor((t * 0.8 + e.ph) / 1.7) * 37) % 50) / 100)), cy = Math.floor(D * 0.55); for (const [dx, dy, ww] of [[-hw + 2, -1 - (n >> 1), hw * 2 - 3], [-hw + 2, 1 + (n >> 1), hw * 2 - 3], [-hw, 0, 1], [hw, 0, 1]]) { const a = inWater(clamp(cy + dy, 1, D - 2), cx + dx, ww); if (a) rect(q, P.white, a[0], cy + dy + 1, a[1], 1); } }
       }
       g.drawImage(o, x - 3, y - 1);
       // it spills over the coping into the canal in two thin falls
@@ -1503,7 +1507,7 @@
     const btnH = rowsB.reduce((s, r) => s + Math.max(...r.map((b) => b.h)) + 4, -4), total = drop + bh + (plateH ? 5 + plateH : 0) + 6 + btnH;
     // over the shops and above the street, so the courier, the lane and the water stay in view; on a phone's pause and
     // game over it also starts below the score and the Sound and Pause buttons
-    const room = L.street - 2, top = L.portrait && MN.kind !== 'title' ? Math.ceil((54 * DPR) / SC) - drop + 6 : 3;
+    const room = L.street - 2, top = L.portrait && MN.kind !== 'title' ? Math.ceil((54 * DPR) / SC) - drop + 6 + safe.t : 3;
     const y0 = Math.max(2, Math.min(Math.max(top, Math.round((room - total) * 0.6)), room - total));
     const wireY = y0 + 2, by = y0 + drop;
     let y = by + bh + (plateH ? 5 + plateH : 0) + 6;
@@ -1885,8 +1889,10 @@
   TramRun.pads = () => {
     if (!M || !cv) return [];
     const r = cv.getBoundingClientRect();
-    return M.padRects().map((q) => ({ act: q.act, x: r.left + ((q.x + q.w / 2) / W) * r.width, y: r.top + ((q.y + q.h / 2) / H) * r.height }));
+    return M.padRects().map((q) => ({ act: q.act, x: r.left + ((q.x + q.w / 2) / W) * r.width, y: r.top + ((q.y + q.h / 2) / H) * r.height, w: (q.w / W) * r.width, h: (q.h / H) * r.height }));
   };
+  // the top left corner of the score and the hearts, in CSS pixels
+  TramRun.hud = () => { const r = cv.getBoundingClientRect(), q = hudAt(); return { x: r.left + (q.x - 1) * SC / DPR, y: r.top + (q.y - 1) * SC / DPR }; };
   // what is coming: barrier, sign, puddle (dz: metres to its near edge, or to its middle for the others)
   TramRun.peek = (ahead) => (S ? S.ents.filter((e) => !e.hit && e.type !== 'spark' && e.z + (e.len || 0) - S.dist > -0.5 && e.z - S.dist < (ahead || 30)).map((e) => ({ type: e.type, kind: e.kind, dz: +(e.z - S.dist).toFixed(2), len: e.len && +e.len.toFixed(2), safe: !!e.safe })) : []);
   // the water on screen, in canvas pixels: [{ kind: puddle | flood | canal, x, y, w, h, mirrors: [{ kind, x }] }]
