@@ -206,7 +206,9 @@ POLE = """() => { const c = document.querySelector('#tramRun canvas.tr-game'), g
 
 def poles_whole(page, name):
     seen, bad = 0, []
-    for _ in range(5):
+    for k in range(20):  # (a narrow phone shows one lamp at a time: keep looking until enough have gone by)
+        if k >= 5 and seen >= 4:
+            break
         for L in page.evaluate(POLE):
             seen += 1
             if len(L["bad"]) >= 3:  # (a spark or the rain can pass in front of a post for a row or two)
