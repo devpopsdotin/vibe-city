@@ -1093,9 +1093,15 @@
     function bakeLamp() {
       const r = at.rects.lamp[0]; lampImg = mk(r[2], r[3]); lampImg.getContext('2d').drawImage(at.img, r[0], r[1], r[2], r[3], 0, 0, r[2], r[3]);
       // the lamp in a puddle: the post comes down from the far edge, the lantern hangs at the near one
-      lampRefl = mk(13, 16); const q = lampRefl.getContext('2d');
-      const rows = [[3, P.leather, P.amber], [3, P.leather, P.amber], [3, P.leather, P.amber], [3, P.leather, P.amber], [5, P.leather, P.amber], [5, P.amber, P.gold], [7, P.amber, P.gold], [9, P.amber, P.gold], [9, P.amber, P.gold], [11, P.amber, P.gold], [11, P.leather, P.amber], [5, P.leather, P.leather]];
-      rows.forEach(([w, e, c], j) => { const x = 6 - (w >> 1); rect(q, e, x, j, w, 1); rect(q, c, x + 1, j, w - 2, 1); });
+      lampRefl = mk(15, 12); const q = lampRefl.getContext('2d');
+      // the post in its own light, then the lantern's panes between dark bars, then the cap: upside down, near rim last
+      const rows = [[7, 3], [9, 3], [9, 3], [11, 3], [11, 0], [11, 0], [11, 0], [11, 0], [11, 0], [13, 0], [13, -1], [7, -1]];
+      rows.forEach(([w, post], j) => {
+        const x = 7 - (w >> 1);
+        if (post < 0) { rect(q, P.leather, x, j, w, 1); return; }
+        rect(q, P.amber, x, j, w, 1); if (post) { rect(q, P.leather, 6, j, 3, 1); return; }
+        rect(q, P.gold, x + 1, j, w - 2, 1); rect(q, P.leather, 4, j); rect(q, P.leather, 10, j); if (j > 4 && j < 8) rect(q, P.white, 7, j);
+      });
     }
     // long broken columns of light in the canal: 8 positions of the water
     function bakeColumns() {
@@ -1152,7 +1158,7 @@
         const y = yPave - h; g.drawImage(shopsImg, sx, sy, w, h, x, y, w, h);
         if (q.m.sign && names.length) { const [a, b, sw, sh] = q.m.sign; name(g, names[q.n % names.length], x + a, y + b, sw, sh, hue[q.m.neon][0], t); }
         if (q.m.fall) fall(g, x + q.m.fall[0] - 1, y + q.m.fall[1], yPave + 2, 3, t, q.x);
-        if (q.m.neon) shown.push({ x: x + q.m.nx, w: q.m.nw, c: q.m.neon });
+        if (q.m.neon || q.m.win.length) shown.push({ x: x + q.m.nx, w: q.m.nw, c: q.m.neon, x0: x, win: q.m.win });
       }
       return shown;
     }
@@ -1170,31 +1176,46 @@
       for (let y = y0; y < y1; y++) { const k = (y - f + ph * 3) % 11; if (k === 0 || k === 1 || k === -1) rect(g, P.white, x + (w > 2 ? 1 : 0), y, Math.max(1, w - 1), 1); else if (k === 6 || k === -5) rect(g, P.cyan, x, y, w, 1); }
       if (foam !== false) splashlet(g, x + (w >> 1), y1, Math.floor(t * 9 + ph) % 3, w + 2);
     }
+    // where water lands: a low crown of foam in three frames, thrown out from the middle
+    const CROWN = [
+      ['..#.......#..', '....#.#.#....', '.#..##.##..#.', '..##.###.##..', '.###########.'],
+      ['#.....#.....#', '...#.....#...', '.#...#.#...#.', '..#.##.##.#..', '.###.###.###.'],
+      ['.............', '#..#..#..#..#', '....#...#....', '.##..###..##.', '####.###.####'],
+    ];
+    const BIG_CROWN = [
+      ['.....#.......#.....', '..#.....#.......#..', '.....##.#.##.#.....', '.#...##.###.##...#.', '..##..#######..##..', '...#############...', '.#################.'],
+      ['.#.......#.......#.', '....#.........#....', '#.....#..#..#.....#', '...#..##.#.##..#...', '..##.#.#####.#.##..', '.#..##.#####.##..#.', '..######.########..'],
+      ['...................', '#...#.........#...#', '.......#...#.......', '..#..#...#...#..#..', '.....##.#.#.##.....', '#..####..#..####..#', '.######.###.######.'],
+    ];
     function splashlet(g, x, y, f, r) {
-      rect(g, P.white, x - r + 1, y - 1, r * 2 - 1, 2); rect(g, P.cyan, x - r - 1, y + 1, r * 2 + 3, 1);
-      const up = [[-r, 3], [-1, 4], [r, 3], [-r - 2, 2], [r + 2, 2], [2, 5]];
-      for (const [dx, h] of up) { const hh = h - ((f + Math.abs(dx)) % 3); if (hh > 0) rect(g, P.white, x + dx, y - hh, 1, hh > 2 ? 2 : 1); }
+      const big = r > 5, c = (big ? BIG_CROWN : CROWN)[f], w = c[0].length; g.fillStyle = P.white;
+      for (let j = big ? 0 : 1; j < c.length; j++) for (let i = 0; i < w; i++) if (c[j].charCodeAt(i) === 35) g.fillRect(x - (w >> 1) + i, y + 1 - c.length + j, 1, 1);
+      rect(g, P.cyan, x - r - 2, y + 1, r * 2 + 5, 1);
     }
+    // the overhead line: the contact wire, the thin carrier that sags from mast to mast above it, droppers between them
     function wire(g) {
-      const y = yTrack + rowsTrack - 4 - 93, w = 150, o = ((Math.round(cam) % w) + w) % w;
-      rect(g, P.ink, 0, y, W, 1);
-      for (let x = -o; x < W; x += w) { rect(g, P.slate5, x, y - 2, 3, 2); for (let k = 1; k < 60 && y - 2 - k > -8; k++) rect(g, P.ink, x + 1 + (k >> 1), y - 2 - k); }
+      const y = yTrack + rowsTrack - 4 - 93, w = 168, o = ((Math.round(cam) % w) + w) % w; g.fillStyle = P.ink; g.fillRect(0, y, W, 1);
+      for (let x = 0; x < W; x++) { const u = ((x + o) % w) / w, dy = Math.round(12 - 34 * u * (1 - u)); g.fillRect(x, y - dy, 1, 1); if ((x + o) % 28 === 14) g.fillRect(x, y - dy, 1, dy); }
     }
     // a lamp's light: two flat rings with hard edges on what is behind it, and a pool on the stones at its foot
     function disc(g, x, y, rx, ry) { for (let j = -ry; j <= ry; j++) { const hw = Math.round(rx * Math.sqrt(Math.max(0, 1 - (j * j) / (ry * ry + 0.01)))); g.fillRect(x - hw, y + j, hw * 2 + 1, 1); } }
+    const WARM = '#a05a10'; // a lamp's light, added to what it falls on
+    const SHEEN = [[-21, 1, 7, P.leather], [-13, 3, 9, P.amber], [-19, 4, 6, P.leather], [9, 1, 8, P.amber], [5, 4, 11, P.leather], [14, 3, 7, P.amber], [-5, 6, 9, P.amber], [-9, 5, 5, P.leather], [-2, 8, 7, P.leather]];
     function halo(g, x) {
-      const y = lampY(); g.fillStyle = P.amber;
-      g.globalAlpha = 0.15; disc(g, x, y, 27, 27); g.globalAlpha = 0.24; disc(g, x, y, 16, 16);
-      g.globalAlpha = 0.2; disc(g, x, yLane + 3, 24, 5); g.globalAlpha = 0.32; disc(g, x, yLane + 3, 13, 3); g.globalAlpha = 1;
+      const y = lampY(); g.globalCompositeOperation = 'lighter'; g.fillStyle = WARM;
+      g.globalAlpha = 0.32; disc(g, x, y, 27, 27); g.globalAlpha = 0.42; disc(g, x, y, 16, 16);
+      g.globalAlpha = 0.4; disc(g, x, yLane + 3, 26, 5); g.globalAlpha = 0.6; disc(g, x, yLane + 3, 15, 3);
+      g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+      for (const [dx, dy, n, c] of SHEEN) rect(g, c, x + dx, yLane + 3 + dy, n, 1); // the wet stones catch it in strokes
     }
 
     // ---------- the tram ----------
     function drawTram(g) { spr(g, at, 'tram', 0, Math.round(tram.x), yTrack + rowsTrack - 4); }
     const WIN = [-92, -59, -36, -13, 11, 35, 80];
     function tramLight(g) { // its windows on the wet stones
-      g.fillStyle = P.amber; g.globalAlpha = 0.3;
+      g.fillStyle = WARM; g.globalCompositeOperation = 'lighter'; g.globalAlpha = 0.55;
       for (const wx of WIN) for (let j = 0; j < 9; j++) g.fillRect(Math.round(tram.x) + wx - 8 - j, yLane + 2 + j, 16, 1);
-      g.globalAlpha = 1;
+      g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
     }
 
     // ---------- water in the lane ----------
@@ -1219,7 +1240,7 @@
       e.gl = Array.from({ length: e.kind === 'flood' ? 5 : 3 }, () => [0.15 + r() * 0.7, 4 + Math.floor(r() * (D - 7)), r()]);
       e.fa = [0.3 + r() * 0.1, 0.62 + r() * 0.12];
     }
-    const wave = (j, t) => Math.round(Math.sin(j * 1.15 + Math.floor(t / 0.12) * 0.62) * (0.45 + j * 0.06));
+    const wave = (j, t) => Math.round(Math.sin(j * 0.9 + Math.floor(t / 0.12) * 0.62) * (0.5 + j * 0.035));
     function puddle(g, e, x, t, S, posts, shown) {
       if (!e.img || e.img.width !== e.w + 6) bakePuddle(e);
       const D = depth, o = e.out, q = o.getContext('2d'), y = top0();
@@ -1234,17 +1255,19 @@
           if (k) q.drawImage(src, sx + k[0] - px, sy + j, k[1], 1, k[0], jj + 1, k[1], 1);
         }
       };
+      // the lit windows of the shops, upside down at the far bank
+      for (const s of shown) for (const [wx, ww] of s.win) { const cx = s.x0 + wx - x + 3; for (let j = 1; j < 5; j++) { const k = inWater(j, cx + wave(j, t), j < 4 ? ww : ww >> 1); if (k) rect(q, j < 3 || !calm && (j + wx) % 2 ? P.amber : P.gold, k[0], j + 1, k[1], 1); } }
       // neon over the shops: their arches upside down, in two tones (they drift: they stand further off)
       for (const s of shown) {
-        const cx = s.x - x + 3, w = Math.min(34, Math.round(s.w * 0.7)); if (cx < 6 || cx > e.w || s.c === 'gold') continue;
+        const cx = s.x - x + 3, w = Math.min(34, Math.round(s.w * 0.7)); if (cx < 6 || cx > e.w || !s.c || s.c === 'gold') continue;
         const c = hue[s.c][0];
-        for (let j = 0; j < 5; j++) { const ww = j < 2 ? w : j === 2 ? Math.round(w * 0.66) : Math.round(w * 0.4), px = cx - (ww >> 1) + wave(j + 2, t), k = inWater(j + 2, px, ww); if (!k) continue; rect(q, c, k[0], j + 3, k[1], 1); if (j === 1) { const m = inWater(3, px + 2, ww - 4); if (m) rect(q, P.mirror, m[0], 4, m[1], 1); } }
+        for (let j = 0; j < 5; j++) { const ww = j < 2 ? w : j === 2 ? Math.round(w * 0.7) : j === 3 ? Math.round(w * 0.44) : 5, px = cx - (ww >> 1) + wave(j + 4, t), k = inWater(j + 4, px, ww); if (!k) continue; rect(q, c, k[0], j + 5, k[1], 1); if (j > 0 && j < 3) { const m = inWater(j + 4, px + 3, ww - 6); if (m) rect(q, P.mirror, m[0], j + 5, m[1], 1); } }
         mir.push({ kind: s.c, x: s.x });
       }
       if (tram) for (const wx of WIN) { const cx = Math.round(tram.x) + wx - x + 3; for (let j = 2; j < 7; j++) { const k = inWater(j, cx - 7 + wave(j, t), 14); if (k) rect(q, P.amber, k[0], j + 1, k[1], 1); } }
       for (const p of posts) {
         const cx = p.x - x + 3; if (cx < 8 || cx > e.w - 4) continue;
-        if (p.kind === 'lamp') { img(lampRefl, 0, 0, 13, 12, cx, D - 13); mir.push({ kind: 'lamp', x: p.x }); }
+        if (p.kind === 'lamp') { img(lampRefl, 0, 0, 15, 12, cx, D - 13); mir.push({ kind: 'lamp', x: p.x }); }
       }
       for (const s of S.ents) if (s.type === 'sign') { const sx = Math.round(runX + s.z * PXM - cam), cx = sx - x + 3; if (cx < -14 || cx > e.w + 16) continue; for (let j = 0; j < 6; j++) { const ww = j < 3 ? 30 : j === 3 ? 26 : 16, px = cx - (ww >> 1) + wave(j + 3, t), k = inWater(j + 3, px, ww); if (k) rect(q, j === 1 ? P.slate4 : P.cyan, k[0], j + 4, k[1], 1); } if (cx > 12 && cx < e.w - 8) mir.push({ kind: 'sign', x: sx }); }
       // the courier, under their own feet
@@ -1261,18 +1284,18 @@
       }
       g.drawImage(o, x - 3, y - 1);
       // it spills over the coping into the canal in two thin falls
-      for (const u of e.fa) { const fx0 = x + Math.round(e.w * u); rect(g, P.poolLight, fx0, y + D, 2, yWall - y - D); rect(g, P.white, fx0, y + D, 1, yWall - y - D); fall(g, fx0, yWall, yCanal, 2, t, e.id + u * 9); }
+      for (const u of e.fa) { const fx0 = x + Math.round(e.w * u); rect(g, P.poolLight, fx0 - 1, y + D - 1, 5, 1); rect(g, P.poolLight, fx0, y + D, 3, yWall + 4 - y - D); rect(g, P.white, fx0, y + D, 1, yWall + 4 - y - D); fall(g, fx0, yWall + 4, yCanal, 3, t, e.id + u * 9); }
     }
 
     // ---------- the canal ----------
     function canal(g, t, posts, shown, S, ws) {
       const f = Math.floor(t * 8), y = yCanal, n = H - y;
       const col = (k, x, w) => { const h = Math.min(46, n - 2); g.drawImage(columns[k][(f + (Math.abs(x) >> 4)) % 8], 0, 0, 34, h, x - 17, y + 2, 34, h); };
-      for (const s of shown) if (s.x > -10 && s.x < W + 10) col(s.c, s.x);
+      for (const s of shown) if (s.c && s.x > -10 && s.x < W + 10) col(s.c, s.x);
       for (const p of posts) if (p.kind === 'lamp') col('gold', p.x);
       // drain spouts in the wall
       const w = portrait ? 118 : 190, o = ((Math.round(cam) % w) + w) % w;
-      for (let x = 46 - o; x < W + 20; x += w) { if (x < -20) continue; const yy = yWall + 5; g.fillStyle = P.canal4; fall(g, x - 2, yy + 5, y, 4, t, 3); spr(g, at, 'spout', 0, x, yy + 7); rings(g, x, y + 3, f); }
+      for (let x = 46 - o; x < W + 20; x += w) { if (x < -20) continue; fall(g, x - 2, yWall + 10, y, 5, t, 3); spr(g, at, 'spout', 0, x, yWall + 11); rings(g, x, y + 3, f); }
       for (const e of ws) for (const u of e.fa) rings(g, e.x + Math.round(e.w * u) + 1, y + 2, f, true);
       // the surface: one unbroken bright line, dashes drifting under it
       rect(g, P.cyan, 0, y, W, 1); rect(g, P.canal4, 0, y + 1, W, 1);
@@ -1352,24 +1375,31 @@
     }
     // the spray fan behind a skim, and the bow wave the umbrella throws
     function fan(g, t) {
-      const f = Math.floor(t * 16), y = G + 2;
-      for (let k = 0; k < 7; k++) { const a = 0.16 + k * 0.17, L = 15 + ((k * 5 + f * 3) % 11) + (k === 2 || k === 3 ? 6 : 0); for (let d = 6; d < L; d += 1) { if ((d + f + k) % 5 === 0) continue; const x = Math.round(runX - 5 - Math.cos(a) * d * 1.25), yy = Math.round(y - Math.sin(a) * d * 0.95); rect(g, d > L - 5 ? P.cyan : k % 2 ? P.white : P.poolLight, x, yy, d < L * 0.6 ? 2 : 1, 1); } }
-      for (let k = 0; k < 4; k++) { const h = 3 + ((f + k * 2) % 4); rect(g, P.white, runX + 18 + k * 2, y - h + k, 1, h - (k > 1 ? 1 : 0)); }
-      rect(g, P.white, runX - 14, y, 38, 1); rect(g, P.cyan, runX - 20, y + 1, 46, 1);
+      const f = Math.floor(t * 20), y = G + 3;
+      for (let k = 0; k < 9; k++) { // strands thrown back and up, each falling over in an arc, broken where it thins
+        const a = 0.12 + k * 0.135, v = 25 + ((k * 7 + f * 5) % 13) - Math.abs(k - 4) * 1.6, vx = -Math.cos(a) * v, vy = -Math.sin(a) * v * 1.15;
+        for (let s = 0.2; s < 1; s += 0.035) {
+          const i = Math.round(s / 0.035); if (s > 0.35 && (i + f * 2 + k * 3) % 5 > (s > 0.7 ? 1 : 3)) continue;
+          rect(g, s < 0.45 ? P.white : s < 0.75 ? (k % 2 ? P.poolLight : P.white) : P.cyan, Math.round(runX - 6 + vx * s), Math.round(y + vy * s + 13 * s * s), s < 0.4 ? 2 : 1, 1);
+        }
+      }
+      for (let k = 0; k < 5; k++) { const h = 3 + ((f * 3 + k * 5) % 5) - (k >> 1); rect(g, k % 2 ? P.poolLight : P.white, runX + 17 + k * 2, y - h + (k >> 1), 1, Math.max(1, h)); } // the bow wave off the umbrella
+      for (let k = 0; k < 7; k++) { const x = runX + 20 - ((k * 13 + f * 4) % 46); rect(g, k % 3 ? P.white : P.cyan, x, y + 1 + (k % 3), 3 + (k * 5) % 6, 1); } // foam sliding back under
     }
 
     // ---------- rain in two depths, warm where it falls through a lamp's light ----------
     function drops(g, list, dt, k, c, floor, lamps2) {
-      const n = calm ? Math.round(W * H / 5200) : Math.round(W * H / (k < 1 ? 1500 : 2300));
-      while (list.length < n) list.push({ x: R() * (W + 60), y: R() * floor, v: (210 + R() * 90) * (k < 1 ? 0.7 : 1.25), l: k < 1 ? 4 : 7 + ((R() * 4) | 0) });
+      const far = k < 1, n = Math.round(W * H / (calm ? 4200 : far ? 900 : 1500));
+      while (list.length < n) list.push({ x: R() * (W + 90), y: R() * floor, v: (230 + R() * 110) * (far ? 0.7 : 1.3), l: far ? 4 + ((R() * 5) | 0) : 9 + ((R() * 11) | 0), b: R() < 0.3 });
       if (list.length > n) list.length = n;
-      const sl = 0.42;
+      const sl = 0.45;
       for (const d of list) {
         d.y += d.v * dt * (calm ? 0.35 : 1); d.x -= d.v * dt * sl * (calm ? 0.35 : 1);
-        if (d.y > floor) { d.y = -8 - R() * 20; d.x = R() * (W + 60); }
+        if (d.y > floor) { d.y = -8 - R() * 20; d.x = R() * (W + 90); }
         const x = Math.round(d.x), y = Math.round(d.y); let col = c;
         if (lamps2) for (const L of lamps2) if ((x - L.x) ** 2 + (y - L.y) ** 2 < L.r * L.r) { col = P.gold; break; }
-        g.fillStyle = col; for (let i = 0; i < d.l; i += 2) g.fillRect(x - Math.round(i * sl), y + i, 1, 2);
+        // a thin tail, a bright end where the drop is
+        g.fillStyle = col; for (let i = 0; i < d.l; i += 2) { if (i + 2 >= d.l && (d.b || col !== c) && !far) g.fillStyle = col === c ? P.indigo5 : P.white; g.fillRect(x - Math.round(i * sl), y + i, 1, 2); }
       }
     }
 

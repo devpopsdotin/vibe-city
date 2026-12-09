@@ -456,7 +456,16 @@ def shops():
         q = q[:gy, x0:x1]
         top = int(np.nonzero((q[..., 3] > 0).sum(1) > 0)[0][0])
         q, n = lone(q[top:])
-        mods.append(dict(name=name, px=q, neon=neon, nx=nx - x0, nw=nw, fall=None if fall is None else [fall - x0, 128 - top],
+        # where its windows are lit: their light lies on the water too
+        warm = np.isin(q[-58:-4, :, 0], [COL["amber"][0], COL["gold"][0]]).sum(0) > 6; win, i = [], 0
+        while i < len(warm):
+            j = i
+            while j < len(warm) and warm[j:j + 3].any():
+                j += 1
+            if j - i >= 6:
+                win.append([i, j - i])
+            i = j + 1
+        mods.append(dict(name=name, px=q, win=win, neon=neon, nx=nx - x0, nw=nw, fall=None if fall is None else [fall - x0, 128 - top],
                          sign=None if sign is None else [sign[0] - x0, sign[1] - top, sign[2], sign[3]]))
     # the open pieces, where the sky and the far houses show: the tram shelter with its stop pole, and a railing
     a = calm(keyed(master("shops-b")))[115:170, 204:305]
@@ -496,7 +505,7 @@ def shops():
             x, y, rh = 0, y + rh, 0
         sheet.a[y:y + h, x:x + w] = m["px"]; m["rect"] = [x, y, w, h]; x += w; rh = max(rh, h)
     save(sheet.a[:y + rh], "nl-shops.png")
-    META["shops"] = [{k: m[k] for k in ("name", "rect", "neon", "nx", "nw", "fall", "sign")} for m in mods]
+    META["shops"] = [{**{k: m[k] for k in ("name", "rect", "neon", "nx", "nw", "fall", "sign")}, "win": m.get("win", [])} for m in mods]
     META["pave"] = [0, 0, W, 6]
 
 
@@ -545,6 +554,14 @@ def back():
         mk = neon & (t[..., 3] > 0) & ((g[..., 0] > g[..., 1]) == (n == "pink"))
         q[mk] = (*COL["mauve2" if n == "pink" else "slate6"], 255)
     tow = lone(q)[0]
+    ys, xs = np.nonzero((tow[:70, :, :3] == COL["leather"]).all(-1)); cy, cx = int(round(ys.mean())), int(round(xs.mean()))  # the tower's clock, lit
+    for dy in range(-8, 9):
+        for dx in range(-8, 9):
+            d = dx * dx + dy * dy
+            if d < 62:
+                tow[cy + dy, cx + dx] = (*COL["leather" if d >= 42 else "amber"], 255)
+    for dx, dy in [(0, -d) for d in range(5)] + [(d, 0) for d in range(4)] + [(0, 1)]:
+        tow[cy + dy, cx + dx] = (*COL["ink"], 255)
     w = max(far.shape[1], tow.shape[1]); sheet = Px(w, far.shape[0] + tow.shape[0])
     sheet.a[:far.shape[0], :far.shape[1]] = far; sheet.a[far.shape[0]:, :tow.shape[1]] = tow
     save(sheet.a, "nl-back.png")
@@ -621,7 +638,8 @@ def ground():
         boxes.append((x, y, w, h))
         for dx in range(w):
             for dy in range(h):
-                if h > 1 and dx in (0, w - 1) and dy in (0, h - 1):
+                # a sunken block is only its worn lower edge and two stubs of its sides: the water stays calm and flat
+                if h > 1 and not (dy == h - 1 and 1 <= dx < w - 1 and (dx * 7 + x) % 23 > 4 or dx in (0, w - 1) and h // 2 < dy < h - 1):
                     continue
                 g.put((x + dx) % W, y + dy, "canal1" if deep else "canal3")
         if len(boxes) > 58:
