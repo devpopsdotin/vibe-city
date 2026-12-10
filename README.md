@@ -484,10 +484,10 @@ Details:
 
   | File | Size |
   |---|---|
-  | `tram-run.js` (the whole game: rules, effects, water, light, the menus) | 138 KB (46 KB gzipped) |
+  | `tram-run.js` (the whole game: rules, effects, water, light, the menus) | 153 KB (51 KB gzipped) |
   | `interior.webp` (the ride still), `egg.json` | 202 KB |
-  | `px/nl-shops.png`, `nl-back.png`, `nl-ground.png`, `nl-props.png` + `.json`, `nl-cast.png`, the chosen courier's `nl-hero<N>.png` | @PX@ KB |
-  | **Boarding, 10 files** | **377 KB (284 KB on the wire)** |
+  | `px/nl-shops.png`, `nl-back.png`, `nl-ground.png`, `nl-props.png` + `.json`, `nl-cast.png`, the chosen courier's `nl-hero<N>.png` | up to 54 KB |
+  | **Boarding, 10 files** | **at most 409 KB (303 KB on the wire)** |
 
   (`NOTICE-pixelfx.md` sits next to them in `dist/egg/` and is never fetched.)
 
