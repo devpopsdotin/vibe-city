@@ -718,7 +718,8 @@ def jump_ok(f, tag, dust=True):
     ok(abs(land["foot"]) < 1 and all(abs(q["foot"]) < dot for q in f[con:]), f"{tag}: the feet stand on the ground line at contact and stay there ({land['foot']:+.0f} px, at most {max(abs(q['foot']) for q in f[con:]):.0f} after it)")
     back = next((i for i, q in enumerate(f[con:]) if all(abs(z["tall"] - z["own"]) < 4 for z in f[con + i:])), 99); ms = f[min(con + back, len(f) - 1)]["ms"] - land["ms"]
     ok(back <= 13 and max(q["tall"] / q["own"] for q in f[con:con + 13]) > 1.03, f"{tag}: it springs back past its own height once and is within a pixel of itself after {back} frames ({ms:.0f} ms; at most 13 frames)")
-    ok(take["same"] >= .8 and run["same"] >= .8, f"{tag}: hard pixels: what is on the glass is the drawing's own colours, stretched without blending ({take['same']:.0%} of the takeoff's pixels, the rest is rain in front)")
+    clean = max((f[i] for i in air[:5]), key=lambda q: q["same"])  # (a spark picked up just then flashes in front of them for a frame or two)
+    ok(clean["same"] >= .9 and clean["sy"] > 1.1 and max(q["same"] for q in f[-5:]) >= .9, f"{tag}: hard pixels: what is on the glass is the drawing's own colours, stretched {clean['sy']:.2f} times without blending ({clean['same']:.0%} of them, the rest is rain in front)")
     if dust:
         ok(take["spawned"] - run["spawned"] >= 4 and land["spawned"] - f[con - 1]["spawned"] >= 8, f"{tag}: puffs on the same frames ({take['spawned'] - run['spawned']} at the takeoff, {land['spawned'] - f[con - 1]['spawned']} at contact)")
 
