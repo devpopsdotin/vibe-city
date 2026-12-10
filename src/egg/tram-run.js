@@ -1821,10 +1821,10 @@
 
   // ---------- the ride in (transition) ----------
   let ride = null;
-  async function playRide() {
+  async function playRide(ready) {
     const T = cfg.transition;
     const dur = clamp(+T.seconds || 3.6, 1, 12);
-    if (C.reduceMotion) { showTitle(); return Promise.resolve(); }
+    if (C.reduceMotion) return ready.then(() => { if (root) showTitle(); }, () => {}); // no ride: the menu, once the street it hangs over is there
     phase = 'ride';
     const box = el('div', 'tr-ride');
     box.style.setProperty('--dur', dur + 's');
@@ -1953,7 +1953,7 @@
     phase = 'ride';
     last = performance.now();
     raf = requestAnimationFrame(loop);
-    const rideDone = playRide();
+    const rideDone = playRide(ready);
     try { await ready; } catch (e) { close(); throw e; }
     rideDone.then(() => { if (C && C.veil) C.veil.remove(); });
     return new Promise((res) => { resolveOpen = res; });
