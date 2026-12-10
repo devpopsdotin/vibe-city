@@ -817,7 +817,7 @@ def hero(n, folder, where=OUT, alone=True):
        "canal": ["green", "deepGreen"]}                                its two colours in the canal (default: its own two brightest)
 
     Nothing is ever resized. Each frame is padded or cropped to 64x64 by the feet: its lowest pixel stands on row 57
-    (a run keeps its bounce: its lowest frame does; a jump_apex floats, its middle where the standing figure's is), and
+    (a run keeps its bounce, of one pixel; a jump_apex floats, its middle where the standing figure's is), and
     left to right the standing figure's feet stand at 26 and every other frame keeps its place against it."""
     folder, where = pathlib.Path(folder), pathlib.Path(where); opt = json.loads((folder / "hero.json").read_text()) if (folder / "hero.json").exists() else {}
     warn = lambda t: print("  ! " + t)
@@ -862,7 +862,7 @@ def hero(n, folder, where=OUT, alone=True):
         fr = found[a]; bx = [box(f) for f in fr]; same = len({f.shape for f in fr}) == 1; low = max(b[3] for b in bx); ids = []
         for i, f in enumerate(fr):
             key = f"{a}_{i}"; b = bx[i]
-            dy = G - (low if a == "run" and same else b[3])
+            dy = G - (min(low, b[3] + 1) if a == "run" and same else b[3]) # (a run bounces a pixel; more and the planted foot hovers)
             if a == "jump_apex":
                 dy = round(G - stand / 2 - (b[1] + b[3]) / 2)
             if a == "jump_rise" and "jump_take" in found and f.shape == found["jump_take"][0].shape:

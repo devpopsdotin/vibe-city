@@ -1,16 +1,16 @@
 {
  "anims": {
   "jump_take": {
-   "squash_w": 1.05
+   "squash_w": 1.1
   },
   "jump_rise": {
-   "squash_w": 1.05
+   "squash_w": 1.1
   },
   "jump_apex": {
-   "squash_w": 1.05
+   "squash_w": 1.1
   },
   "jump_fall": {
-   "squash_w": 1.05
+   "squash_w": 1.1
   },
   "land": {
    "squash_w": 1

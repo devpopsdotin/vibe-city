@@ -711,7 +711,8 @@ def jump_ok(f, tag, dust=True):
     run, air = f[0], [i for i, q in enumerate(f) if q["y"] > 0]; con = air[-1] + 1; take, land = f[air[0]], f[con]; up, down = take["tall"] - run["tall"], run["tall"] - land["tall"]
     ok(up >= 30, f"{tag}: the first frame in the air is {up:.0f} CSS px taller than the run ({run['tall']:.0f} to {take['tall']:.0f}; at least 30)")
     ok(down >= 36 and land["wide"] > land["tall"], f"{tag}: the frame of contact is {down:.0f} CSS px lower ({land['tall']:.0f} high, {land['wide']:.0f} wide; at least 36 and wider than tall)")
-    ok(abs(land["foot"] - run["foot"]) < 1 and all(abs(q["foot"] - run["foot"]) < 1 for q in f[con:]), f"{tag}: the feet stay on the ground line from contact on ({land['foot'] - run['foot']:+.0f} px)")
+    dot = 4.5  # (one pixel of the drawing: a run's frames bounce by that much)
+    ok(abs(land["foot"]) < 1 and all(abs(q["foot"]) < dot for q in f[con:]), f"{tag}: the feet stand on the ground line at contact and stay there ({land['foot']:+.0f} px, at most {max(abs(q['foot']) for q in f[con:]):.0f} after it)")
     back = next((i for i, q in enumerate(f[con:]) if all(abs(z["tall"] - z["own"]) < 4 for z in f[con + i:])), 99); ms = f[min(con + back, len(f) - 1)]["ms"] - land["ms"]
     ok(back <= 13 and max(q["tall"] / q["own"] for q in f[con:con + 13]) > 1.03, f"{tag}: it springs back past its own height once and is within a pixel of itself after {back} frames ({ms:.0f} ms; at most 13 frames)")
     ok(take["same"] >= .8 and run["same"] >= .8, f"{tag}: hard pixels: what is on the glass is the drawing's own colours, stretched without blending ({take['same']:.0%} of the takeoff's pixels, the rest is rain in front)")
@@ -743,7 +744,7 @@ def squash_reads(pw, eng):
 
 
 def couriers(pw, eng):
-    """Every courier in both sizes on a phone: read against the street running on the stones and standing in a puddle,
+    """Every courier in both sizes on a phone: read against the street running on the stones and skimming a puddle,
     and their jump against the same rule. Both sizes have the same road ahead and the same rules."""
     b = (pw.chromium if eng == "chromium" else pw.webkit).launch(); road = {}
     for size in ("normal", "big"):
@@ -754,7 +755,7 @@ def couriers(pw, eng):
                 page.locator("#tramRun button.go").first.tap(); phase_is(page, "run", 5000); page.evaluate(BOT)
                 while (len(lane) < 12 or len(wet) < 4) and page.evaluate("window.TramRun.state().t") < 25 and st(page)["phase"] == "run":
                     q = page.evaluate("window.__lib.hero()"); page.wait_for_timeout(60)
-                    if not q["y"] and not q["hurt"] and not q["down"]:
+                    if not q["y"] and not q["hurt"] and (q["wet"] or not q["down"]):  # (the bot skims: in water they slide)
                         (wet if q["wet"] else lane).append(q)
                 if len(lane) >= 12 and len(wet) >= 4:
                     page.evaluate("() => clearInterval(window.__bot)"); f = page.evaluate(JUMP, False)
@@ -768,7 +769,7 @@ def couriers(pw, eng):
             ok(s["wears"] == n and s["size"] == size and len(lane) >= 12 and len(wet) >= 4, f"couriers {tag}: runs ({len(lane)} looks on the stones, {len(wet)} in water)")
             for where, a in (("on the stones", lane), ("in a puddle", wet)):
                 if a:
-                    ok(med([q["dE"] for q in a]) >= 35 and min(q["dE"] for q in a) >= 28, f"hero_reads {tag} {where}: stands out from what is round them (ΔE {med([q['dE'] for q in a])}, never under {min(q['dE'] for q in a)})")
+                    ok(med([q["dE"] for q in a]) >= 38 and min(q["dE"] for q in a) >= 35, f"hero_reads {tag} {where}: stands out from what is round them (ΔE {med([q['dE'] for q in a])}, never under {min(q['dE'] for q in a)})")
             if f:
                 big = f[0]["share"]; stand = max(q["share"] for q in lane)
                 ok(stand >= (17 if size == "big" else 13), f"hero_reads {tag}: {stand} % of the picture's height running upright")
