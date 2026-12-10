@@ -228,7 +228,14 @@ def menu_drawn(page, name, phone, h):
     m = page.evaluate("window.TramRun.menu()")
     ok(m["kind"] == "title" and m["board"] and m["board"]["wire"] < m["board"]["y"], f"{name}: the start menu is a destination board hung on an overhead wire ({m['board']})")
     off = max(max(abs(b["css"]["x"] - b["drawnCss"]["x"]), abs(b["css"]["y"] - b["drawnCss"]["y"])) for b in m["buttons"])
-    ok(len(m["buttons"]) == 2 and off < 1.5, f"{name}: its buttons are drawn neon with the real buttons laid over them (off by {off:.2f} px)")
+    cast, sizes = [q for q in m["buttons"] if q["hero"]], [q for q in m["buttons"] if q["size"]]
+    ok(len(m["buttons"]) == 9 and off < 1.5, f"{name}: Start, Back, two sizes and five couriers are drawn with the real buttons laid over them (off by {off:.2f} px)")
+    W_, H_ = page.viewport_size["width"], page.viewport_size["height"]
+    ok([q["hero"] for q in cast] == list(HEROES) and all(q["css"]["x"] >= 0 and q["css"]["y"] >= 0 and q["css"]["x"] + q["css"]["w"] <= W_ and q["css"]["y"] + q["css"]["h"] <= H_ for q in m["buttons"]), f"{name}: all five couriers are on screen at once ({[q['label'] for q in cast]})")
+    ok([q["hero"] for q in cast if q["on"]] == [1] and [q["size"] for q in sizes if q["on"]] == ["normal"], f"{name}: with nothing chosen it is Neon in the normal size")
+    moved = page.evaluate("""async (bs) => { const c = document.querySelector('#tramRun canvas.tr-front') || document.querySelector('#tramRun canvas.tr-game'), g = c.getContext('2d'), grab = () => bs.map((b) => g.getImageData(b.x, b.y, b.w, b.h).data);
+      const a = grab(); await new Promise((q) => setTimeout(q, 350)); const b = grab(); return bs.map((_, i) => { let n = 0; for (let k = 0; k < a[i].length; k += 4) if (a[i][k] !== b[i][k] || a[i][k + 1] !== b[i][k + 1] || a[i][k + 2] !== b[i][k + 2]) n++; return +(100 * n / (a[i].length / 4)).toFixed(1); }); }""", cast)
+    ok(min(moved) > 4, f"{name}: each of the five is running in its window ({moved} % of the pixels changed)")
     ok(m["bottom"] <= m["street"], f"{name}: the menu hangs over the shops, above the street (bottom {m['bottom']}, street from {m['street']}), so the courier and the water stay in view")
     if phone:
         ok(m["pads"], f"{name}: on a phone the thumb pads are lit under the start menu")
@@ -257,8 +264,11 @@ def play(page, name, s0):
 
 
 NAME = [""]
-HERO_COLOURS = {(0x2e, 0xe6, 0x6b), (0x12, 0x8a, 0x4a), (0xff, 0x4b, 0x3a)}
-EGG_FILES = ["egg.json", "interior.webp", "nl-back.png", "nl-courier.json", "nl-courier.png", "nl-ground.png", "nl-props.json", "nl-props.png", "nl-shops.png", "tram-run.js"]
+HEROES = {int(k): v["name"] for k, v in json.loads((DIST / "egg" / "px" / "nl-props.json").read_text())["heroes"].items()}
+def egg_files(hero=1):
+    """What boarding fetches: the game, the street, the strip of couriers to choose from, and one courier."""
+    return sorted(["egg.json", "interior.webp", "nl-back.png", "nl-cast.png", "nl-ground.png", f"nl-hero{hero}.png", "nl-props.json", "nl-props.png", "nl-shops.png", "tram-run.js"])
+EGG_FILES = egg_files()
 
 def device(b, name, w, h, phone):
     print(f"--- {name} {w}x{h}")
@@ -595,14 +605,24 @@ LIB = """() => {
     const v = []; for (let i = 0; i < d.length; i += 4) v.push(luma(d, i)); v.sort((a, b) => a - b);
     return { rest: l.camY === 0, water: +(100 * n / (W * H)).toFixed(1), median: Math.round(v[v.length >> 1]), dark: +(100 * v.filter((q) => q < 32).length / v.length).toFixed(1), hero: +(100 * 41 / H).toFixed(1) };
   };
-  L.hero = async () => { // the courier against what is round them: every pixel of the drawing against the ring twelve pixels wide
-    if (!L.sheet) { const base = [...document.querySelectorAll('script')].map((s) => s.src).find((s) => /tram-run\\.js/.test(s)).replace(/tram-run\\.js.*/, ''), j = await (await fetch(base + 'px/nl-courier.json')).json(), im = new Image(); im.src = base + 'px/nl-courier.png'; await im.decode();
-      const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0); L.sheet = { j, w: im.width, d: g.getImageData(0, 0, im.width, im.height).data }; }
-    await new Promise((r) => requestAnimationFrame(() => r()));
-    const { W, H, d } = grab(), h = window.TramRun.layout().hero, { j, w, d: sd } = L.sheet, [cw, ch] = j.cell, ox = (h.frame % j.cols) * cw, oy = Math.floor(h.frame / j.cols) * ch, me = [], ring = [];
-    const [bx, by, bw, bh] = h.box, on = (x, y) => { if (x < h.x || y < h.y || x >= h.x + h.w || y >= h.y + h.h) return false; const a = bx + Math.floor((x - h.x + 0.5) * bw / h.w), b = by + Math.floor((y - h.y + 0.5) * bh / h.h); return sd[((oy + b) * w + ox + a) * 4 + 3] > 127; }; // (the drawing may be squashed)
-    for (let y = Math.max(0, h.y - 12); y < Math.min(H, h.y + h.h + 12); y++) for (let x = Math.max(0, h.x - 12); x < Math.min(W, h.x + h.w + 12); x++) { const i = (y * W + x) * 4, v = lab(d[i], d[i + 1], d[i + 2]); (on(x, y) ? me : ring).push(v); }
-    const r = mean(ring); return { h: h.h, share: +(100 * h.h / H).toFixed(1), dE: +(me.reduce((s, v) => s + dE(v, r), 0) / me.length).toFixed(1) };
+  // the courier's drawing (of the one on the street), and the picture round it as it is on the screen: all layers, in device pixels
+  L.load = async () => { const who = window.TramRun.state().wears; if (L.sheet && L.sheet.who === who) return;
+    const base = [...document.querySelectorAll('script')].map((s) => s.src).find((s) => /tram-run\\.js/.test(s)).replace(/tram-run\\.js.*/, ''), j = who ? (await (await fetch(base + 'px/nl-props.json')).json()).heroes[who] : await (await fetch(base + 'px/nl-courier.json')).json(), im = new Image(); im.src = base + 'px/' + (who ? 'nl-hero' + who : 'nl-courier') + '.png'; await im.decode();
+    const c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0); L.sheet = { who, j, w: im.width, d: g.getImageData(0, 0, im.width, im.height).data }; };
+  L.glass = (m) => { const R = window.TramRun, h = R.layout().hero, [gx, gy, gw, gh] = h.glass.map(Math.round), x0 = gx - m, y0 = gy - m, W = gw + 2 * m, H = gh + 2 * m, k = devicePixelRatio, o = L.sc || (L.sc = document.createElement('canvas').getContext('2d', { willReadFrequently: true }));
+    if (o.canvas.width < W) o.canvas.width = W; if (o.canvas.height < H) o.canvas.height = H; o.imageSmoothingEnabled = false; o.fillStyle = '#000'; o.fillRect(0, 0, W, H);
+    const at = document.querySelector('#tramRun canvas.tr-game').getBoundingClientRect();
+    for (const c of document.querySelectorAll('#tramRun canvas')) { if (c.hidden) continue; const r = c.getBoundingClientRect(); o.drawImage(c, Math.round((r.left - at.left) * k) - x0, Math.round((r.top - at.top) * k) - y0, Math.round(r.width * k), Math.round(r.height * k)); }
+    return { h, m, w: gw, hgt: gh, W, H, x0, y0, d: o.getImageData(0, 0, W, H).data }; };
+  // the drawing's own pixels, each read in its middle: [offset in the sheet, x, y on the glass]
+  L.own = (q, f) => { const { j, w, d: sd } = L.sheet, [bx, by, bw, bh] = q.h.box, ox = (q.h.frame % j.cols) * j.cell[0], oy = Math.floor(q.h.frame / j.cols) * j.cell[1];
+    for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { const a = ((oy + by + y) * w + ox + bx + x) * 4; if (sd[a + 3] < 128) continue; f(a, q.m + Math.floor((x + 0.5) * q.w / bw), q.m + Math.floor((y + 0.5) * q.hgt / bh)); } };
+  L.hero = async () => { // the courier against what is round them: every pixel of the drawing against the ring twelve street pixels wide
+    await L.load(); await new Promise((r) => requestAnimationFrame(() => r()));
+    const s = window.TramRun.state(), sc = s.scale, cv = document.querySelector('#tramRun canvas.tr-game'), q = L.glass(12 * sc), me = [], ring = [], own = new Uint8Array(q.W * q.H), see = (x, y) => { const i = (y * q.W + x) * 4; return lab(q.d[i], q.d[i + 1], q.d[i + 2]); }, e = Math.ceil(q.hgt / q.h.box[3] / 2);
+    L.own(q, (a, x, y) => { me.push(see(x, y)); for (let v = y - e; v <= y + e; v++) own.fill(1, v * q.W + x - e, v * q.W + x + e + 1); });
+    for (let y = sc >> 1; y < q.H; y += sc) for (let x = sc >> 1; x < q.W; x += sc) { const X = q.x0 + x, Y = q.y0 + y; if (X >= 0 && Y >= 0 && X < cv.width * sc && Y < cv.height * sc && !own[y * q.W + x]) ring.push(see(x, y)); }
+    const r = mean(ring); return { h: q.h.h, share: +(100 * q.hgt / (cv.height * sc)).toFixed(1), dE: +(me.reduce((t, v) => t + dE(v, r), 0) / me.length).toFixed(1), y: s.y, wet: s.inWater, skim: s.skim, down: s.slide, hurt: s.invuln > 0 };
   };
 }"""
 VIEWS = [("phone", 412, 915, True), ("desktop", 1440, 900, False)]
@@ -677,13 +697,26 @@ JUMP = """async (wet) => { const R = window.TramRun, L = window.__lib, S = () =>
     if (s.y > 0 || s.slide || s.t < 1 || s.invuln > 0 || bad.some((q) => q.dz > -2 && q.dz < v * 1.6)) continue;
     ok = wet ? p.some((q) => q.dz > 2 && reach > q.dz + 1.5 && reach < q.dz + q.len - 3) : !p.some((q) => q.dz < reach + v * 0.5 && q.dz + q.len > -2); }
   if (!ok) return null;
-  const { j, w, d: sd } = L.sheet, out = [], t0 = performance.now();
-  const snap = () => { const s = S(), l = R.layout(), h = l.hero, G = L.grab(), k = s.scale / devicePixelRatio, [bx, by, bw, bh] = h.box, ox = (h.frame % j.cols) * j.cell[0], oy = Math.floor(h.frame / j.cols) * j.cell[1]; let hit = 0, all = 0;
-    for (let y = 0; y < h.h; y++) for (let x = 0; x < h.w; x++) { const a = ((oy + by + Math.floor((y + 0.5) * bh / h.h)) * w + ox + bx + Math.floor((x + 0.5) * bw / h.w)) * 4; if (sd[a + 3] < 128) continue; const X = h.x + x, Y = h.y + y; if (X < 0 || X >= G.W || Y < 0 || Y >= G.H) continue; const i = (Y * G.W + X) * 4; all++; if (G.d[i] === sd[a] && G.d[i + 1] === sd[a + 1] && G.d[i + 2] === sd[a + 2]) hit++; }
-    out.push({ ms: performance.now() - t0, y: s.y, tall: h.h * k, wide: h.w * k, own: h.box[3] * k, foot: (h.y + h.h - l.ground - l.camY) * k, same: hit / all, parts: R.fx().parts, spawned: R.fx().spawned, sx: h.sx, sy: h.sy }); };
+  const out = [], t0 = performance.now();
+  const snap = () => { const s = S(), l = R.layout(), q = L.glass(0), h = q.h, k = devicePixelRatio, sd = L.sheet.d, sc = s.scale, W = s.w * sc; let hit = 0, all = 0;
+    L.own(q, (a, x, y) => { if (q.x0 + x < 0 || q.x0 + x >= W) return; const i = (y * q.W + x) * 4; all++; if (q.d[i] === sd[a] && q.d[i + 1] === sd[a + 1] && q.d[i + 2] === sd[a + 2]) hit++; });
+    out.push({ ms: performance.now() - t0, y: s.y, tall: q.hgt / k, wide: q.w / k, own: q.hgt / h.sy / k, foot: (q.y0 + q.hgt - (l.ground + l.camY) * sc) / k, same: hit / all, parts: R.fx().parts, spawned: R.fx().spawned, sx: h.sx, sy: h.sy, frame: h.frame, share: +(100 * q.hgt / (s.h * sc)).toFixed(1) }); };
   await raf(); snap(); R.act('jump'); let up = false, n = 0;
   for (let i = 0; i < 400; i++) { await raf(); snap(); const y = out[out.length - 1].y; if (y > 0) up = true; if (up && y === 0 && ++n > 24) break; }
   return out; }"""
+
+
+def jump_ok(f, tag, dust=True):
+    """The rule for a jump: f is every displayed frame of it, see JUMP."""
+    run, air = f[0], [i for i, q in enumerate(f) if q["y"] > 0]; con = air[-1] + 1; take, land = f[air[0]], f[con]; up, down = take["tall"] - run["tall"], run["tall"] - land["tall"]
+    ok(up >= 30, f"{tag}: the first frame in the air is {up:.0f} CSS px taller than the run ({run['tall']:.0f} to {take['tall']:.0f}; at least 30)")
+    ok(down >= 36 and land["wide"] > land["tall"], f"{tag}: the frame of contact is {down:.0f} CSS px lower ({land['tall']:.0f} high, {land['wide']:.0f} wide; at least 36 and wider than tall)")
+    ok(abs(land["foot"] - run["foot"]) < 1 and all(abs(q["foot"] - run["foot"]) < 1 for q in f[con:]), f"{tag}: the feet stay on the ground line from contact on ({land['foot'] - run['foot']:+.0f} px)")
+    back = next((i for i, q in enumerate(f[con:]) if all(abs(z["tall"] - z["own"]) < 4 for z in f[con + i:])), 99); ms = f[min(con + back, len(f) - 1)]["ms"] - land["ms"]
+    ok(back <= 13 and max(q["tall"] / q["own"] for q in f[con:con + 13]) > 1.03, f"{tag}: it springs back past its own height once and is within a pixel of itself after {back} frames ({ms:.0f} ms; at most 13 frames)")
+    ok(take["same"] >= .8 and run["same"] >= .8, f"{tag}: hard pixels: what is on the glass is the drawing's own colours, stretched without blending ({take['same']:.0%} of the takeoff's pixels, the rest is rain in front)")
+    if dust:
+        ok(take["spawned"] - run["spawned"] >= 4 and land["spawned"] - f[con - 1]["spawned"] >= 8, f"{tag}: puffs on the same frames ({take['spawned'] - run['spawned']} at the takeoff, {land['spawned'] - f[con - 1]['spawned']} at contact)")
 
 
 def squash_reads(pw, eng):
@@ -701,41 +734,114 @@ def squash_reads(pw, eng):
                 break
         if not f:
             ok(False, f"squash_reads {eng} {tag}: no clear stretch of street for a jump"); continue
-        run, air = f[0], [i for i, q in enumerate(f) if q["y"] > 0]; con = air[-1] + 1; take, land = f[air[0]], f[con]
-        up, down = take["tall"] - run["tall"], run["tall"] - land["tall"]
         if reduced:
+            run, air = f[0], [i for i, q in enumerate(f) if q["y"] > 0]; con = air[-1] + 1; take, land = f[air[0]], f[con]
             puffs = [take["spawned"] - run["spawned"], land["spawned"] - f[con - 1]["spawned"]]
             ok(all(q["sx"] == q["sy"] == 1 for q in f) and max(puffs) <= 1, f"squash_reads {eng} {tag}: no squash, no stretch, no dust ({puffs}; a spark picked up just then is one)"); continue
-        ok(up >= 30, f"squash_reads {eng} {tag}: the first frame in the air is {up:.0f} CSS px taller than the run ({run['tall']:.0f} to {take['tall']:.0f}; at least 30)")
-        ok(down >= 36 and land["wide"] > land["tall"], f"squash_reads {eng} {tag}: the frame of contact is {down:.0f} CSS px lower ({land['tall']:.0f} high, {land['wide']:.0f} wide; at least 36 and wider than tall)")
-        ok(abs(land["foot"] - run["foot"]) < 1 and all(abs(q["foot"] - run["foot"]) < 1 for q in f[con:]), f"squash_reads {eng} {tag}: the feet stay on the ground line from contact on ({land['foot'] - run['foot']:+.0f} px)")
-        back = next((i for i, q in enumerate(f[con:]) if all(abs(z["tall"] - z["own"]) < 4 for z in f[con + i:])), 99); ms = f[min(con + back, len(f) - 1)]["ms"] - land["ms"]
-        ok(back <= 13 and max(q["tall"] / q["own"] for q in f[con:con + 13]) > 1.03, f"squash_reads {eng} {tag}: it springs back past its own height once and is within a pixel of itself after {back} frames ({ms:.0f} ms; at most 13 frames)")
-        ok(take["same"] >= .8 and run["same"] >= .8, f"squash_reads {eng} {tag}: hard pixels: what is on the canvas is the drawing's own colours, stretched without blending ({take['same']:.0%} of the takeoff's pixels, the rest is rain in front)")
-        if not wet:
-            ok(take["spawned"] - run["spawned"] >= 4 and land["spawned"] - f[con - 1]["spawned"] >= 8, f"squash_reads {eng} {tag}: puffs on the same frames ({take['spawned'] - run['spawned']} at the takeoff, {land['spawned'] - f[con - 1]['spawned']} at contact)")
+        jump_ok(f, f"squash_reads {eng} {tag}", dust=not wet)
+    b.close()
+
+
+def couriers(pw, eng):
+    """Every courier in both sizes on a phone: read against the street running on the stones and standing in a puddle,
+    and their jump against the same rule. Both sizes have the same road ahead and the same rules."""
+    b = (pw.chromium if eng == "chromium" else pw.webkit).launch(); road = {}
+    for size in ("normal", "big"):
+        for n, who in HEROES.items():
+            tag = f"{eng} {who} {size}"; lane, wet, f = [], [], None
+            ctx, page = deep(b, tag, 412, 915, True, query=f"?egg=tram&hero={n}&size={size}"); phase_is(page, "title", 30000); page.evaluate(LIB)
+            for _ in range(4):
+                page.locator("#tramRun button.go").first.tap(); phase_is(page, "run", 5000); page.evaluate(BOT)
+                while (len(lane) < 12 or len(wet) < 4) and page.evaluate("window.TramRun.state().t") < 25 and st(page)["phase"] == "run":
+                    q = page.evaluate("window.__lib.hero()"); page.wait_for_timeout(60)
+                    if not q["y"] and not q["hurt"] and not q["down"]:
+                        (wet if q["wet"] else lane).append(q)
+                if len(lane) >= 12 and len(wet) >= 4:
+                    page.evaluate("() => clearInterval(window.__bot)"); f = page.evaluate(JUMP, False)
+                    if f:
+                        break
+                if st(page)["phase"] == "run":
+                    end_run(page)
+                page.wait_for_timeout(900)
+            s, L = st(page), page.evaluate("window.TramRun.layout()"); road[size] = (s["w"], s["h"], s["scale"], L["ground"], L["street"])
+            med = lambda a: sorted(a)[len(a) // 2]
+            ok(s["wears"] == n and s["size"] == size and len(lane) >= 12 and len(wet) >= 4, f"couriers {tag}: runs ({len(lane)} looks on the stones, {len(wet)} in water)")
+            for where, a in (("on the stones", lane), ("in a puddle", wet)):
+                if a:
+                    ok(med([q["dE"] for q in a]) >= 35 and min(q["dE"] for q in a) >= 28, f"hero_reads {tag} {where}: stands out from what is round them (ΔE {med([q['dE'] for q in a])}, never under {min(q['dE'] for q in a)})")
+            if f:
+                big = f[0]["share"]; stand = max(q["share"] for q in lane)
+                ok(stand >= (17 if size == "big" else 13), f"hero_reads {tag}: {stand} % of the picture's height running upright")
+                jump_ok(f, f"squash_reads {tag}")
+            else:
+                ok(False, f"squash_reads {tag}: no clear stretch of street for a jump")
+            ctx.close()
+    ok(road["normal"] == road["big"], f"couriers {eng}: the bigger courier has the same road ahead on the same picture (width, height, scale, ground, street: {road})")
+    b.close()
+
+
+def choosing(pw, eng):
+    """The courier and the size are chosen by touch and by keyboard, only the chosen one is fetched, and both are there
+    again after a reload. Storage blocked: the choice holds for the visit, and the game starts with Neon."""
+    b = (pw.chromium if eng == "chromium" else pw.webkit).launch()
+    egg = lambda page: sorted(u.rsplit("/", 1)[-1] for u in page.reqs if "/egg/" in u)
+    wears = lambda page, n: page.wait_for_function(f"window.TramRun.state().wears === {n}", timeout=8000)
+    for phone in (True, False):
+        tag = f"choosing {eng} {'by touch' if phone else 'by keyboard'}"
+        ctx, page = deep(b, tag, 412 if phone else 1440, 915 if phone else 900, phone); phase_is(page, "title", 30000); page.wait_for_function("window.TramRun.menu().arrived")
+        ok(egg(page) == EGG_FILES, f"{tag}: the menu and Neon are here with {len(EGG_FILES)} files")
+        small = page.evaluate("window.TramRun.layout().hero")
+        if phone:
+            page.get_by_role("button", name="Worrybox").tap(); wears(page, 3); page.get_by_role("button", name="Bigger").tap(); want = 3
+        else:
+            page.keyboard.press("ArrowRight"); page.keyboard.press("ArrowRight"); wears(page, 3); page.keyboard.press("ArrowLeft"); wears(page, 2); page.keyboard.press("ArrowLeft"); page.keyboard.press("ArrowLeft"); wears(page, 5)
+            page.keyboard.press("ArrowUp"); ok(st(page)["size"] == "big", f"{tag}: arrow up is Bigger"); page.keyboard.press("ArrowDown"); ok(st(page)["size"] == "normal", f"{tag}: arrow down is Normal")
+            for who, key in (("Tramlet", "Enter"), ("Bigger", "Space")):  # reached with Tab alone, too
+                for _ in range(12):  # (it goes round the game's own buttons)
+                    if page.evaluate("document.activeElement.textContent") == who:
+                        break
+                    page.keyboard.press("Tab")
+                page.keyboard.press(key); page.wait_for_timeout(120)
+            wears(page, 4); want = 4
+        page.wait_for_timeout(200); s, tall = st(page), page.evaluate("window.TramRun.layout().hero")
+        on = page.evaluate("[...document.querySelectorAll('#tramRun [aria-pressed=true]')].map((q) => q.textContent)")
+        ok(s["phase"] == "title" and s["hero"] == s["wears"] == want and s["size"] == "big" and on == [HEROES[want], "Bigger"] and tall["h"] > small["h"] * 1.2, f"{tag}: {HEROES[want]} stands on the street, bigger ({small['h']} to {tall['h']} rows; pressed: {on})")
+        page.screenshot(path=str(OUT / f"choose-{eng}-{'phone' if phone else 'desk'}.png"))
+        n0 = len(page.reqs); page.reload(); page.wait_for_function("window.TramRun", timeout=T); phase_is(page, "title", 30000); page.wait_for_timeout(300); s = st(page)
+        again = sorted(u.rsplit("/", 1)[-1] for u in page.reqs[n0:] if "/egg/" in u)
+        ok(s["hero"] == s["wears"] == want and s["size"] == "big", f"{tag}: after a reload it is still {HEROES[want]}, bigger"); ok(again == egg_files(want), f"{tag}: and only that courier is fetched ({[q for q in again if 'hero' in q]})")
+        (page.get_by_role("button", name="Start").tap() if phone else page.keyboard.press("Enter")); phase_is(page, "run", 5000); end_run(page); page.wait_for_timeout(700)
+        press(page, phone, page.get_by_role("button", name="Choose a courier")); phase_is(page, "title", 4000); page.wait_for_function("window.TramRun.menu().arrived && window.TramRun.menu().strip", timeout=5000)
+        press(page, phone, page.get_by_role("button", name="Neon")); wears(page, 1); press(page, phone, page.get_by_role("button", name="Normal")); page.keyboard.press("Enter") if not phone else page.get_by_role("button", name="Start").tap()
+        phase_is(page, "run", 5000); s = st(page); ok(s["wears"] == 1 and s["size"] == "normal" and s["hearts"] == 3, f"{tag}: from the end of a run back to the choice, and Neon runs"); ctx.close()
+    ctx, page = deep(b, "blocked", 412, 915, True, broken_storage=True); phase_is(page, "title", 30000); page.wait_for_function("window.TramRun.menu().arrived"); s0 = st(page)
+    page.get_by_role("button", name="Skimmer").tap(); wears(page, 2); page.get_by_role("button", name="Bigger").tap(); page.get_by_role("button", name="Start").tap(); phase_is(page, "run", 5000); end_run(page); page.wait_for_timeout(700)
+    page.get_by_role("button", name="Choose a courier").tap(); phase_is(page, "title", 4000); s = st(page)
+    ok(s0["hero"] == 1 and s0["size"] == "normal" and s["wears"] == 2 and s["size"] == "big", f"choosing {eng} with storage blocked: the choice works and holds for the visit ({s['hero']}, {s['size']})"); ctx.close()
     b.close()
 
 
 def hero_param(pw, eng):
-    """&hero=N plays px/nl-hero<N> instead of the courier: only its two files are fetched. No such file, or one that does
-    not fit together, and it is the courier again. (The sheet used here is the courier's picture with a shorter JSON.)"""
+    """&hero=N plays px/nl-hero<N>: one of the five, or another sheet being tried, with a JSON of its own. Anything lost
+    or that does not fit together, and the old courier runs. (The sheet tried here is that courier's picture.)"""
     b = (pw.chromium if eng == "chromium" else pw.webkit).launch(); px = DIST / "egg" / "px"; png = (px / "nl-courier.png").read_bytes(); j = json.loads((px / "nl-courier.json").read_text())
     spare = {k: j[k] for k in ("cell", "anchor", "stand", "facing")} | {"mirror": "own", "canal": ["#2ee66b", "#128a4a"], "anims": {
         "idle": {"frames": [0]}, "run": j["anims"]["run"], "jump_rise": {"frames": [13, 14], "ms": [80, 80], "loop": True, "squash_w": 0.3}, "land": {"frames": [12, 16, 4], "ms": [50, 60, 60], "squash_w": 0.3}, "slide": j["anims"]["slide"]}}
     bad = {**spare, "anims": {**spare["anims"], "slide": {"frames": [99]}}}
-    for tag, q, body, who in (("a sheet with no scarf and a few animations", "&hero=9", json.dumps(spare), "nl-hero9"), ("a missing one", "&hero=98", None, "nl-courier"), ("a sheet naming a frame it has not", "&hero=9", json.dumps(bad), "nl-courier"),
-                              ("not JSON", "&hero=9", "<!doctype html>", "nl-courier"), ("hero=0", "&hero=0", None, "nl-courier"), ("nonsense", "&hero=../x", None, "nl-courier")):
+    for tag, q, body, who in (("a sheet with no scarf and a few animations", "&hero=9", json.dumps(spare), 9), ("a missing one", "&hero=98", None, 0), ("a sheet naming a frame it has not", "&hero=9", json.dumps(bad), 0),
+                              ("not JSON", "&hero=9", "<!doctype html>", 0), ("one of the five, its picture lost", "&hero=2", "lost", 0), ("one of the five", "&hero=4", None, 4), ("hero=0", "&hero=0", None, 1), ("nonsense", "&hero=../x", None, 1)):
         n0 = len(logs); ctx = b.new_context(viewport={"width": 412, "height": 915}, is_mobile=True, has_touch=True, device_scale_factor=2); page = ctx.new_page(); route(page, logs); got = []
-        if body:
+        if body == "lost":
+            page.route("**/nl-hero2.png", lambda r: r.fulfill(status=404, body=""))
+        elif body:
             js = functools.partial(lambda t, r: r.fulfill(body=t, content_type="application/json"), body); page.route("**/nl-hero9.json", lambda r: js(r)); page.route("**/nl-hero9.png", lambda r: r.fulfill(body=png, content_type="image/png"))
         page.on("response", lambda r: got.append((r.url.rsplit("/", 1)[-1], r.status)) if "/egg/" in r.url else None)
         page.goto(serve() + "?egg=tram" + q); phase_is(page, "title", 30000); page.wait_for_timeout(600)
         page.get_by_role("button", name="Start").tap(); phase_is(page, "run", 5000); page.evaluate(BOT)
-        seen = page.evaluate("""async () => { const R = window.TramRun, f = new Set(); for (let i = 0; i < 400; i++) { await new Promise((r) => requestAnimationFrame(r)); if (i === 30) R.act('jump'); f.add(R.layout().hero.frame); } return { frames: [...f].sort((a, b) => a - b), t: R.state().t, phase: R.state().phase }; }""")
-        fine = [n for n, s_ in got if s_ < 400]; mine = [n for n in fine if n.startswith(("nl-hero", "nl-courier"))]; last = mine[-1].split(".")[0] if mine else None
-        right = last == who and (body is not None or len(mine) == 2) and (tag != "a sheet with no scarf and a few animations" or (sorted(mine) == ["nl-hero9.json", "nl-hero9.png"] and len(fine) == 10 and {12, 13} <= set(seen["frames"]) and 15 not in seen["frames"]))
-        ok(right and seen["phase"] == "run" and len(seen["frames"]) >= 8, f"hero_param {eng} {tag} ({q}): {who} runs ({len(fine)} files, {mine}; frames {seen['frames']})")
+        seen = page.evaluate("""async () => { const R = window.TramRun, f = new Set(); for (let i = 0; i < 400; i++) { await new Promise((r) => requestAnimationFrame(r)); if (i === 30) R.act('jump'); f.add(R.layout().hero.frame); } return { frames: [...f].sort((a, b) => a - b), wears: R.state().wears, phase: R.state().phase }; }""")
+        fine = [n for n, s_ in got if s_ < 400]; mine = sorted({n for n in fine if n.startswith(("nl-hero", "nl-courier"))})
+        right = seen["wears"] == who and (who or {"nl-courier.json", "nl-courier.png"} <= set(mine)) and (who not in HEROES or sorted(fine) == egg_files(who)) and (who != 9 or (mine == ["nl-hero9.json", "nl-hero9.png"] and len(fine) == 11 and {12, 13} <= set(seen["frames"]) and 15 not in seen["frames"]))
+        ok(right and seen["phase"] == "run" and len(seen["frames"]) >= 8, f"hero_param {eng} {tag} ({q}): {'the old courier' if not who else HEROES.get(who, 'nl-hero9')} runs ({len(fine)} files, {mine}; frames {seen['frames']})")
         new = [l for l in logs[n0:] if "error" in l.lower() and "404" not in l and "hero" not in l]; del logs[n0:]; logs.extend(new)
         ctx.close()
     b.close()
@@ -761,17 +867,18 @@ def files_check():
     js = (DIST / "egg" / "tram-run.js").read_text()
     block = js[js.index("// NL-PALETTE"):js.index("// /NL-PALETTE")]
     pal = {tuple(int(c[i:i + 2], 16) for i in (0, 2, 4)) for c in re.findall(r"#([0-9a-f]{6})", block)}
+    # (each courier has a list of their own, written by the packer: tools/nl_art.py cast)
+    own = json.loads((pathlib.Path(__file__).resolve().parent.parent / "ai/egg/nl/heroes/colours.json").read_text()); rgb = lambda a: [tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) for c in a]
+    ok(set(own) == set(map(str, HEROES)) and max(map(len, own.values())) <= 48 and all(len(set(own[a]) ^ set(own[b])) >= 20 for a in own for b in own if a < b), f"palette: each of the five couriers has at most 48 colours, and they are not the same ones ({ {HEROES[int(k)]: len(v) for k, v in own.items()} })")
     for p in sorted((DIST / "egg" / "px").glob("*.png")):
         im = Image.open(p).convert("RGBA"); cols = {c for _, c in im.getcolors(1 << 20)}
-        new = HERO_COLOURS if p.name.startswith("nl-hero") else set()
-        ok(len(pal) == 36 and all(a in (0, 255) for *_, a in cols) and {c[:3] for c in cols if c[3]} <= pal | new, f"palette: {p.name} uses only the 36 colours{' and the three new runners may add' if new else ''}, no half-transparent pixel ({len({c[:3] for c in cols if c[3]})} of them)")
+        n = re.match(r"nl-hero(\d+)", p.name); new = set(rgb(own[n[1]])) if n else set().union(*map(rgb, own.values())) if p.name == "nl-cast.png" else set()
+        ok(len(pal) == 36 and all(a in (0, 255) for *_, a in cols) and {c[:3] for c in cols if c[3]} <= pal | new, f"palette: {p.name} uses only the 36 colours{f' and the {len(new - pal)} of its own' if new else ''}, no half-transparent pixel ({len({c[:3] for c in cols if c[3]})} of them)")
     wire = {p.name: len(gzip.compress(p.read_bytes(), 6)) if p.suffix in (".js", ".json") else p.stat().st_size for p in (DIST / "egg").rglob("*") if p.is_file() and p.suffix != ".md"}
-    # a runner that is only there to be tried (&hero=N) is fetched instead of the courier, never as well
-    more = {n: wire.pop(n) for n in list(wire) if n.startswith("nl-hero")}; usual = wire["nl-courier.png"] + wire["nl-courier.json"]
-    for k in sorted({n.split(".")[0] for n in more}):
-        own = more.get(k + ".png", 1e9) + more.get(k + ".json", 1e9)
-        ok(sum(wire.values()) - usual + own <= 395965, f"payload: boarding with {k} is {sum(wire.values()) - usual + own} bytes")
-    ok(sorted(wire) == EGG_FILES and len(wire) <= 10 and sum(wire.values()) <= 395965, f"payload: boarding is {len(wire)} requests, {sum(wire.values())} bytes compressed (before: 395965)")
+    # boarding has one courier, the one chosen; the old red one is fetched only when that fails
+    sizes = {n: sum(wire[f] for f in egg_files(n)) for n in HEROES}; print("   ", json.dumps({f: wire[f] for f in EGG_FILES}))
+    ok(set(wire) == set(EGG_FILES) | {f"nl-hero{n}.png" for n in HEROES} | {"nl-courier.json", "nl-courier.png"}, f"payload: no file is there that nobody asks for ({len(wire)})")
+    ok(len(EGG_FILES) <= 10 and max(sizes.values()) <= 395965, f"payload: boarding is {len(EGG_FILES)} requests and at most {max(sizes.values())} bytes compressed, whoever is chosen ({ {HEROES[n]: v for n, v in sizes.items()} }; before: 395965)")
 
 
 with sync_playwright() as pw:
@@ -781,6 +888,8 @@ with sync_playwright() as pw:
         for v_ in VIEWS:
             street(pw, eng_, *v_)
         squash_reads(pw, eng_)
+        couriers(pw, eng_)
+        choosing(pw, eng_)
         hero_param(pw, eng_)
     if os.environ.get("EGG_ONLY_STREET"):  # (just the new street, for working on it)
         print("ALL PASS (street)" if not fails else f"{len(fails)} FAILED"); sys.exit(1 if fails else 0)

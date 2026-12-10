@@ -865,6 +865,8 @@ def hero(n, folder, where=OUT, alone=True):
             dy = G - (low if a == "run" and same else b[3])
             if a == "jump_apex":
                 dy = round(G - stand / 2 - (b[1] + b[3]) / 2)
+            if a == "jump_rise" and "jump_take" in found and f.shape == found["jump_take"][0].shape:
+                dy = G - box(found["jump_take"][0])[3] # (the feet leave the ground, the head does not dip)
             dx = sx if f.shape == st.shape else round(lean - (np.mean([mass(q) for q in fr]) if same else mass(f)))
             ox, oy = opt.get("shift", {}).get(key, opt.get("shift", {}).get(a, (0, 0))); dx += ox; dy += oy
             c = np.zeros((CELL, CELL, 4), np.uint8); h, w = f.shape[:2]; X0, Y0, X1, Y1 = max(0, dx), max(0, dy), min(CELL, w + dx), min(CELL, h + dy)

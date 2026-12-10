@@ -469,10 +469,10 @@ no pulse, no bounce). The Directory ends with a **Night Line** row that boards t
 icon is `src/img/tram-icon.png` (`tools/egg_icon.py` cuts it from the game's sprite; `build.js` inlines it as a
 data: URI, so nothing under `egg/` is fetched before boarding). Boarding plays a 3.6 s ride inside the
 tram (the interior still with a slow push-in, rain on the windows and city lights sliding past; Skip, any key
-or a tap skips it) and opens **Night Line**, a pixel-art endless runner: a small courier in a red raincoat
+or a tap skips it) and opens **Night Line**, a pixel-art endless runner: one of five couriers
 follows the last tram's line along a canal boulevard in the rain, left to right. Jump the striped barriers, slide
 under the hanging shop signs, and slide into the water to **skim** it. The apps' names are on the neon signs. The
-start screen has one Start button (and Back to the city).
+start screen has the five couriers to choose from, their size, one Start button (and Back to the city).
 
 Details:
 
@@ -486,7 +486,7 @@ Details:
   |---|---|
   | `tram-run.js` (the whole game: rules, effects, water, light, the menus) | 138 KB (46 KB gzipped) |
   | `interior.webp` (the ride still), `egg.json` | 202 KB |
-  | `px/nl-shops.png`, `nl-back.png`, `nl-ground.png`, `nl-props.png` + `.json`, `nl-courier.png` + `.json` | 37 KB |
+  | `px/nl-shops.png`, `nl-back.png`, `nl-ground.png`, `nl-props.png` + `.json`, `nl-cast.png`, the chosen courier's `nl-hero<N>.png` | @PX@ KB |
   | **Boarding, 10 files** | **377 KB (284 KB on the wire)** |
 
   (`NOTICE-pixelfx.md` sits next to them in `dist/egg/` and is never fetched.)
@@ -495,8 +495,8 @@ Details:
   "Back to the city" returns to the same scroll position.
 - **Pixels:** the street is drawn on a small canvas scaled up by a whole number of device pixels with
   `image-rendering: pixelated`: about 138 columns on a portrait phone (the pictures' own pixel size, so the
-  courier is 13 % of the height), and on a wide screen about 222 rows, a close view that crops the roofs and the
-  sky first (the courier is 18 % of the height; `game.view: "wide"` in `egg.json`, or `&view=wide`, gives the
+  courier is 15 % of the height), and on a wide screen about 222 rows, a close view that crops the roofs and the
+  sky first (the courier is 20 % of the height; `game.view: "wide"` in `egg.json`, or `&view=wide`, gives the
   whole 300 rows). Pictures and code share one table of 36 colours (`PAL`, written by `tools/nl_art.py`), some of
   them kept for one job: the puddles' lavender, the canal's teals, the coat's reds, and the yellow-green that
   only ever means danger. Text is two bitmap fonts drawn for the game (5 and 7 px high).
@@ -515,24 +515,32 @@ Details:
   it comes into view and again just before the courier reaches it, and it spills over the coping into the canal
   in two thin falls. The canal has one unbroken bright surface line, long columns of light from the lamps and
   signs, and drain spouts pouring into it.
-- **The courier** is `px/nl-courier.png` + `.json`: 21 frames in 64x64 cells. The JSON holds the cell size, the
-  anchor between the feet, frames and timings per animation, and the neck and hand points per frame; the game
-  reads all of it and falls back when an animation is missing, so a new sheet in the same shape needs no code.
-  The scarf is drawn in code from the neck point: one tail that grows with the spark streak (`game.scarf: "b"`) or
-  two plain long ones (`"a"`, or `&scarf=a` to try it); a sheet without neck points has no scarf.
-- **Trying another runner:** `&hero=N` in the address loads `px/nl-hero<N>.png` and `.json` instead of the courier's two
-  files, so boarding stays 10 requests. `&hero=0` or no parameter is the courier, and so is a hero whose files are
-  missing or do not fit together. `tools/.venv/bin/python tools/nl_art.py hero <N> <folder>` makes the two files from
-  loose transparent PNG frames (`run_0.png`, `land_0.png`, …): it pads or crops each to 64x64 by the feet, never
-  resizes, and snaps the colours to the palette (plus a green, a deep green and a hot red kept for these runners)
-  without dither. `hero()` in that script lists the frames, what stands in for a missing one, and `hero.json`.
+- **Five couriers** (`px/nl-hero1.png` to `nl-hero5.png`): Neon, Skimmer, Worrybox, Tramlet and Hotfoot, 20 frames each
+  in 64x64 cells, the figure 46 px tall and in its own colours. What the game needs to know of them (cell size, the
+  anchor between the feet, frames, timings, `squash_w`) is under `heroes` in `nl-props.json`. Only the chosen one's
+  picture is fetched; the start menu shows all five from one small strip (`nl-cast.png`), so boarding stays 10
+  requests. `&hero=N` in the address picks one, else the last choice (`vc-tram-hero` in `localStorage`), else Neon.
+  Where storage is blocked the choice holds for the visit.
+- **Their size**, Normal or Bigger (`&size=big`, else `vc-tram-size`). Bigger draws the same frames with pixels a third
+  larger, still whole ones (4 CSS px for the street's 3 on a phone: a fifth of the height), on a small canvas of
+  their own over the street, with a third canvas in front of it for spray, near rain, score and menus (`setSize()`).
+  The road, the bodies that collide and every rule are the same, so neither size is easier. In Normal there is one
+  canvas. A courier who sits too high for a hanging sign is pressed down while sliding under it (`duck()`).
+- **The old red courier** (`nl-courier.png` + `.json`, with a scarf drawn in code from its neck points) is not a choice:
+  he runs only when a hero's file is lost or does not fit together, so the game always has somebody to run.
+- **Another runner:** loose transparent PNG frames (`run_0.png`, `land_0.png`, …) become a sheet with
+  `tools/.venv/bin/python tools/nl_art.py hero <N> <folder>`: each is padded or cropped to 64x64 by the feet, never
+  resized, its colours kept except that near-black becomes the street's ink and near-twins are joined (at most 40).
+  `&hero=<N>` then plays `px/nl-hero<N>.png` and `.json`. The five come from `ai/egg/nl/heroes/<N>-<name>/` (frames
+  made with PixelLab, and `hero.json` for what differs) with the step `cast`; the colours each may use are written to
+  `ai/egg/nl/heroes/colours.json`, which the tests hold them to.
 - **Squash and stretch** (`stretch()`, `BEAT`): the figure is drawn scaled round the point between its feet. Takeoff:
   0.75 wide and 1.3 high at once, normal by 0.22 s; falling: up to 0.85 and 1.2 with the speed (0.72 and 1.4 when a
   slide throws the courier down); landing: 1.35 and 0.65 after a full jump, held 33 ms, one overshoot, normal by
   0.22 s. It is one `drawImage` into whole pixels, so the pixels stay hard; the scarf and the mirror in a puddle
-  follow; collisions and the jump's arc know nothing of it. `squash.strength` in `egg.json` scales it all (1 as
+  follow; collisions and the jump's arc know nothing of it, and it is the same at both sizes. `squash.strength` in `egg.json` scales it all (1 as
   above, `&squash=1.4` to compare), and an animation's `squash_w` in the sheet's JSON says how much of it its frames
-  take (1 for the courier, less for frames that are drawn squashed). Takeoff kicks four pale puffs back; a landing
+  take (about 1 for jumps and landings, set per hero so that all five reach the same heights; half for slides). Takeoff kicks four pale puffs back; a landing
   rolls out eight on stone, or a thin ring and a six-drop crown on water, with a thud or a splash on the step of
   contact, and the picture dips a pixel for 0.1 s. Reduced motion: none of it.
 - **Menus** are drawn on the game's canvas from the street's own parts: a tram's destination board (amber
@@ -540,8 +548,11 @@ Details:
   settles, and its blind rolls to "NIGHT LINE" ("HOLD ON" when paused, "END OF THE LINE" at the end); an enamel
   stop plate under it carries the controls (or the score, best and sparks); the buttons are neon tubes that stay
   dark until hovered, focused or pressed, then flicker on (gold brackets mark keyboard focus). Start sends the
-  board off along the wire and the run goes at once. Real `<button>`s lie transparent over the drawn ones, so
-  keys, screen readers and taps work as before (`.tr-card`). The board hangs over the shops, above the street, so
+  board off along the wire and the run goes at once. Under the start board hangs a piece of the tram's side with five
+  windows, a courier running in each: the chosen one's window is lit and framed by a pink tube, the sill has the name,
+  and that courier stands on the street below at the chosen size. Tap or click a window, or use ←/→ (↑/↓ for the
+  size), or Tab and Enter; the game over menu's Courier button comes back here. Real `<button>`s lie transparent over the drawn ones, so
+  keys, screen readers and taps work as before (`.tr-card`). All of it hangs over the shops, above the street, so
   the courier, the water and a phone's lit JUMP and SLIDE pads stay in view; JUMP starts the run.
 - **The ride is data:** `egg.json` → `transition` (`still`, `clip`, `seconds`, `focus`, `push`). To swap in a
   clip, put it in `src/egg/` and set `"clip": "ride.mp4"` (and `seconds`); the still stays its fallback. Game
@@ -587,12 +598,12 @@ Details:
   `?mode=3d` has the deep link only.
 - **Art:** `ai/egg/interior.png` is the source of the ride still (`interior.webp`: 1600 px, WebP q72, made
   with ffmpeg). Everything in `src/egg/px/` is made by `tools/nl_art.py` from the masters in `ai/egg/nl/`:
-  `tools/.venv/bin/python tools/nl_art.py` (or one step of it: palette, shops, back, ground, courier, props, look; `hero` makes a new runner's sheet, see above).
+  `tools/.venv/bin/python tools/nl_art.py` (or one step of it: palette, shops, back, ground, courier, props, cast, look; `hero` makes a new runner's sheet, see above).
   The masters are painted plates put on a true pixel grid: a plate's "pixels" are soft blobs on a grid that
   drifts, so the script finds the grid lines themselves, row by row and column by column, takes each cell's
   median colour and snaps it to the 36, without dithering. Rain, falls and reflections painted into the plates
   are taken out (the game draws its own, moving); the ground is drawn by the script in the plate's proportions;
-  the courier is put together from hand-cleaned parts (`ai/egg/nl/courier-parts.txt`). Its output is the same on
+  the old courier is put together from hand-cleaned parts (`ai/egg/nl/courier-parts.txt`). Its output is the same on
   every run. The marker's icon still comes from the first version's tram (`ai/egg/pixel/`, `tools/egg_pixel.py`,
   which writes `side-*` files into `src/egg/px/`, then `tools/egg_icon.py`; delete the `side-*` files again
   afterwards). Pictures of that first version are in `docs/egg/`.
@@ -613,7 +624,7 @@ cd tools && npm install --no-save three@0.128.0 @fontsource/teko @fontsource/cha
 .venv/bin/python site_check.py                        # canonical / og / twitter use SITE.url; no stray addresses; no file over 25 MiB
 .venv/bin/python egg_check.py out/egg                 # tram Easter egg: marker findable at 4 sizes, Directory entry, deep links, ride, the menu, whole lamp posts, the run, back to the city;
                                                    # the water, the courier, reaction time, the input buffer and the jump's squash and stretch measured on the real canvas,
-                                                   # &hero=N and its fallback, Chromium + WebKit
+                                                   # all five couriers at both sizes, choosing one by touch and by keyboard, reload, blocked storage, &hero=N and its fallback, Chromium + WebKit
 .venv/bin/python version_check.py                     # a changed film file gets a new ?v= address, unchanged ones keep theirs
 .venv/bin/python cache_check.py <old dist>            # a returning visitor: old build then this one in one browser profile, no stale film file
 .venv/bin/playwright install webkit && .venv/bin/python webkit_check.py out/webkit   # scrub + frame times in Safari's engine

@@ -205,7 +205,7 @@
   }
   const param = (k) => new URLSearchParams(location.search).get(k);
   const KIT = { clamp, lerp, rng, font, icon, loadImg, tries, spr, get C() { return C; }, get cfg() { return cfg; },
-    over: () => over, who: () => hero,
+    over: () => over, who: () => hero, get SC() { return SC; },
     // &squash=1.4: a stronger squash and stretch
     squash: () => { const q = parseFloat(param('squash')); return clamp(isFinite(q) ? q : cfg.squash.strength, 0, 2); },
     scarf: () => param('scarf') || cfg.game.scarf, tailGoal: (s) => 10 + Math.min(8, s.streak * 0.8) };
@@ -981,7 +981,7 @@
       // once per drawn frame: what moves by itself
       step(S, dt) {
         T += dt;
-        const moving = (S.still ? 0 : S.v) * PXM, cps = clamp(moving / (courMeta.anims.run.px_per_cycle || 48), 0, 2.5);
+        const moving = (S.still ? 0 : S.v) * PXM, cps = clamp(moving / ((courMeta.anims.run.px_per_cycle || 48) * (K.over() ? K.over().q : 1)), 0, 2.5); // (a bigger courier takes longer steps)
         if (S.y <= 0 && S.slide <= 0) runPh = (runPh + dt * (moving > 0 ? Math.max(1.25, cps) : 0)) % 1;
         animT += dt;
         if (beat) { beat.t = beat.t < 0 ? 0 : beat.t + dt; if (beat.t > 0.4) beat = null; } // (its clock starts on the first frame that shows it)
@@ -1460,6 +1460,18 @@
     // used on those frames (1 if not given; less for frames that are drawn squashed already). Never with reduced motion.
     const BEAT = { take: [0.75, 1.3], tau: 0.075, end: 0.22, fall: [0.85, 1.2], dive: [0.72, 1.4], land: 0.35, hold: 0.033, over: [0.94, 1.08], top: 0.11 };
     function stretch(S) {
+      const [sx, sy] = squash(S), big = K.over(), d = duck(S, boxes[frame(S)][3] * sy * (big ? big.q : 1));
+      return [sx * (1 + (1 - d) * 0.5), sy * d];
+    }
+    // a slide under a sign: whoever sits too high for it is pressed down to fit while it passes over them (the rules
+    // let every courier through at both sizes, so it must not look as if the head went into the board)
+    const UNDER = 26;
+    function duck(S, h) {
+      if (!(S.slide > 0) || S.y > 0 || h <= UNDER) return 1;
+      let u = 0; for (const e of S.ents) if (e.type === 'sign' && !e.hit) u = Math.max(u, clamp((54 - Math.abs(e.z - S.dist) * PXM) / 14, 0, 1));
+      return 1 - (1 - UNDER / h) * u;
+    }
+    function squash(S) {
       const n = pick(S)[0], A = courMeta.anims;
       if (calm || !strength || n === 'idle' || n === 'hit') return [1, 1];
       const out = (u) => 1 - (1 - u) * (1 - u), one = [1, 1]; let a = one, b = one, u = 0;
@@ -1487,7 +1499,8 @@
       const px = (x) => X0 + Math.round((x - ax) * sx), py = (y) => Y0 + Math.round((y - ay) * sy);
       const b = boxes[i], x0 = px(b[0]), y0 = py(b[1]), w = px(b[0] + b[2]) - x0, h = py(b[1] + b[3]) - y0;
       // (in the street's pixels)
-      heroNow = { x: Math.round(runX + (x0 - X0) * k), y: Math.round(fy + (y0 - Y0) * k) + camY, w: Math.round(w * k), h: Math.round(h * k), frame: i, box: b, sx, sy, px: k, own: [w, h], foot: fy + camY };
+      heroNow = { x: Math.round(runX + (x0 - X0) * k), y: Math.round(fy + (y0 - Y0) * k) + camY, w: Math.round(w * k), h: Math.round(h * k), frame: i, box: b, sx, sy, foot: fy + camY,
+        glass: big ? [(runX + big.dx) * K.SC - (X0 - x0) * big.k, (fy + camY + big.dy) * K.SC - (Y0 - y0) * big.k, w * big.k, h * big.k] : [x0 * K.SC, (y0 + camY) * K.SC, w * K.SC, h * K.SC] }; // (and in the screen's own pixels)
       const nk = courMeta.neck && courMeta.neck[i]; // a sheet without neck points has no scarf
       if (nk) scarfTail(g, px(nk[0]), py(nk[1]), S, t);
       // one copy into a box of whole pixels, no smoothing: the pixels stay hard however it is stretched
@@ -1612,7 +1625,7 @@
       const it = { label, fn, go, b, hover: false, down: false, lit: 0, flick: -1, ...o };
       if (it.say) b.setAttribute('aria-label', it.say);
       if (it.on) b.setAttribute('aria-pressed', String(it.on()));
-      b.addEventListener('click', () => { if (MN.out < 0) fn(); });
+      b.addEventListener('click', (e) => { if (MN.out < 0) { fn(); if (it.on && e.detail) goFocus(); } }); // (chosen with a finger or the mouse: Enter starts the run)
       b.addEventListener('pointerenter', () => { it.hover = true; });
       b.addEventListener('pointerleave', () => { it.hover = false; it.down = false; });
       b.addEventListener('pointerdown', () => { it.down = true; });
@@ -1622,8 +1635,9 @@
     });
     card.append(p); card.hidden = false;
     menuLayout();
-    requestAnimationFrame(() => { const b = p.querySelector('button.go'); if (b) b.focus({ preventScroll: true }); });
+    requestAnimationFrame(goFocus);
   }
+  function goFocus() { const it = MN.items.find((i) => i.go); if (it && card && !card.hidden) it.b.focus({ preventScroll: true }); }
   // the run starts: the board rides off along the wire (or, with reduced motion, is simply gone)
   function menuHide() {
     if (!MN.kind) return;
@@ -1922,6 +1936,11 @@
     // Enter and Space on a focused button press it (the game's menus); every other key stays in the game
     if (onButton && (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') && phase !== 'run') return;
     e.stopPropagation(); // the city underneath does not hear keys while the game is open
+    if (e.key === 'Tab' && phase !== 'ride' && !e.ctrlKey && !e.metaKey) { // round the game's own buttons, not out into the page it covers
+      const all = [...root.querySelectorAll('button')].filter((b) => b.offsetWidth), i = all.indexOf(document.activeElement);
+      if (all.length) { e.preventDefault(); all[i < 0 ? (e.shiftKey ? all.length - 1 : 0) : (i + (e.shiftKey ? all.length - 1 : 1)) % all.length].focus({ preventScroll: true }); }
+      return;
+    }
     if (phase === 'ride') { if (e.key !== 'Tab') { e.preventDefault(); skipRide(); } return; }
     if (e.code === 'Escape' || e.code === 'KeyP') { e.preventDefault(); if (phase === 'run') pause(); else if (phase === 'paused') resume(); else if (phase === 'title' && e.code === 'Escape') leave(); return; }
     if (e.code === 'KeyM') { C.sound.toggle(); updMute(); return; }
@@ -1930,6 +1949,7 @@
       e.preventDefault();
       const i = M.heroes.findIndex((h) => h.n === hero), n = M.heroes.length;
       if (e.code === 'ArrowLeft') choose(M.heroes[(Math.max(i, 0) + n - 1) % n].n); else if (e.code === 'ArrowRight') choose(M.heroes[(i + 1) % n].n); else resizeHero(e.code === 'ArrowUp');
+      if (onButton) { const on = document.activeElement, it = MN.items.find((q) => q.b === on); if (it && it.on) { const now = MN.items.find((q) => (it.hero ? q.hero : q.size) && q.on()); if (now) now.b.focus({ preventScroll: true }); } }
       return;
     }
     if (phase === 'title' && (e.code === 'Space' || e.code === 'Enter') && !onButton) { e.preventDefault(); start(); }
