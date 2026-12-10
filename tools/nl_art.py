@@ -13,6 +13,8 @@
   props     lamp, tram, barrier, hanging sign, spark, spout
   hero      a new runner from loose frames: `nl_art.py hero <N> <folder> [<where to>]` writes nl-hero<N>.png and .json, played
             with &hero=<N> in the address (see hero() below; not part of "all")
+  cast      the five couriers a player can choose: each packed by hero() from its frames in ai/egg/nl/heroes/<N>-<name>/,
+            and nl-cast.png, the small strip of all five running that the menu shows
   look      checks: palette membership, hard edges, lone pixels; NL_LOOK=<folder> also gets the courier's sheet at 6x
 
 The plates are pictures of pixel art, not pixel art: their "pixels" are soft blobs on a grid that drifts. `snap()`
@@ -44,7 +46,7 @@ PAL = dict(
 rgb = lambda h: tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
 COL = {k: rgb(v) for k, v in PAL.items()}
 assert len(set(PAL.values())) == 36, len(set(PAL.values()))
-# three more that only the new runners (nl-hero*.png) may use
+# three more that only the runners (nl-hero*.png) may use; each also has colours of its own (own_colours())
 HERO_COL = {k: rgb(v) for k, v in dict(green="#2ee66b", deepGreen="#128a4a", hot="#ff4b3a").items()}
 
 
@@ -77,7 +79,7 @@ def save(im, name, where=OUT, more=()):
         idx[(a[..., 3] > 127) & (a[..., 0] == c[0]) & (a[..., 1] == c[1]) & (a[..., 2] == c[2])] = i
     assert ((idx > 0) == (a[..., 3] > 127)).all(), f"{name}: a colour outside the palette"
     used = sorted(set(np.unique(idx)) | {0})
-    lut = np.zeros(64, np.uint8)
+    lut = np.zeros(256, np.uint8)
     for k, u in enumerate(used):
         lut[u] = k
     p = Image.fromarray(lut[idx], "P")
@@ -772,6 +774,7 @@ def props():
 
 # ---------- a new runner ----------
 # name, pictures wanted, milliseconds each (None: by the ground covered), loops, squash_w, what the game plays without it
+STAND = 46 # how tall a runner stands
 HERO = [("idle", 1, 250, True, 0, None), ("run", 8, None, True, None, None),
         ("jump_take", 1, 50, False, .3, "jump_rise"), ("jump_rise", 2, 80, True, .3, "run"), ("jump_apex", 2, 90, False, .3, "jump_rise"),
         ("jump_fall", 2, 80, True, .3, "jump_apex"), ("land", 3, (50, 60, 60), False, .3, "run"),
@@ -779,7 +782,29 @@ HERO = [("idle", 1, 250, True, 0, None), ("run", 8, None, True, None, None),
 NEEDED = ("idle", "run", "jump_rise", "slide")
 
 
-def hero(n, folder, where=OUT):
+def own_colours(pics, most=40):
+    """A runner's own colours: black becomes the street's ink, what is all but one of the game's colours becomes it,
+    near-twins become one, the rest stays as it was drawn. Returns {drawn: shipped}."""
+    a = np.concatenate([p[p[..., 3] > 127][:, :3] for p in pics]); c, n = np.unique(a, axis=0, return_counts=True); order = np.argsort(-n, kind="stable"); c = c[order]
+    game = np.array(list(COL.values()) + list(HERO_COL.values())); L, LG = lab(c), lab(game)
+    for tol in np.arange(3, 30, .5):
+        kept, kl, to = [], [], {}
+        for v, l in zip(c, L):
+            d = np.sqrt(((LG - l) ** 2).sum(1)); e = np.sqrt(((np.array(kl) - l) ** 2).sum(1)) if kl else np.array([99.])
+            if l[0] < 6:
+                t = COL["ink"]
+            elif e.min() <= tol:
+                t = kept[int(e.argmin())]
+            elif d.min() <= tol:
+                t = tuple(int(x) for x in game[int(d.argmin())]); kept.append(t); kl.append(LG[int(d.argmin())])
+            else:
+                t = tuple(int(x) for x in v); kept.append(t); kl.append(l)
+            to[tuple(int(x) for x in v)] = t
+        if len(set(to.values())) <= most:
+            return to
+
+
+def hero(n, folder, where=OUT, alone=True):
     """Loose frames to a sheet the game runs. folder: transparent PNGs, the figure facing right, of any size, named
     <animation>_<number>.png (run_0.png) or <animation>/<anything>.png in order; and, if wanted, hero.json:
 
@@ -787,7 +812,8 @@ def hero(n, folder, where=OUT):
        "run": {"px_per_cycle": 48},
        "points": {"back": {"run": [30, 28], "run_3": [31, 27]}},       in the picture's own pixels; an animation, or one frame
        "shift": {"jump_apex": [0, -4]},                                move frames by hand, right and down
-       "colours": ["white", "ink", "green"],                           the only ones allowed (default: the 36 and the three)
+       "colours": ["white", "ink", "green"],                           the only ones allowed; "game": the 36 and the three
+                                                                       (default "own": as drawn, at most 40, see own_colours())
        "canal": ["green", "deepGreen"]}                                its two colours in the canal (default: its own two brightest)
 
     Nothing is ever resized. Each frame is padded or cropped to 64x64 by the feet: its lowest pixel stands on row 57
@@ -816,9 +842,19 @@ def hero(n, folder, where=OUT):
     mass = lambda a: float(np.nonzero(a[..., 3] > 127)[1].mean())
     X, G = ANCHOR; st = found["idle"][0]; x0, y0, x1, y1 = box(st); stand = y1 - y0
     soles = np.nonzero((st[y1 - 3:y1, :, 3] > 127).any(0))[0]; sx = round(X - (soles[0] + soles[-1] + 1) / 2); lean = mass(st) + sx
-    if not 38 <= stand <= 42:
-        warn(f"the standing figure is {stand} px tall, the street is drawn for 40: ask for it again, do not scale it")
-    names = opt.get("colours") or list(COL) + list(HERO_COL)
+    if abs(stand - STAND) > 2:
+        warn(f"the standing figure is {stand} px tall, not {STAND}: ask for it again, do not scale it")
+    names = opt.get("colours", "own"); own = own_colours([f for fr in found.values() for f in fr]) if names == "own" else None
+    if names == "game":
+        names = list(COL) + list(HERO_COL)
+
+    def paint(c):
+        if own is None:
+            return to_pal(c, names)
+        o = np.zeros_like(c); ys, xs = np.nonzero(c[..., 3] > 127)
+        for y, x in zip(ys, xs):
+            o[y, x] = (*own[tuple(int(v) for v in c[y, x, :3])], 255)
+        return o
     cells, order, anims, at, tall = [], [], {}, {}, {}
     for a, want, ms, loop, sw, _ in HERO:
         if a not in found:
@@ -837,7 +873,7 @@ def hero(n, folder, where=OUT):
             cut = int((f[..., 3] > 127).sum() - (c[..., 3] > 127).sum())
             if cut:
                 warn(f"{key}: {cut} pixels lie outside the 64x64 cell and are cut off (move it with \"shift\")")
-            ids.append(len(cells)); at[key] = (dx, dy); order.append(key); cells.append(to_pal(c, names)); tall[key] = (b[3] - b[1], b[2] - b[0])
+            ids.append(len(cells)); at[key] = (dx, dy); order.append(key); cells.append(paint(c)); tall[key] = (b[3] - b[1], b[2] - b[0])
         A = {"frames": ids}
         if a == "run":
             A.update(per="ground", px_per_cycle=48)
@@ -853,7 +889,7 @@ def hero(n, folder, where=OUT):
     cols = 7; sheet = np.zeros((CELL * math.ceil(len(cells) / cols), CELL * cols, 4), np.uint8)
     for i, c in enumerate(cells):
         sheet[i // cols * CELL:i // cols * CELL + CELL, i % cols * CELL:i % cols * CELL + CELL] = c
-    both = {**COL, **HERO_COL}; on = sheet[sheet[..., 3] > 0][:, :3]; count = {k: int((on == v).all(1).sum()) for k, v in both.items()}
+    both = {**COL, **HERO_COL}; on = sheet[sheet[..., 3] > 0][:, :3]; both.update({"#%02x%02x%02x" % tuple(int(x) for x in v): tuple(int(x) for x in v) for v in np.unique(on, axis=0) if tuple(int(x) for x in v) not in both.values()}); count = {k: int((on == v).all(1).sum()) for k, v in both.items()}
     count = {k: v for k, v in sorted(count.items(), key=lambda q: -q[1]) if v}
     bright = [k for k in sorted(count, key=lambda k: -count[k] * (max(both[k]) - min(both[k])) ** 2) if k != "skin"][:2]; canal = (opt.get("canal") or bright * 2)[:2]
     hx = lambda k: "#%02x%02x%02x" % both[k]
@@ -863,8 +899,9 @@ def hero(n, folder, where=OUT):
         meta[name] = [None if q is None else [int(q[0] + at[k][0]), int(q[1] + at[k][1])] for k, q in zip(order, got)]
         if None in got:
             warn(f"point {name}: none for {', '.join(k for k, q in zip(order, got) if q is None)}")
-    save(sheet, f"nl-hero{n}.png", where, HERO_COL.values())
-    (where / f"nl-hero{n}.json").write_text(json.dumps(meta, separators=(",", ":")) + "\n")
+    save(sheet, f"nl-hero{n}.png", where, [v for k, v in both.items() if k not in COL])
+    if alone:
+        (where / f"nl-hero{n}.json").write_text(json.dumps(meta, separators=(",", ":")) + "\n")
     print("  cells: " + ", ".join(f"{i} {k}" for i, k in enumerate(order)))
     print("  colours: " + ", ".join(f"{k} {100 * v / len(on):.0f}%" for k, v in count.items()))
     for a, want, _, _, _, stand_in in HERO:
@@ -880,12 +917,30 @@ def hero(n, folder, where=OUT):
         for y in range(G * 6, bg.shape[0], CELL * 6): # the ground line
             bg[y] = COL["danger"]
         Image.fromarray(bg).save(d / f"sheet-hero-{n}-x6.png")
+    return meta, cells, {hx(k) for k in count}
+
+
+def cast():
+    """The couriers to choose from. Their JSON goes into nl-props.json (which is fetched anyway: no request more), the colours
+    each may use into ai/egg/nl/heroes/colours.json (tools/egg_check.py), and all of them running, small, into nl-cast.png."""
+    metas, colours, rows = {}, {}, []; w = 38
+    for d in sorted((SRC / "heroes").iterdir()):
+        if not d.is_dir():
+            continue
+        n, name = d.name.split("-", 1); print(f" {n} {name}"); m, cells, used = hero(n, d, alone=False); m["name"] = name.capitalize(); metas[n] = m; colours[n] = sorted(used)
+        run = [cells[i] for i in m["anims"]["run"]["frames"]]; on = np.any([c[..., 3] > 0 for c in run], axis=0); xs, ys = np.nonzero(on.any(0))[0], np.nonzero(on.any(1))[0]
+        x = max(0, (xs[0] + xs[-1] + 1 - w) // 2); rows.append(np.concatenate([c[ANCHOR[1] - 48:ANCHOR[1], x:x + w] for c in run], axis=1))
+    strip = np.concatenate(rows); every = {tuple(int(v) for v in c) for c in np.unique(strip[strip[..., 3] > 0][:, :3], axis=0)}
+    save(strip, "nl-cast.png", more=sorted(every - set(COL.values())))
+    META["heroes"] = metas; META["cast"] = [w, 48, 8]
+    (SRC / "heroes" / "colours.json").write_text(json.dumps(colours, indent=1) + "\n")
 
 
 def look():
     """Checks on what ships: only palette colours, hard edges, few lone pixels; with NL_LOOK=<folder> also the courier at 6x on the lane."""
     for p in sorted(OUT.glob("nl-*.png")):
-        pal = set(COL.values()) | (set(HERO_COL.values()) if p.name.startswith("nl-hero") else set())
+        own = json.loads((SRC / "heroes" / "colours.json").read_text()) if (SRC / "heroes" / "colours.json").exists() else {}; k = re.sub(r"\D", "", p.stem)
+        pal = set(COL.values()) | {rgb(c) for h, cs in own.items() if h == k or p.stem == "nl-cast" for c in cs}
         a = np.asarray(Image.open(p).convert("RGBA")); on = a[..., 3] > 0; used = {tuple(int(v) for v in c) for c in np.unique(a[on][:, :3], axis=0)}
         assert used <= pal and set(np.unique(a[..., 3])) <= {0, 255}, p.name
         same = np.zeros(on.shape, bool); k = a.astype(np.int64); key = k[..., 0] * 65536 + k[..., 1] * 256 + k[..., 2] + np.where(on, 0, 1 << 25)
@@ -906,7 +961,7 @@ def write_meta():
     old.update(META); p.write_text(json.dumps(old, separators=(",", ":"), sort_keys=True) + "\n"); print("  nl-props.json", p.stat().st_size, "B")
 
 
-STEPS = ["palette", "shops", "back", "ground", "courier", "props", "look"]
+STEPS = ["palette", "shops", "back", "ground", "courier", "props", "cast", "look"]
 if __name__ == "__main__":
     if sys.argv[1:2] == ["hero"]:
         if not (4 <= len(sys.argv) <= 5 and re.fullmatch(r"[1-9]\d?", sys.argv[2])):

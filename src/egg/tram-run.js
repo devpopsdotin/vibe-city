@@ -36,6 +36,11 @@
   const readBest = () => { try { return +localStorage.getItem(BEST_KEY) || 0; } catch (e) { return 0; } };
   const writeBest = (v) => { try { localStorage.setItem(BEST_KEY, String(v)); } catch (e) { /* private mode */ } };
 
+  // the player's choices (courier, size), kept for next time; where storage is blocked, for this visit
+  const kept = {};
+  const recall = (k) => { try { const v = localStorage.getItem('vc-tram-' + k); if (v != null) return v; } catch (e) { /* private mode */ } return kept[k] || null; };
+  const keep = (k, v) => { kept[k] = String(v); try { localStorage.setItem('vc-tram-' + k, String(v)); } catch (e) { /* private mode */ } };
+
   // ---------- defaults (egg.json overrides) ----------
   const DEF = {
     transition: { still: 'interior.webp', clip: null, seconds: 3.6, focus: [0.5, 0.55], push: 1.14 },
@@ -116,6 +121,8 @@
 .trun { position: fixed; inset: 0; z-index: 70; background: #07060d; color: #f2f0f7; overflow: hidden; touch-action: none;
   -webkit-user-select: none; user-select: none; font: 15px/1.4 "JetBrains Mono", ui-monospace, monospace; }
 .trun canvas.tr-game { position: absolute; top: 0; left: 0; display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+.trun canvas.tr-over { position: absolute; top: 0; left: 0; display: block; pointer-events: none; image-rendering: pixelated; image-rendering: crisp-edges; }
+.trun canvas.tr-over[hidden] { display: none; }
 .trun img.tr-px, .trun canvas.tr-px { image-rendering: pixelated; image-rendering: crisp-edges; display: block; }
 .tr-ride { position: absolute; inset: 0; z-index: 5; overflow: hidden; background: #07060d; transition: opacity .45s ease; }
 .tr-ride.out { opacity: 0; pointer-events: none; }
@@ -156,10 +163,13 @@
 @media (prefers-reduced-motion: reduce) { .tr-ride .tr-pic { animation: none; } }
 `;
 
+  const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   const TramRun = {};
   let C = null; // ctx from 12-egg.js
   let root, cv, g, hud, card, sr, cfg;
   let W = 0, H = 0, SC = 1, DPR = 1; // logical canvas size, whole-number scale in device pixels
+  let hero = 1, big = false; // the player's courier (a number in px/nl-props.json "heroes") and size
+  let over = null; // the bigger courier's two extra canvases (see setSize), while that size is on
   let raf = 0, last = 0, fpsT = 0, fpsN = 0, fps = 0, frameMs = [], overT = 0;
   let phase = 'ride'; // ride | title | run | paused | over | leaving
   let resolveOpen = null;
@@ -195,8 +205,8 @@
   }
   const param = (k) => new URLSearchParams(location.search).get(k);
   const KIT = { clamp, lerp, rng, font, icon, loadImg, tries, spr, get C() { return C; }, get cfg() { return cfg; },
-    // &hero=N in the address: px/nl-hero<N>.png and .json instead of the courier; &squash=1.4: a stronger squash and stretch
-    hero: () => { const n = param('hero'); return /^[1-9]\d?$/.test(n || '') ? +n : 0; },
+    over: () => over, who: () => hero,
+    // &squash=1.4: a stronger squash and stretch
     squash: () => { const q = parseFloat(param('squash')); return clamp(isFinite(q) ? q : cfg.squash.strength, 0, 2); },
     scarf: () => param('scarf') || cfg.game.scarf, tailGoal: (s) => 10 + Math.min(8, s.streak * 0.8) };
 
@@ -366,16 +376,44 @@
     cv.style.width = cssW + 'px'; cv.style.height = cssH + 'px';
     cv.style.left = Math.round((vw - cssW) / 2) + 'px';
     g.imageSmoothingEnabled = false;
+    sizeLayers();
     if (safeEl) { const q = getComputedStyle(safeEl), n = (v) => Math.ceil(((parseFloat(v) || 0) * DPR) / SC); safe = { t: n(q.paddingTop), l: n(q.paddingLeft), b: n(q.paddingBottom) }; }
     if (M) M.resize(W, H, { portrait, safeB: safe.b });
     if (M && MN.kind) menuLayout();
+  }
+
+  // ---------- the bigger courier ----------
+  // Normal: the courier is drawn into the street's own canvas. Bigger: the same frames with pixels a third larger (4 CSS
+  // pixels for the street's 3 on a phone), still whole device pixels: on a small canvas of their own over the street,
+  // and what is in front of the courier (spray, near rain, score, menus) on a third one over that. The road, the
+  // bodies that collide and every rule are the same at both sizes.
+  const HW = 128, HH = 112, HX = 60, HY = 92; // the courier's canvas, and the place of the feet on it
+  function sizeLayers() {
+    if (!over) return;
+    const k = Math.max(SC + 1, Math.round(SC * 4 / 3));
+    over.q = k / SC; over.k = k;
+    over.fc.width = W; over.fc.height = H; Object.assign(over.fc.style, { width: cv.style.width, height: cv.style.height, left: cv.style.left });
+    Object.assign(over.hc.style, { width: (HW * k) / DPR + 'px', height: (HH * k) / DPR + 'px', left: cv.style.left });
+    over.g.imageSmoothingEnabled = over.f.imageSmoothingEnabled = false;
+  }
+  function setSize(b) {
+    big = !!b;
+    if (big && !over) {
+      const hc = el('canvas', 'tr-over tr-hero'), fc = el('canvas', 'tr-over tr-front'); hc.width = HW; hc.height = HH; hc.setAttribute('aria-hidden', 'true'); fc.setAttribute('aria-hidden', 'true');
+      cv.after(hc, fc);
+      over = { hc, fc, g: hc.getContext('2d'), f: fc.getContext('2d'), x: HX, y: HY, dx: 0, dy: 0, q: 1, k: 1,
+        clear() { this.g.clearRect(0, 0, HW, HH); },
+        // the feet to this pixel of the street
+        at(x, y) { this.hc.style.transform = `translate(${((x + this.dx) * SC - HX * this.k) / DPR}px, ${((y + this.dy) * SC - HY * this.k) / DPR}px)`; } };
+      sizeLayers();
+    } else if (!big && over) { over.hc.remove(); over.fc.remove(); over = null; }
   }
 
   // ---------- HUD, drawn on the canvas in the pixel fonts ----------
   // light shapes with a dark edge, straight on the picture: the score, the hearts, the sparks
   function edged(draw) { for (const [x, y] of [[-1, 0], [1, 0], [0, -1], [0, 1], [1, 1]]) draw(x, y, PAL.ink); draw(0, 0, null); }
   const hudAt = () => ({ x: Math.max(6, safe.l + 3), y: Math.max(6, Math.ceil(10 * DPR / SC)) + safe.t }); // clear of the notch
-  function drawHud() {
+  function drawHud(g) {
     const { x, y } = hudAt(), y2 = y + 11;
     edged((dx, dy, c) => font.big(g, String(S.score).padStart(5, '0'), x + dx, y + dy, c || PAL.white));
     for (let i = 0; i < cfg.game.hearts; i++) {
@@ -394,15 +432,18 @@
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.imageSmoothingEnabled = false;
     // the shake after a hit: a kick that rings down (reduced motion never shakes)
+    let dx = 0, dy = 0;
     if (S.shake > 0 && !C.reduceMotion) {
       const u = S.shake / S.shakeT, a = S.hard * (S.hard > 1 ? u * u : 1);
-      g.translate(Math.round(a * Math.cos(S.t * 85)), Math.round(a * 0.6 * Math.sin(S.t * 67)));
+      dx = Math.round(a * Math.cos(S.t * 85)); dy = Math.round(a * 0.6 * Math.sin(S.t * 67)); g.translate(dx, dy);
     }
+    const top = over ? over.f : g; // what is in front of the courier
+    if (over) { over.dx = dx; over.dy = dy; top.setTransform(1, 0, 0, 1, 0, 0); top.clearRect(0, 0, W, H); top.translate(dx, dy); }
     M.render(g, S, dt, phase);
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    M.fx.drawScreen(g);
-    menuDraw(g, rdt == null ? dt : rdt);
-    if (phase === 'run' || phase === 'paused' || (phase === 'over' && !S.attract)) drawHud();
+    top.setTransform(1, 0, 0, 1, 0, 0);
+    M.fx.drawScreen(top);
+    menuDraw(top, rdt == null ? dt : rdt);
+    if (phase === 'run' || phase === 'paused' || (phase === 'over' && !S.attract)) drawHud(top);
   }
 
   // ---------- pixel effects: what the runner does, and what happens to them, gets a pixel reaction ----------
@@ -866,7 +907,7 @@
     let yPave = 0, yTrack = 0, yLane = 0, yWall = 0, yCanal = 0, G = 0, rowsTrack = 12, rowsLane = 30, rowsWall = 16, depth = 14, camY = 0;
     let at, meta, shopsImg, backImg, groundImg, cour, courMeta, whiteC, redC, boxes = [];
     let seq = [], seqW = 1, names = [], T = 0, lastD = 0, pads = [], lastJ = 0, lastS = 0, tram = null, tramWait = 8, tramCue = false, safeB = 0;
-    let lampImg, lampRefl, columns = {}, sky = null, clouds = [], rainN = [], rainF = [], tail = [], runPh = 0, animT = 0, animN = '', stepped = 0, lit = [], scarf = 'b', tailLen = 10, beat = null, strength = 1, cam = 0;
+    let lampImg, lampRefl, columns = {}, sky = null, clouds = [], rainN = [], rainF = [], tail = [], runPh = 0, animT = 0, animN = '', stepped = 0, lit = [], scarf = 'b', tailLen = 10, beat = null, strength = 1, cam = 0, who = 0, asked = 0, sheet = null;
     const press = { jump: 0, slide: 0 };
     const fx = makeFx(K, calm);
     const hue = { cyan: [P.cyan, P.canal4], pink: [P.pink, P.mauve1], gold: [P.gold, P.amber] };
@@ -877,19 +918,31 @@
       fx,
       async load() {
         const base = K.C.base, get = (n) => fetch(base + n).then((r) => { if (!r.ok) throw Object.assign(new Error('egg ' + n), { gone: r.status === 404 }); return r.json(); });
-        const json = (n) => K.tries(() => get(n)), sheet = (n) => Promise.all([json(n + '.json'), K.loadImg(n + '.png')]);
-        // the runner: the courier, or the hero asked for in the address. One whose files are not there, or do not fit
-        // together, is the courier again: the game always has somebody to run.
-        const runner = () => (K.hero() ? sheet('px/nl-hero' + K.hero()).then((r) => { fits(...r); return r; }).catch(() => sheet('px/nl-courier')) : sheet('px/nl-courier'));
+        const json = (n) => K.tries(() => get(n)), props = json('px/nl-props.json');
+        // a courier: the frames and what the game needs to know about them, which for the five to choose from is in
+        // nl-props.json, for another one tried with &hero=N in nl-hero<N>.json. 0 is the red one of before, who only
+        // runs when a file is lost or does not fit together: the game always has somebody to run.
+        sheet = async (n) => {
+          const f = n ? 'px/nl-hero' + n : 'px/nl-courier', r = await Promise.all([n ? props.then((m) => m.heroes[n] || json(f + '.json')) : json(f + '.json'), K.loadImg(f + '.png')]);
+          fits(...r); return r;
+        };
         let propsImg;
-        [meta, propsImg, shopsImg, backImg, groundImg, [courMeta, cour]] = await Promise.all([json('px/nl-props.json'),
-          K.loadImg('px/nl-props.png'), K.loadImg('px/nl-shops.png'), K.loadImg('px/nl-back.png'), K.loadImg('px/nl-ground.png'), runner()]);
+        [meta, propsImg, shopsImg, backImg, groundImg, scene.cast] = await Promise.all([props,
+          K.loadImg('px/nl-props.png'), K.loadImg('px/nl-shops.png'), K.loadImg('px/nl-back.png'), K.loadImg('px/nl-ground.png'), K.loadImg('px/nl-cast.png').catch(() => null), scene.wear(K.who())]);
+        scene.heroes = Object.entries(meta.heroes).map(([n, h]) => ({ n: +n, name: h.name })); scene.castCell = meta.cast;
         at = { img: propsImg, rects: {} };
         for (const k in meta.props) at.rects[k] = meta.props[k].rects.map((r) => [...r, ...meta.props[k].anchor]);
         names = (K.C.signs || []).filter((s) => s && s.name).map((s) => String(s.name));
         scarf = K.scarf(); strength = K.squash();
-        bakeCourier(); bakeLamp(); bakeColumns(); buildStreet();
+        bakeLamp(); bakeColumns(); buildStreet();
       },
+      // dress the runner as courier n (the last one asked for wins)
+      async wear(n) {
+        const my = ++asked; let r;
+        try { r = await sheet(n); } catch (e) { n = 0; r = await sheet(0); }
+        if (my === asked) { [courMeta, cour] = r; who = n; bakeCourier(); }
+      },
+      who: () => who,
       resize(w, h, o) {
         W = w; H = h; portrait = o.portrait; close = !portrait && h < 270; safeB = o.safeB || 0;
         // bands from the bottom up (art rows)
@@ -1019,12 +1072,15 @@
           if (e.type === 'barrier') drawBarrier(g, e, x, S, t);
           else if (e.type === 'spark') spr(g, at, 'spark', calm ? 0 : Math.floor(T * 9 + e.ph) % 4, x, G - e.h);
         }
-        if (!(S.invuln > 0 && S.hitT <= 0 && !calm && Math.floor(S.t * 12) % 2)) courier(g, S, phase, t);
-        if (S.skim && !calm) fan(g, t);
-        fx.draw(g);
-        drops(g, rainN, dt, 1, P.slate6, H, lit);
-        g.restore();
-        if (pads.length) deck(g, phase);
+        const big = K.over();
+        if (!(S.invuln > 0 && S.hitT <= 0 && !calm && Math.floor(S.t * 12) % 2)) courier(g, S, phase, t, big); else if (big) big.clear();
+        let top = g; // in front of the courier
+        if (big) { g.restore(); top = big.f; top.save(); top.translate(0, camY); }
+        if (S.skim && !calm) fan(top, t);
+        fx.draw(top);
+        drops(top, rainN, dt, 1, P.slate6, H, lit);
+        top.restore();
+        if (pads.length) deck(top, phase);
       },
       // the lamps on screen: lantern, and the row their foot stands on (tools/egg_check.py)
       lamps: () => lit.map((L) => ({ x: L.x, head: L.y + camY, foot: yLane + 1 + camY })),
@@ -1322,7 +1378,7 @@
       for (const s of S.ents) if (s.type === 'sign') { const sx = runX + Math.round(s.z * PXM) - cam, cx = sx - x + 3; if (cx < -14 || cx > e.w + 16) continue; for (let j = 0; j < 6; j++) { const ww = j < 3 ? 30 : j === 3 ? 26 : 16, px = cx - (ww >> 1) + wave(j + 3, t), k = inWater(j + 3, px, ww); if (k) rect(q, j === 1 ? P.slate4 : P.cyan, k[0], j + 4, k[1], 1); } if (cx > 12 && cx < e.w - 8) mir.push({ kind: 'sign', x: sx }); }
       // the courier, under their own feet
       const cr = runX - x + 3;
-      if (cr > -20 && cr < e.w + 26 && S.hitT <= 0) { const f = frame(S), sink = 5 + Math.round(S.y * YPX * 0.14); const [cw] = courMeta.cell, ax = courMeta.anchor[0], [sx, sy] = stretch(S), mw = Math.round(cw * sx), mh = Math.round(12 * sy); let im = redC, ix = f * cw; if (mw !== cw || mh !== 12) { const m = mirC.getContext('2d'); mirC.width = mw; mirC.height = mh; m.imageSmoothingEnabled = false; m.drawImage(redC, ix, 0, cw, 12, 0, 0, mw, mh); im = mirC; ix = 0; } /* it squashes along */ for (let j = 0; j < mh; j++) { const jj = sink + 1 + j; if (jj > D - 2) break; const px = cr - Math.round(ax * sx) + wave(jj, t), k = inWater(jj, px, mw); if (k) q.drawImage(im, ix + k[0] - px, j, k[1], 1, k[0], jj + 1, k[1], 1); } if (cr > 6 && cr < e.w - 6) mir.push({ kind: 'courier', x: runX }); }
+      if (cr > -20 && cr < e.w + 26 && S.hitT <= 0) { const f = frame(S), sink = 5 + Math.round(S.y * YPX * 0.14); const [cw] = courMeta.cell, ax = courMeta.anchor[0], [sx0, sy0] = stretch(S), big = K.over(), sx = sx0 * (big ? big.q : 1), sy = sy0 * (big ? big.q : 1), mw = Math.round(cw * sx), mh = Math.round(12 * sy); let im = redC, ix = f * cw; if (mw !== cw || mh !== 12) { const m = mirC.getContext('2d'); mirC.width = mw; mirC.height = mh; m.imageSmoothingEnabled = false; m.drawImage(redC, ix, 0, cw, 12, 0, 0, mw, mh); im = mirC; ix = 0; } /* it squashes along */ for (let j = 0; j < mh; j++) { const jj = sink + 1 + j; if (jj > D - 2) break; const px = cr - Math.round(ax * sx) + wave(jj, t), k = inWater(jj, px, mw); if (k) q.drawImage(im, ix + k[0] - px, j, k[1], 1, k[0], jj + 1, k[1], 1); } if (cr > 6 && cr < e.w - 6) mir.push({ kind: 'courier', x: runX }); }
       if (!calm) {
         // a shine sweeps it twice: as it comes into view, and just before the courier reaches it
         const right = x + e.w * 0.5 < W, eta = (x - runX) / (S.speed * PXM);
@@ -1421,14 +1477,17 @@
     const mirC = mk(1, 1);
     let heroNow = null;
     const heroBox = () => heroNow;
-    function courier(g, S, phase, t) {
+    function courier(street, S, phase, t, big) { // big: the bigger courier's canvases (setSize)
       const i = frame(S), [cw, ch] = courMeta.cell, [ax, ay] = courMeta.anchor, cols = courMeta.cols, fy = G - Math.round(S.y * YPX), [sx, sy] = stretch(S);
-      const sh = S.y > 0 ? 8 - Math.min(5, Math.round(S.y * 3)) : Math.round(8 * sx);
-      if (!S.water) rect(g, P.slate1, runX - sh, G, 2 * sh, 1);
+      const k = big ? big.q : 1, g = big ? big.g : street, X0 = big ? big.x : runX, Y0 = big ? big.y : fy;
+      const sh = Math.round((S.y > 0 ? 8 - Math.min(5, Math.round(S.y * 3)) : 8 * sx) * k);
+      if (!S.water) rect(street, P.slate1, runX - sh, G, 2 * sh, 1);
+      if (big) { big.clear(); big.at(runX, fy + camY); }
       // a point of the cell, on the canvas: whole pixels, scaled round the feet (everything that hangs on the figure uses it)
-      const px = (x) => runX + Math.round((x - ax) * sx), py = (y) => fy + Math.round((y - ay) * sy);
+      const px = (x) => X0 + Math.round((x - ax) * sx), py = (y) => Y0 + Math.round((y - ay) * sy);
       const b = boxes[i], x0 = px(b[0]), y0 = py(b[1]), w = px(b[0] + b[2]) - x0, h = py(b[1] + b[3]) - y0;
-      heroNow = { x: x0, y: y0 + camY, w, h, frame: i, box: b, sx, sy, foot: fy + camY };
+      // (in the street's pixels)
+      heroNow = { x: Math.round(runX + (x0 - X0) * k), y: Math.round(fy + (y0 - Y0) * k) + camY, w: Math.round(w * k), h: Math.round(h * k), frame: i, box: b, sx, sy, px: k, own: [w, h], foot: fy + camY };
       const nk = courMeta.neck && courMeta.neck[i]; // a sheet without neck points has no scarf
       if (nk) scarfTail(g, px(nk[0]), py(nk[1]), S, t);
       // one copy into a box of whole pixels, no smoothing: the pixels stay hard however it is stretched
@@ -1504,7 +1563,6 @@
   }
 
   // ---------- DOM ----------
-  const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
   let muteB, pauseB;
   function buildDom() {
     if (!document.getElementById('tr-css')) { const st = el('style'); st.id = 'tr-css'; st.textContent = CSS; document.head.appendChild(st); }
@@ -1536,6 +1594,8 @@
   // the drawn ones (transparent), so the keyboard, screen readers and taps work as before. On a portrait phone the
   // board hangs over the shops, above the street, so the courier and the water under it and the JUMP and SLIDE pads stay in view (lit:
   // JUMP starts the run). Reduced motion: the board is just there, nothing rides, sways, sparks or flickers.
+  // The start menu has no plate: under its board hangs a strip of tram windows, a courier running in each. The one
+  // chosen has the light on (and stands on the street below, at the size chosen). Arrow keys change them too.
   const MN = { kind: null, t: 0, out: -1, roll: 1, prev: null, lines: null, items: [], lay: null, sparked: false };
   const ease3 = (u) => 1 - Math.pow(1 - u, 3);
   function menuShow(kind, lines, items) {
@@ -1547,9 +1607,11 @@
     const p = el('div', 'tr-panel'); p.setAttribute('role', 'group'); p.setAttribute('aria-label', lines.big);
     const h = el('h2', 'tr-sr', lines.big), d = el('p', 'tr-sr', lines.say || '');
     p.append(h, d);
-    MN.items = items.map(([label, fn, go]) => {
+    MN.items = items.map(([label, fn, go, o]) => {
       const b = el('button', 'tr-btn' + (go ? ' go' : ''), label); b.type = 'button';
-      const it = { label, fn, go, b, hover: false, down: false, lit: 0, flick: -1 };
+      const it = { label, fn, go, b, hover: false, down: false, lit: 0, flick: -1, ...o };
+      if (it.say) b.setAttribute('aria-label', it.say);
+      if (it.on) b.setAttribute('aria-pressed', String(it.on()));
       b.addEventListener('click', () => { if (MN.out < 0) fn(); });
       b.addEventListener('pointerenter', () => { it.hover = true; });
       b.addEventListener('pointerleave', () => { it.hover = false; it.down = false; });
@@ -1560,7 +1622,7 @@
     });
     card.append(p); card.hidden = false;
     menuLayout();
-    requestAnimationFrame(() => { const b = p.querySelector('button'); if (b) b.focus({ preventScroll: true }); });
+    requestAnimationFrame(() => { const b = p.querySelector('button.go'); if (b) b.focus({ preventScroll: true }); });
   }
   // the run starts: the board rides off along the wire (or, with reduced motion, is simply gone)
   function menuHide() {
@@ -1572,6 +1634,7 @@
   // where everything goes, in logical pixels; the transparent buttons are laid over the drawn ones
   function menuLayout() {
     if (!MN.kind || !M) return;
+    if (MN.kind === 'title') { titleLayout(); return; }
     const L = M.layout(), touch = matchMedia('(pointer: coarse)').matches;
     const bw = Math.min(W - 12, 236), bx = Math.round((W - bw) / 2), bh = 44, slim = W < 200, drop = H < 270 ? 10 : 14;
     const minH = touch ? Math.ceil((44 * DPR) / SC) : 0; // a thumb-sized target on touch screens
@@ -1596,9 +1659,51 @@
       y += h + 4;
     }
     MN.lay = { bx, by, bw, bh, wireY, plateY: by + bh + 5, btn: rows };
-    // the real buttons, over the drawn ones (CSS pixels)
+    overlay(rows);
+  }
+  // the real buttons, over the drawn ones (CSS pixels)
+  function overlay(rows) {
     const k = SC / DPR, left = parseFloat(cv.style.left) || 0;
     for (const b of rows) Object.assign(b.it.b.style, { left: left + b.x * k + 'px', top: b.y * k + 'px', width: b.w * k + 'px', height: b.h * k + 'px' });
+  }
+  // The start menu: board, the couriers' windows, size, Start. One under the other on a phone; on a wide screen the
+  // buttons stand beside the windows. All of it above the street, so the courier chosen is seen on it.
+  const BAND = 12, PANE = 48, SILL = 11; // the strip: a lintel with words, the windows, a sill with the name
+  function titleLayout() {
+    const L = M.layout(), minH = matchMedia('(pointer: coarse)').matches ? Math.ceil((44 * DPR) / SC) : 0, room = L.street - 2;
+    const cast = MN.items.filter((i) => i.hero), sizes = MN.items.filter((i) => i.size), go = MN.items.find((i) => i.go), back = MN.items.find((i) => i.short);
+    const n = cast.length, wide = W >= 330, ww = Math.min(34, Math.floor((W - 8) / n)), sw = n * ww + 6, sh = BAND + PANE + SILL;
+    const bt = (it, label, pad, h) => ({ it, label, w: font.wide(label) + pad, h: Math.max(h, minH) });
+    let rows, colW = 0, plate = null;
+    if (wide) {
+      const free = W - 12 - sw - 6, long = font.wide(back.label) + 12 + font.wide(go.label) + 28 + 4 <= free;
+      rows = [sizes.map((i) => bt(i, i.label, 18, 17)), [bt(back, long ? back.label : back.short, 12, 19), bt(go, go.label, 28, 19)]];
+      colW = Math.max(...rows.map((r) => r.reduce((a, b) => a + b.w, 4 * (r.length - 1))));
+      for (const row of rows) { const last = row[row.length - 1]; const sum = row.reduce((a, b) => a + b.w, 4 * (row.length - 1)), more = colW - sum; if (row.length === 2 && row[0].it.size) { row[0].w += more >> 1; last.w += more - (more >> 1); } else last.w += more; }
+    } else {
+      rows = [sizes.map((i) => bt(i, i.label, 12, 15)), [bt(back, back.short, 12, 19), bt(go, go.label, 26, 19)]];
+      const all = rows.flat(), sum = all.reduce((a, b) => a + b.w, 4 * (all.length - 1));
+      if (sum <= W - 8) { for (const b of all) b.h = Math.max(19, minH); rows = [all]; }
+    }
+    const rowH = (r) => Math.max(...r.map((b) => b.h)), stack = rows.reduce((a, r) => a + rowH(r) + 3, -3);
+    const drop = wide ? 6 : 8, gap = wide ? 1 : 3, under = wide ? Math.max(sh, stack) : sh + 3 + stack;
+    let bh = 36; if (drop + bh + gap + under + 2 + safe.t > room) bh = 26; // (a low screen: the board says only the name)
+    const total = drop + bh + gap + under, y0 = Math.max(2, Math.min(Math.max(3 + safe.t, Math.round((room - total) * (wide ? 0.2 : 0.6))), room - total));
+    const all = wide ? sw + 6 + colW : sw, left = Math.round((W - all) / 2), bw = wide ? all : W - 12, bx = wide ? left : 6, by = y0 + drop;
+    const sx = left, sy = by + bh + gap, out = [];
+    cast.forEach((it, i) => out.push({ it, label: it.label, x: sx + 3 + i * ww, y: sy + BAND, w: ww, h: PANE }));
+    let y = wide ? sy + sh - stack : sy + sh + 3;
+    if (wide && sh - stack >= 25) plate = { x: sx + sw + 6, y: sy, w: colW, h: sh - stack - 3 };
+    for (const r of rows) {
+      const h = rowH(r), w = r.reduce((a, b) => a + b.w, 4 * (r.length - 1));
+      // on a phone the last row keeps to the right: under its left end stands the courier
+      let x = wide ? sx + sw + 6 : rows.length > 1 && r === rows[1] ? W - 5 - w : r[0].it.size && rows.length > 1 ? W - 5 - w : Math.round((W - w) / 2);
+      if (!wide && rows.length > 1 && r[0].it.size) out.sizeAt = [Math.max(6, x - 8 - font.width('SIZE')), y + ((h - 5) >> 1)];
+      for (const b of r) { b.x = x; b.y = y; b.h = h; x += b.w + 4; out.push(b); }
+      y += h + 3;
+    }
+    MN.lay = { bx, by, bw, bh, wireY: y0 + 2, plateY: 0, btn: out, strip: { x: sx, y: sy, w: sw, h: sh, ww }, plate, sizeAt: out.sizeAt };
+    overlay(out);
   }
   // the dot-matrix: every lit pixel of the 5 px font becomes a 2x2 dot with a hot corner
   function dots(g2, s, x, y, P) {
@@ -1622,6 +1727,10 @@
     const u = clamp(MN.t / 0.55, 0, 1), inX = calm ? 0 : Math.round((1 - ease3(u)) * (W * 0.9) + Math.sin(Math.min(1, Math.max(0, (MN.t - 0.45) / 0.5)) * Math.PI) * -3);
     let ox = inX;
     if (MN.out >= 0) { MN.out += rdt; ox = -Math.round(Math.pow(Math.min(1, MN.out / 0.4), 2) * W); if (MN.out > 0.4) { MN.kind = null; MN.out = -1; return; } }
+    // the start board's small line changes now and then, like a real blind: what to know before the first run
+    const ks = MN.lines.kicks;
+    if (ks && MN.out < 0 && MN.roll >= 1) { const ln = ks[calm ? 0 : Math.floor(MN.t / 3.4) % ks.length]; if (ln !== MN.lines.now) { MN.prev = MN.lines.now || MN.lines; MN.lines.now = ln; if (!calm && MN.t > 1) MN.roll = 0.02; } }
+    const shownLines = MN.lines.now || MN.lines;
     const { bx, by, bw, bh, wireY } = lay, x0 = bx + ox, hx = [x0 + 22, x0 + bw - 23];
     // the overhead wire the board hangs from, across the screen
     g2.fillStyle = P.ink; g2.fillRect(0, wireY, W, 1); g2.fillStyle = P.iris; g2.fillRect(0, wireY + 1, W, 1);
@@ -1656,9 +1765,9 @@
         const q = c.getContext('2d');
         // a route badge, the kicker in small amber, the destination in big dots
         const bigW = font.width(ln.big) * 2 + 1, badge = ww - bigW >= 40 ? 16 : 0, tx = Math.round((ww - bigW - badge) / 2) + badge;
-        if (badge && ln.big) { const bx2 = Math.max(4, tx - badge - 4); q.fillStyle = P.pink; q.fillRect(bx2, 15, 14, 14); q.fillStyle = P.wine; q.fillRect(bx2, 28, 14, 1); font.text(q, 'N1', bx2 + 2, 20, P.white); }
-        font.text(q, ln.kick, Math.round((ww - font.width(ln.kick)) / 2), 4, P.amber);
-        dots(q, ln.big, tx, 15, P);
+        if (badge && ln.big) { const bx2 = Math.max(4, tx - badge - 4), yb = Math.min(15, wh - 15); q.fillStyle = P.pink; q.fillRect(bx2, yb, 14, 14); q.fillStyle = P.wine; q.fillRect(bx2, yb + 13, 14, 1); font.text(q, 'N1', bx2 + 2, yb + 5, P.white); }
+        if (wh > 20) font.text(q, ln.kick, Math.round((ww - font.width(ln.kick)) / 2), 4, P.amber);
+        dots(q, ln.big, tx, wh > 20 ? 15 - (wh < 30 ? 1 : 0) : 4, P);
         if (ln.plate) { // and the enamel stop plate that hangs under the board
           const pl = ln.plate, pw = bw - 20, pc = ln.plateImg = document.createElement('canvas'); pc.width = pw + 2; pc.height = pl.h + 2;
           const r = pc.getContext('2d');
@@ -1674,23 +1783,25 @@
     g2.drawImage(MN.shell, x0 - 1, by - 1);
     const wx = x0 + 4, wy = by + 4;
     if (MN.roll < 1 && MN.prev) { // the blind rolls: the old destination goes up and out, the new one comes up in
-      const k = Math.round(ease3(MN.roll) * wh), a = faceImg(MN.prev), b = faceImg(MN.lines);
+      const k = Math.round(ease3(MN.roll) * wh), a = faceImg(MN.prev), b = faceImg(shownLines);
       if (k < wh) g2.drawImage(a, 0, k, ww, wh - k, wx, wy, ww, wh - k);
       if (k > 0) g2.drawImage(b, 0, 0, ww, k, wx, wy + wh - k, ww, k);
-    } else g2.drawImage(faceImg(MN.lines), wx, wy);
+    } else g2.drawImage(faceImg(shownLines), wx, wy);
     const pl = MN.lines.plate;
     if (pl && MN.lines.plateImg) {
       const px = x0 + 10, py = lay.plateY, pw = bw - 20;
       g2.fillStyle = P.lav; g2.fillRect(px + 10, by + bh + 1, 1, py - by - bh - 1); g2.fillRect(px + pw - 11, by + bh + 1, 1, py - by - bh - 1);
       g2.drawImage(MN.lines.plateImg, px - 1, py - 1);
     }
+    if (lay.strip) castDraw(g2, lay, ox, P, calm);
     // the buttons: neon tubes on a dark backing
     if (MN.out >= 0) return;
     const showB = calm || MN.t > 0.5;
     if (!showB) return;
     for (const b of lay.btn) {
-      const it = b.it, focus = document.activeElement === it.b, kb = focus && it.b.matches(':focus-visible');
-      const on = it.hover || focus || it.down;
+      const it = b.it, focus = document.activeElement === it.b, kb = focus && it.b.matches(':focus-visible'), label = b.label || it.label;
+      if (it.hero) { if (kb) brackets(g2, b.x + ox, b.y, b.w, b.h, P); continue; } // (its window is drawn)
+      const on = it.hover || focus || it.down || !!it.on && it.on();
       if (on && !it.lit) it.flick = calm ? -1 : 0;
       it.lit = on ? 1 : 0;
       if (it.flick >= 0) { it.flick += rdt; if (it.flick > 0.16) it.flick = -1; }
@@ -1704,25 +1815,54 @@
       // the tube, with rounded corners
       g2.fillStyle = lit ? col : it.go ? P.berry : P.plum;
       g2.fillRect(x + 3, y + 2, w - 6, 1); g2.fillRect(x + 3, y + h - 3, w - 6, 1); g2.fillRect(x + 2, y + 3, 1, h - 6); g2.fillRect(x + w - 3, y + 3, 1, h - 6);
-      const tx = x + Math.round((w - font.wide(it.label)) / 2), ty = y + Math.round((h - 7) / 2);
-      if (lit) { font.big(g2, it.label, tx, ty + 1, dim); font.big(g2, it.label, tx, ty, P.white); }
-      else font.big(g2, it.label, tx, ty, it.go ? P.rose : P.white);
+      const tx = x + Math.round((w - font.wide(label)) / 2), ty = y + Math.round((h - 7) / 2);
+      if (lit) { font.big(g2, label, tx, ty + 1, dim); font.big(g2, label, tx, ty, P.white); }
+      else font.big(g2, label, tx, ty, it.go ? P.rose : it.size ? P.mist : P.white);
       // the keyboard's focus: gold brackets at the corners
-      if (kb) { g2.fillStyle = P.sun; for (const [cx, cy, sx, sy] of [[x - 3, y - 3, 1, 1], [x + w + 2, y - 3, -1, 1], [x - 3, y + h + 2, 1, -1], [x + w + 2, y + h + 2, -1, -1]]) { g2.fillRect(Math.min(cx, cx + sx * 3), cy, 4, 1); g2.fillRect(cx, Math.min(cy, cy + sy * 3), 1, 4); } }
+      if (kb) brackets(g2, x, y, w, h, P);
+    }
+  }
+  function brackets(g2, x, y, w, h, P) {
+    g2.fillStyle = P.sun; for (const [cx, cy, sx, sy] of [[x - 3, y - 3, 1, 1], [x + w + 2, y - 3, -1, 1], [x - 3, y + h + 2, 1, -1], [x + w + 2, y + h + 2, -1, -1]]) { g2.fillRect(Math.min(cx, cx + sx * 3), cy, 4, 1); g2.fillRect(cx, Math.min(cy, cy + sy * 3), 1, 4); }
+  }
+  // the couriers' windows: a piece of the last tram's side, in its own purple and amber. All five run; the chosen
+  // one's window is lit and framed by a pink tube, and the sill has the name.
+  function castDraw(g2, lay, ox, P, calm) {
+    const T = lay.strip, x = T.x + ox, y = T.y, R = (c, a, b, w, h) => { g2.fillStyle = c; g2.fillRect(a, b, w, h); };
+    for (const rx of [x + 14, x + T.w - 15]) R(P.lav, rx, lay.by + lay.bh + 1, 1, y - lay.by - lay.bh);
+    R(P.ink, x - 1, y, T.w + 2, T.h + 1); R(P.berry, x, y + 1, T.w, T.h - 1); R(P.sun, x, y + 1, T.w, 1); R(P.amber, x, y + 2, T.w, 1);
+    const words = 'CHOOSE YOUR COURIER'; font.text(g2, words, x + Math.round((T.w - font.width(words)) / 2), y + 4, P.white);
+    const py = y + BAND, look = lay.btn.find((b) => b.it.hero && (b.it.hover || document.activeElement === b.it.b)), [cw, ch, n] = M.castCell;
+    for (const [i, b] of lay.btn.filter((q) => q.it.hero).entries()) {
+      const bx = b.x + ox, w = b.w, on = b.it.hero === hero, hot = look === b;
+      R(P.ink, bx, py, w, PANE); R(on ? P.amber : hot ? P.iris : P.dusk, bx + 1, py + 1, w - 2, PANE - 2);
+      if (on) { R(P.sun, bx + 1, py + 1, w - 2, 9); for (let q = 0; q < w - 2; q += 2) { R(P.sun, bx + 1 + q, py + 10, 1, 1); R(P.sun, bx + 2 + q, py + 12, q < w - 3 ? 1 : 0, 1); } } // the lamp in the roof
+      else for (let q = 0; q < 9; q++) R(hot ? P.lav : P.plum, bx + w - 6 - q, py + 6 + q, 3, 1); // glass
+      R(on ? P.leather : P.ink, bx + 1, py + PANE - 4, w - 2, 3);
+      if (M.cast) { // the courier, cut to the window
+        const f = calm ? 3 : Math.floor(MN.t * 11 + i * 3) % n, vw = Math.min(w - 2, cw), cut = (cw - vw) >> 1, lift = 2;
+        g2.drawImage(M.cast, f * cw + cut, i * ch + lift, vw, ch - lift, bx + 1 + ((w - 2 - vw) >> 1), py, vw, ch - lift);
+      }
+    }
+    const mine = lay.btn.find((b) => b.it.hero === hero);
+    if (mine) { // the tube round the chosen one, over the windows beside it
+      const a = mine.x + ox - 1, w = mine.w + 2, h = PANE + 2;
+      for (const [c, q] of [[P.plum, 1], [P.pink, 0]]) { R(c, a - q, py - 1 - q, w + 2 * q, 1); R(c, a - q, py + PANE + q, w + 2 * q, 1); R(c, a - q, py - 1, 1, h); R(c, a + w - 1 + q, py - 1, 1, h); }
+      R(P.rose, a + 2, py - 1, w - 4, 1);
+    }
+    const nm = (look || lay.btn.find((b) => b.it.hero === hero) || { it: { label: '' } }).it.label, nx = x + Math.round((T.w - font.wide(nm)) / 2), ny = y + BAND + PANE + 2;
+    font.big(g2, nm, nx, ny + 1, P.ink); font.big(g2, nm, nx, ny, P.sun);
+    for (const [ax, d] of [[nx - 9, 1], [nx + font.wide(nm) + 5, -1]]) for (let q = 0; q < 4; q++) R(P.white, d > 0 ? ax + q : ax + 3 - q, ny + 3 - q, 1, 1 + q * 2); // the arrow keys do it too
+    if (lay.sizeAt) { const w = font.width('SIZE') + 8; R(P.ink, lay.sizeAt[0] + ox - 5, lay.sizeAt[1] - 4, w + 2, 13); R(P.deep, lay.sizeAt[0] + ox - 4, lay.sizeAt[1] - 3, w, 11); font.text(g2, 'SIZE', lay.sizeAt[0] + ox, lay.sizeAt[1], P.white); }
+    const K = lay.plate;
+    if (K) {
+      R(P.ink, K.x + ox - 1, K.y, K.w + 2, K.h + 1); R(P.deep, K.x + ox, K.y + 1, K.w, K.h - 1); R(P.iris, K.x + ox + 1, K.y + 2, K.w - 2, 1);
+      const rows = touchUI() ? [['TAP', 'JUMP', 'SWIPE DOWN', 'SLIDE']] : [['SPACE', 'JUMP', 'DOWN', 'SLIDE'], ['P', 'PAUSE', 'M', 'SOUND']], half = K.w >> 1;
+      rows.forEach((q, i) => [0, 2].forEach((j) => { const cx = K.x + ox + (j ? half + 2 : 5), cy = K.y + 6 + i * 9; font.text(g2, q[j], cx, cy, P.pale); font.text(g2, q[j + 1], cx + font.width(q[j]) + 5, cy, P.rose); }));
     }
   }
   // the stop plate's contents
   const touchUI = () => matchMedia('(hover: none) and (pointer: coarse)').matches;
-  function plateKeys(best) {
-    const rows = touchUI() ? [['TAP / SWIPE UP', 'JUMP'], ['SWIPE DOWN', 'SLIDE'], ['SLIDE ON WATER', 'SKIM']] : [['SPACE / UP / W', 'JUMP'], ['DOWN / S', 'SLIDE'], ['SLIDE ON WATER', 'SKIM'], ['P PAUSE', 'M SOUND']];
-    if (best) rows.push(['BEST', String(best)]);
-    // two columns on a wide board, one on a phone's
-    const two = W >= 200, n = two ? Math.ceil(rows.length / 2) : rows.length;
-    return { h: n * 8 + 6, draw(g2, x, y, w, P) {
-      const cw = two ? w >> 1 : w;
-      rows.forEach(([a, b], i) => { const cx = x + (two ? (i / n | 0) * cw : 0), cy = y + 4 + (i % n) * 8; font.text(g2, a, cx + 5, cy, P.pale); if (b) font.text(g2, b, cx + cw - 5 - font.width(b), cy, a === 'BEST' ? P.sun : b === 'SKIM' ? P.cyan : P.rose); });
-    } };
-  }
   function plateStats(cells) {
     return { h: 24, draw(g2, x, y, w, P) {
       const cw = Math.floor((w - 4) / cells.length);
@@ -1732,10 +1872,23 @@
   function showTitle() {
     phase = 'title'; hud.hidden = true;
     const best = readBest();
-    menuShow('title', { kick: W < 200 ? 'LAST TRAM - AFTER MIDNIGHT' : 'BULEVARDUL VIBE - AFTER MIDNIGHT', big: 'NIGHT LINE', plate: plateKeys(best),
-      say: 'Run the canal boulevard after the last tram. Jump the striped barriers, slide under the hanging signs, slide through the water to skim it, grab the gold sparks.' + (best ? ` Best: ${best}.` : '') + (touchUI() ? ' Tap or swipe up to jump, swipe down to slide, or use the JUMP and SLIDE pads.' : ' Space, up or W jumps; down or S slides; P pauses; M toggles sound.') },
-    [['Start', () => start(), true], ['Back to the city', () => leave()]]);
+    const line = (kick) => ({ kick, big: 'NIGHT LINE' }), kicks = [line(W < 200 ? 'LAST TRAM - AFTER MIDNIGHT' : 'BULEVARDUL VIBE - AFTER MIDNIGHT'), line('SLIDE ON WATER TO SKIM IT')];
+    if (best) kicks.push(line('YOUR BEST  ' + best));
+    menuShow('title', { ...kicks[0], kicks,
+      say: 'Run the canal boulevard after the last tram. Choose your courier and how big they are. Jump the striped barriers, slide under the hanging signs, slide through the water to skim it, grab the gold sparks.' + (best ? ` Best: ${best}.` : '') + (touchUI() ? ' Tap or swipe up to jump, swipe down to slide, or use the JUMP and SLIDE pads.' : ' Left and right arrows change the courier, up and down the size. In the run: Space, up or W jumps; down or S slides; P pauses; M toggles sound.') },
+    [...M.heroes.map((h, i) => [h.name, () => choose(h.n), false, { hero: h.n, on: () => hero === h.n, say: `${h.name}, courier ${i + 1} of ${M.heroes.length}` }]),
+      ['Normal', () => resizeHero(false), false, { size: 'normal', on: () => !big, say: 'Normal size' }], ['Bigger', () => resizeHero(true), false, { size: 'big', on: () => big, say: 'Bigger size' }],
+      ['Start', () => start(), true], ['Back to the city', () => leave(), false, { short: 'BACK' }]]);
   }
+  function pressed() { for (const it of MN.items) if (it.on) it.b.setAttribute('aria-pressed', String(it.on())); }
+  // a courier is chosen: theirs is the only big picture fetched, now; they step onto the street as soon as it is here
+  function choose(n) {
+    if (n === hero) return;
+    hero = n; keep('hero', n); pressed(); sfx('spark'); say(M.heroes.find((h) => h.n === n).name + ' runs tonight.');
+    M.wear(n).catch(() => { /* nobody else to wear: the one on the street stays */ });
+  }
+  function resizeHero(b) { if (b === big) return; setSize(b); keep('size', b ? 'big' : 'normal'); pressed(); sfx('spark'); say(b ? 'Bigger courier.' : 'Normal size.'); }
+  function backToTitle() { M.fx.dim(0); newRun(true); menuHide(); MN.kind = null; showTitle(); } // (from the end of a run)
   function start() { if (M) startRun(); }
   function startRun() {
     newRun(false); phase = 'run'; menuHide(); hud.hidden = false; updMute(); pauseB.textContent = 'Pause';
@@ -1757,7 +1910,7 @@
     menuShow('over', { kick: `${Math.round(S.dist)} M DOWN THE CANAL`, big: 'END OF THE LINE',
       plate: plateStats([['SCORE', S.score, 'cyan'], [isBest ? 'NEW BEST' : 'BEST', Math.max(best, S.score), isBest ? 'sun' : 'cyan'], ['SPARKS', S.sparks, 'rose']]),
       say: `${Math.round(S.dist)} metres down the boulevard. Score ${S.score}, ${isBest ? 'a new best' : 'best ' + Math.max(best, S.score)}, ${S.sparks} sparks.` },
-    [['Run again', () => startRun(), true], ['Back to the city', () => leave()]]);
+    [['Run again', () => startRun(), true], ['Courier', () => backToTitle(), false, { say: 'Choose a courier' }], ['Back to the city', () => leave()]]);
     say(`Game over. Score ${S.score}.${isBest ? ' New best.' : ''}`);
   }
 
@@ -1773,6 +1926,12 @@
     if (e.code === 'Escape' || e.code === 'KeyP') { e.preventDefault(); if (phase === 'run') pause(); else if (phase === 'paused') resume(); else if (phase === 'title' && e.code === 'Escape') leave(); return; }
     if (e.code === 'KeyM') { C.sound.toggle(); updMute(); return; }
     if (phase === 'run' && KEYMAP[e.code]) { e.preventDefault(); if (!e.repeat) { if (KEYMAP[e.code] === 'jump') jumpKey = e.code; act(KEYMAP[e.code], true); } return; }
+    if (phase === 'title' && M && /^Arrow/.test(e.code)) { // the couriers stand in a row, the sizes are small and big
+      e.preventDefault();
+      const i = M.heroes.findIndex((h) => h.n === hero), n = M.heroes.length;
+      if (e.code === 'ArrowLeft') choose(M.heroes[(Math.max(i, 0) + n - 1) % n].n); else if (e.code === 'ArrowRight') choose(M.heroes[(i + 1) % n].n); else resizeHero(e.code === 'ArrowUp');
+      return;
+    }
     if (phase === 'title' && (e.code === 'Space' || e.code === 'Enter') && !onButton) { e.preventDefault(); start(); }
   }
   // letting go of the jump key or pad early makes a lower jump
@@ -1931,7 +2090,7 @@
     if (!root) return;
     cancelAnimationFrame(raf);
     unbind();
-    root.remove(); root = null; S = null; ride = null; safeEl = null;
+    root.remove(); root = null; S = null; ride = null; safeEl = null; over = null;
     if (ac) { ac.close().catch(() => {}); ac = null; }
     phase = 'closed';
     const c = C; C = null;
@@ -1947,7 +2106,9 @@
       const r = await fetch(C.base + 'egg.json');
       if (r.ok) { const j = await r.json(); for (const k of Object.keys(j)) if (cfg[k] && typeof j[k] === 'object') Object.assign(cfg[k], j[k]); }
     } catch (e) { /* defaults */ }
-    buildDom();
+    hero = /^[1-9]\d?$/.test(param('hero') || '') ? +param('hero') : +recall('hero') || 1;
+    big = param('size') ? param('size') === 'big' : recall('size') === 'big';
+    buildDom(); setSize(big);
     resize();
     const ready = loadScene(); // the street's art loads under the ride
     phase = 'ride';
@@ -1959,7 +2120,7 @@
     return new Promise((res) => { resolveOpen = res; });
   };
   // read-only state and inputs for tools/egg_check.py
-  TramRun.state = () => (S ? { phase, ride: !!ride, t: +S.t.toFixed(2), score: S.score, hearts: S.hearts, sparks: S.sparks, speed: +S.speed.toFixed(2), dist: Math.round(S.dist), y: +S.y.toFixed(2), jumps: S.jumps, slides: S.slides, slide: S.slide > 0, skim: !!S.skim, skims: S.skims, skimMetres: +S.skimM.toFixed(1), inWater: !!S.water, invuln: +S.invuln.toFixed(2), vmax: +M.vmax().toFixed(2), best: readBest(), fps, scale: SC, w: W, h: H, dpr: +DPR.toFixed(2), frameMs: frameMs.slice() } : { phase, ride: !!ride });
+  TramRun.state = () => (S ? { phase, ride: !!ride, t: +S.t.toFixed(2), score: S.score, hearts: S.hearts, sparks: S.sparks, speed: +S.speed.toFixed(2), dist: Math.round(S.dist), y: +S.y.toFixed(2), jumps: S.jumps, slides: S.slides, slide: S.slide > 0, skim: !!S.skim, skims: S.skims, skimMetres: +S.skimM.toFixed(1), inWater: !!S.water, invuln: +S.invuln.toFixed(2), vmax: +M.vmax().toFixed(2), best: readBest(), hero, wears: M.who(), size: big ? 'big' : 'normal', fps, scale: SC, w: W, h: H, dpr: +DPR.toFixed(2), frameMs: frameMs.slice() } : { phase, ride: !!ride });
   TramRun.act = (a, held) => act(a, held);
   TramRun.letGo = () => letGo();
   // what the pixel effects are doing (tools/egg_check.py): live counts, and whether a freeze or shake is on
@@ -1983,7 +2144,8 @@
     return { kind: MN.kind, arrived: MN.kind ? MN.t >= 0.6 && MN.roll >= 1 : false, street: L.street, lane: L.lane, pads: phase === 'run' || phase === 'title',
       board: lay && MN.kind ? { x: lay.bx, y: lay.by, w: lay.bw, h: lay.bh, wire: lay.wireY } : null,
       bottom: lay && MN.kind ? Math.max(...lay.btn.map((b) => b.y + b.h)) : null,
-      buttons: lay && MN.kind ? lay.btn.map((b) => { const r = b.it.b.getBoundingClientRect(), left = parseFloat(cv.style.left) || 0; return { label: b.it.label, x: b.x, y: b.y, w: b.w, h: b.h, css: { x: r.x, y: r.y, w: r.width, h: r.height }, drawnCss: { x: left + b.x * k, y: b.y * k } }; }) : [] };
+      strip: lay && lay.strip || null,
+      buttons: lay && MN.kind ? lay.btn.map((b) => { const r = b.it.b.getBoundingClientRect(), left = parseFloat(cv.style.left) || 0; return { label: b.it.label, hero: b.it.hero || 0, size: b.it.size || null, on: b.it.on ? b.it.on() : null, x: b.x, y: b.y, w: b.w, h: b.h, css: { x: r.x, y: r.y, w: r.width, h: r.height }, drawnCss: { x: left + b.x * k, y: b.y * k } }; }) : [] };
   };
   TramRun.lamps = () => (M ? M.lamps() : []);
   TramRun.layout = () => (M ? M.layout() : null);
