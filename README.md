@@ -484,10 +484,10 @@ Details:
 
   | File | Size |
   |---|---|
-  | `tram-run.js` (the whole game: rules, effects, water, light, the menus) | 129 KB (43 KB gzipped) |
+  | `tram-run.js` (the whole game: rules, effects, water, light, the menus) | 138 KB (46 KB gzipped) |
   | `interior.webp` (the ride still), `egg.json` | 202 KB |
   | `px/nl-shops.png`, `nl-back.png`, `nl-ground.png`, `nl-props.png` + `.json`, `nl-courier.png` + `.json` | 37 KB |
-  | **Boarding, 10 files** | **369 KB (280 KB on the wire)** |
+  | **Boarding, 10 files** | **377 KB (284 KB on the wire)** |
 
   (`NOTICE-pixelfx.md` sits next to them in `dist/egg/` and is never fetched.)
 
@@ -519,7 +519,22 @@ Details:
   anchor between the feet, frames and timings per animation, and the neck and hand points per frame; the game
   reads all of it and falls back when an animation is missing, so a new sheet in the same shape needs no code.
   The scarf is drawn in code from the neck point: one tail that grows with the spark streak (`game.scarf: "b"`) or
-  two plain long ones (`"a"`, or `&scarf=a` to try it).
+  two plain long ones (`"a"`, or `&scarf=a` to try it); a sheet without neck points has no scarf.
+- **Trying another runner:** `&hero=N` in the address loads `px/nl-hero<N>.png` and `.json` instead of the courier's two
+  files, so boarding stays 10 requests. `&hero=0` or no parameter is the courier, and so is a hero whose files are
+  missing or do not fit together. `tools/.venv/bin/python tools/nl_art.py hero <N> <folder>` makes the two files from
+  loose transparent PNG frames (`run_0.png`, `land_0.png`, …): it pads or crops each to 64x64 by the feet, never
+  resizes, and snaps the colours to the palette (plus a green, a deep green and a hot red kept for these runners)
+  without dither. `hero()` in that script lists the frames, what stands in for a missing one, and `hero.json`.
+- **Squash and stretch** (`stretch()`, `BEAT`): the figure is drawn scaled round the point between its feet. Takeoff:
+  0.75 wide and 1.3 high at once, normal by 0.22 s; falling: up to 0.85 and 1.2 with the speed (0.72 and 1.4 when a
+  slide throws the courier down); landing: 1.35 and 0.65 after a full jump, held 33 ms, one overshoot, normal by
+  0.22 s. It is one `drawImage` into whole pixels, so the pixels stay hard; the scarf and the mirror in a puddle
+  follow; collisions and the jump's arc know nothing of it. `squash.strength` in `egg.json` scales it all (1 as
+  above, `&squash=1.4` to compare), and an animation's `squash_w` in the sheet's JSON says how much of it its frames
+  take (1 for the courier, less for frames that are drawn squashed). Takeoff kicks four pale puffs back; a landing
+  rolls out eight on stone, or a thin ring and a six-drop crown on water, with a thud or a splash on the step of
+  contact, and the picture dips a pixel for 0.1 s. Reduced motion: none of it.
 - **Menus** are drawn on the game's canvas from the street's own parts: a tram's destination board (amber
   dot-matrix, route badge) hanging from an overhead wire rides in along it, sparking at its hangers, brakes and
   settles, and its blind rolls to "NIGHT LINE" ("HOLD ON" when paused, "END OF THE LINE" at the end); an enamel
@@ -541,15 +556,14 @@ Details:
   travel (`script()`), water first; then rows at random.
 - **Feel:** a press is kept for 0.1 s, so a jump pressed just before landing still happens; letting go of the
   jump key or pad early makes a lower jump (never over a barrier); bodies are four fifths of the drawings and a
-  clip in the last four pixels is only a scrape (once in ten seconds); the courier stretches on takeoff and
-  squashes on landing, and the picture follows a jump by at most 6 px.
+  clip in the last four pixels is only a scrape (once in ten seconds); the picture follows a jump by at most 6 px.
   The signs are the apps in `PLACES` (short name and colour) plus the reserved lot's stop label.
 - **Effects** (`makeFx()` in `tram-run.js`), made the [pixelfx](https://github.com/patch-gg/pixelfx) way (MIT;
   the adapted recipes and its licence are in `src/egg/NOTICE-pixelfx.md`) and drawn on the game's own canvas in its
   night palette: a hit is acted out (a white frame, a 0.1 s freeze on contact, 0.2 s on the last heart, a cross
   flare and sparks that bounce on the street, the barrier or the sign's board knocked away tumbling, pink edges, a shake
   that rings down, the HUD heart breaking); a spark pops (white cross, two rings, twinkles that brake and wink);
-  jumps and landings kick dust and drops off the wet street; running into water throws a crown that tears into
+  jumps and landings kick up puffs; running into water throws a crown that tears into
   beads and a jet that bounces back, a skim throws a fan of spray, every falling bead plinks; a
   close shave whooshes; speed lines once the run is quick; drops splashing on the street
   and the tram's pantograph arcing on the wire; "GO!" at the start, confetti for a new best, the street dimming
@@ -573,7 +587,7 @@ Details:
   `?mode=3d` has the deep link only.
 - **Art:** `ai/egg/interior.png` is the source of the ride still (`interior.webp`: 1600 px, WebP q72, made
   with ffmpeg). Everything in `src/egg/px/` is made by `tools/nl_art.py` from the masters in `ai/egg/nl/`:
-  `tools/.venv/bin/python tools/nl_art.py` (or one step of it: palette, shops, back, ground, courier, props, look).
+  `tools/.venv/bin/python tools/nl_art.py` (or one step of it: palette, shops, back, ground, courier, props, look; `hero` makes a new runner's sheet, see above).
   The masters are painted plates put on a true pixel grid: a plate's "pixels" are soft blobs on a grid that
   drifts, so the script finds the grid lines themselves, row by row and column by column, takes each cell's
   median colour and snaps it to the 36, without dithering. Rain, falls and reflections painted into the plates
@@ -598,7 +612,8 @@ cd tools && npm install --no-save three@0.128.0 @fontsource/teko @fontsource/cha
 .venv/bin/python charset_check.py                     # built pages declare UTF-8; ↗ · ș survive a charset-less server
 .venv/bin/python site_check.py                        # canonical / og / twitter use SITE.url; no stray addresses; no file over 25 MiB
 .venv/bin/python egg_check.py out/egg                 # tram Easter egg: marker findable at 4 sizes, Directory entry, deep links, ride, the menu, whole lamp posts, the run, back to the city;
-                                                   # the water, the courier, reaction time and the input buffer measured on the real canvas, Chromium + WebKit
+                                                   # the water, the courier, reaction time, the input buffer and the jump's squash and stretch measured on the real canvas,
+                                                   # &hero=N and its fallback, Chromium + WebKit
 .venv/bin/python version_check.py                     # a changed film file gets a new ?v= address, unchanged ones keep theirs
 .venv/bin/python cache_check.py <old dist>            # a returning visitor: old build then this one in one browser profile, no stale film file
 .venv/bin/playwright install webkit && .venv/bin/python webkit_check.py out/webkit   # scrub + frame times in Safari's engine

@@ -1429,7 +1429,8 @@
       const px = (x) => runX + Math.round((x - ax) * sx), py = (y) => fy + Math.round((y - ay) * sy);
       const b = boxes[i], x0 = px(b[0]), y0 = py(b[1]), w = px(b[0] + b[2]) - x0, h = py(b[1] + b[3]) - y0;
       heroNow = { x: x0, y: y0 + camY, w, h, frame: i, box: b, sx, sy, foot: fy + camY };
-      if (courMeta.neck) scarfTail(g, px(courMeta.neck[i][0]), py(courMeta.neck[i][1]), S, t);
+      const nk = courMeta.neck && courMeta.neck[i]; // a sheet without neck points has no scarf
+      if (nk) scarfTail(g, px(nk[0]), py(nk[1]), S, t);
       // one copy into a box of whole pixels, no smoothing: the pixels stay hard however it is stretched
       const src = fx.white > 0 ? whiteC : cour, ox = (i % cols) * cw + b[0], oy = Math.floor(i / cols) * ch + b[1], body = ay - 18 - b[1];
       // a sheet with a single standing frame still breathes: what is above the legs sinks a pixel and comes back
