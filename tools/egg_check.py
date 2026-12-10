@@ -617,6 +617,9 @@ LIB = """() => {
   // the drawing's own pixels, each read in its middle: [offset in the sheet, x, y on the glass]
   L.own = (q, f) => { const { j, w, d: sd } = L.sheet, [bx, by, bw, bh] = q.h.box, ox = (q.h.frame % j.cols) * j.cell[0], oy = Math.floor(q.h.frame / j.cols) * j.cell[1];
     for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { const a = ((oy + by + y) * w + ox + bx + x) * 4; if (sd[a + 3] < 128) continue; f(a, q.m + Math.floor((x + 0.5) * q.w / bw), q.m + Math.floor((y + 0.5) * q.hgt / bh)); } };
+  // the other way round: every dot of the figure as it is drawn (a narrow stretch leaves some of the drawing's columns out)
+  L.dots = (q, s, f) => { const { j, w, d: sd } = L.sheet, [bx, by, bw, bh] = q.h.box, ox = (q.h.frame % j.cols) * j.cell[0], oy = Math.floor(q.h.frame / j.cols) * j.cell[1], u = s.size === 'big' ? Math.max(s.scale + 1, Math.round(s.scale * 4 / 3)) : s.scale, W = Math.round(q.w / u), H = Math.round(q.hgt / u);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const a = ((oy + by + Math.floor((y + 0.5) * bh / H)) * w + ox + bx + Math.floor((x + 0.5) * bw / W)) * 4; if (sd[a + 3] > 127) f(a, q.m + Math.floor((x + 0.5) * u), q.m + Math.floor((y + 0.5) * u)); } };
   L.hero = async () => { // the courier against what is round them: every pixel of the drawing against the ring twelve street pixels wide
     await L.load(); await new Promise((r) => requestAnimationFrame(() => r()));
     const s = window.TramRun.state(), sc = s.scale, cv = document.querySelector('#tramRun canvas.tr-game'), q = L.glass(12 * sc), me = [], ring = [], own = new Uint8Array(q.W * q.H), see = (x, y) => { const i = (y * q.W + x) * 4; return lab(q.d[i], q.d[i + 1], q.d[i + 2]); }, e = Math.ceil(q.hgt / q.h.box[3] / 2);
@@ -699,7 +702,7 @@ JUMP = """async (wet) => { const R = window.TramRun, L = window.__lib, S = () =>
   if (!ok) return null;
   const out = [], t0 = performance.now();
   const snap = () => { const s = S(), l = R.layout(), q = L.glass(0), h = q.h, k = devicePixelRatio, sd = L.sheet.d, sc = s.scale, W = s.w * sc; let hit = 0, all = 0;
-    L.own(q, (a, x, y) => { if (q.x0 + x < 0 || q.x0 + x >= W) return; const i = (y * q.W + x) * 4; all++; if (q.d[i] === sd[a] && q.d[i + 1] === sd[a + 1] && q.d[i + 2] === sd[a + 2]) hit++; });
+    L.dots(q, s, (a, x, y) => { if (q.x0 + x < 0 || q.x0 + x >= W) return; const i = (y * q.W + x) * 4; all++; if (q.d[i] === sd[a] && q.d[i + 1] === sd[a + 1] && q.d[i + 2] === sd[a + 2]) hit++; });
     out.push({ ms: performance.now() - t0, y: s.y, tall: q.hgt / k, wide: q.w / k, own: q.hgt / h.sy / k, foot: (q.y0 + q.hgt - (l.ground + l.camY) * sc) / k, same: hit / all, parts: R.fx().parts, spawned: R.fx().spawned, sx: h.sx, sy: h.sy, frame: h.frame, share: +(100 * q.hgt / (s.h * sc)).toFixed(1) }); };
   await raf(); snap(); R.act('jump'); let up = false, n = 0;
   for (let i = 0; i < 400; i++) { await raf(); snap(); const y = out[out.length - 1].y; if (y > 0) up = true; if (up && y === 0 && ++n > 24) break; }
