@@ -353,8 +353,8 @@ def courier():
     meta = {"cell": [CELL, CELL], "anchor": list(ANCHOR), "stand": int(ys.max() - ys.min() + 1), "facing": "right", "cols": cols, "anims": {
         "idle": {"frames": [0, 1, 2, 3], "ms": [250] * 4, "loop": True},
         "run": {"frames": list(range(4, 12)), "per": "ground", "px_per_cycle": 48, "loop": True},
-        "jump_take": {"frames": [12], "ms": [40]}, "jump_rise": {"frames": [13]}, "jump_apex": {"frames": [14]}, "jump_fall": {"frames": [15]},
-        "slide_in": {"frames": [16], "ms": [50]}, "slide": {"frames": [17, 18], "ms": [120, 120], "loop": True},
+        "jump_take": {"frames": [11], "ms": [50], "squash_w": 1}, "jump_rise": {"frames": [13], "squash_w": 1}, "jump_apex": {"frames": [14], "squash_w": 1}, "jump_fall": {"frames": [15], "squash_w": 1},
+        "slide_in": {"frames": [16], "ms": [50], "squash_w": .5}, "slide": {"frames": [17, 18], "ms": [120, 120], "loop": True, "squash_w": .5},
         "hit": {"frames": [19, 20], "ms": [80, 120]}}, "neck": necks, "hand": hands}
     (OUT / "nl-courier.json").write_text(json.dumps(meta, separators=(",", ":")) + "\n")
     print("  standing", meta["stand"], "px")

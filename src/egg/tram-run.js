@@ -40,6 +40,7 @@
   const DEF = {
     transition: { still: 'interior.webp', clip: null, seconds: 3.6, focus: [0.5, 0.55], push: 1.14 },
     game: { startSpeed: 12, maxSpeed: 29, accel: 0.16, hearts: 3, view: 'close', scarf: 'b' }, // view: close | wide (landscape); scarf: a | b
+    squash: { strength: 1 }, // squash and stretch in a jump and a landing: 0 none, 1 as designed (makeScene's BEAT)
   };
 
   // ---------- one palette for everything: 36 colours, the pictures' and the code's ----------
@@ -169,7 +170,7 @@
   const imgCache = {};
   // a dropped request (a tunnel, a weak signal) is asked again twice, after a short wait, while the ride is still on
   const tries = (ask, waits = [300, 1200]) => ask().catch((e) => {
-    if (!waits.length || !C) throw e;
+    if (!waits.length || !C || e.gone) throw e;
     return new Promise((r) => setTimeout(r, waits[0])).then(() => { if (!C) throw e; return tries(ask, waits.slice(1)); });
   });
   function loadImg(name) {
@@ -194,6 +195,9 @@
   }
   const param = (k) => new URLSearchParams(location.search).get(k);
   const KIT = { clamp, lerp, rng, font, icon, loadImg, tries, spr, get C() { return C; }, get cfg() { return cfg; },
+    // &hero=N in the address: px/nl-hero<N>.png and .json instead of the courier; &squash=1.4: a stronger squash and stretch
+    hero: () => { const n = param('hero'); return /^[1-9]\d?$/.test(n || '') ? +n : 0; },
+    squash: () => { const q = parseFloat(param('squash')); return clamp(isFinite(q) ? q : cfg.squash.strength, 0, 2); },
     scarf: () => param('scarf') || cfg.game.scarf, tailGoal: (s) => 10 + Math.min(8, s.streak * 0.8) };
 
   // ---------- the run's rules ----------
@@ -253,6 +257,7 @@
     for (const e of S.ents) if ((e.type === 'barrier' || e.type === 'sign') && e.z > S.dist && e.z < clear) e.safe = true;
     S.nextRow = Math.max(S.nextRow, clear);
   }
+  const waterHere = () => S.ents.find((e) => e.type === 'puddle' && S.dist > e.z && S.dist < e.z + e.len) || null;
   function shake(px, t) { if (C.reduceMotion) return; S.shake = S.shakeT = t; S.hard = px; }
   function step(dt) {
     const G = cfg.game;
@@ -265,11 +270,14 @@
     if (S.want) { tryAct(); if (S.want && !(S.y <= 0 && S.slide > 0) && (S.want.t -= dt) <= 0) S.want = null; }
     if (S.y > 0 || S.vy > 0) {
       S.vy -= GRAV * dt; S.y += S.vy * dt; S.air += dt;
-      if (S.y <= 0) { const v = -S.vy; S.y = 0; S.vy = 0; S.held = false; if (S.slide > 0) S.slide = Math.max(S.slide, SLIDE_T - 0.1); M.event('land', null, S, v); if (S.want) tryAct(); }
+      if (S.y <= 0) { // contact: heard and seen on this very step
+        const v = -S.vy, w = waterHere(); S.y = 0; S.vy = 0; S.held = false; if (S.slide > 0) S.slide = Math.max(S.slide, SLIDE_T - 0.1);
+        if (w) w.heard = true;
+        sfx(w ? 'splash' : 'thud'); M.event('land', w, S, v); if (S.want) tryAct();
+      }
     }
     // the water under the courier: sliding on it is a skim, standing in it a splash
-    S.water = null;
-    if (S.y <= 0) for (const e of S.ents) if (e.type === 'puddle' && S.dist > e.z && S.dist < e.z + e.len) { S.water = e; break; }
+    S.water = S.y <= 0 ? waterHere() : null;
     if (S.slide > 0) {
       S.slid += dt;
       if (S.y > 0 || !(S.slide - dt < 0.03 && (S.water || underSign(3)))) S.slide = Math.max(0, S.slide - dt); // a slide holds while there is water under it or a sign above
@@ -282,7 +290,7 @@
       S.skim = null;
       if (w && !w.wet && (w.up = (w.up || 0) + dt) > 0.07) {
         w.wet = w.met = true;
-        if (!w.soft) { S.slow = 0.6; S.streak = 0; sfx('splash'); shake(1, 0.1); }
+        if (!w.soft) { S.slow = 0.6; S.streak = 0; if (!w.heard) sfx('splash'); shake(1, 0.1); }
         M.event('splash', w, S);
       }
     }
@@ -333,6 +341,7 @@
       // square and triangle waves, short envelopes: a chiptune palette to go with the pixels
       if (kind === 'spark') { o.type = 'square'; o.frequency.setValueAtTime(880 * Math.pow(2, Math.min(S.streak, 12) / 12), t); o.frequency.setValueAtTime(1320 * Math.pow(2, Math.min(S.streak, 12) / 12), t + 0.04); env(0.004, 0.1, 0.05); }
       else if (kind === 'jump') { o.type = 'square'; o.frequency.setValueAtTime(220, t); o.frequency.exponentialRampToValueAtTime(560, t + 0.12); env(0.005, 0.12, 0.05); }
+      else if (kind === 'thud') { o.type = 'triangle'; o.frequency.setValueAtTime(170, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.09); env(0.003, 0.13, 0.2); }
       else if (kind === 'slide') { o.type = 'triangle'; o.frequency.setValueAtTime(300, t); o.frequency.exponentialRampToValueAtTime(90, t + 0.2); env(0.01, 0.18, 0.08); }
       else if (kind === 'hit') { o.type = 'square'; o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.3); env(0.005, 0.32, 0.14); }
       else if (kind === 'splash') { o.type = 'triangle'; o.frequency.setValueAtTime(700, t); o.frequency.exponentialRampToValueAtTime(150, t + 0.18); env(0.005, 0.2, 0.08); }
@@ -406,7 +415,7 @@
   // Reduced motion gets calm versions: no freeze, shake or flash, nothing thrown about, nothing in the background.
   const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
   const dith = (x, y, a) => a > BAYER[((y & 3) << 2) | (x & 3)];
-  const FXP = { SPARK: 0, GRIT: 1, DUST: 2, TWINK: 3, DROP: 4, STREAK: 5, FLAKE: 6, SPLASH: 7 };
+  const FXP = { SPARK: 0, GRIT: 1, DUST: 2, TWINK: 3, DROP: 4, STREAK: 5, FLAKE: 6, SPLASH: 7, PUFF: 8 };
   const FX_MAX = 260; // particles alive at once, whatever happens
   function makeFx(K, calm) {
     const { font } = K, P = PAL;
@@ -462,16 +471,20 @@
       count: () => ({ iris: iris >= 0, parts: ps.length, lights: lights.length, rings: rings.length, bodies: bodies.length, texts: texts.length, flares: flares.length, crowns: crowns.length, hud: hudBits.length, vig: vig > 0, white: white > 0, dim, spawned }),
 
       // ----- what the runner does -----
-      jump(x) {
+      jump(x) { // four pale puffs kicked backwards off the stones
         if (calm) return;
-        for (let i = 0; i < 2; i++) add(FXP.DUST, x - 4 - i * 3, floor - 1, -rr(25, 55), -rr(2, 8), rr(0.25, 0.4), [P.indigo5, P.indigo4], rr(1.5, 2.5));
-        for (let i = 0; i < 3; i++) add(FXP.DROP, x - 2, floor - 1, -rr(30, 80), -rr(70, 130), 0.6, [P.white, P.cyan]);
+        for (let i = 0; i < 4; i++) add(FXP.PUFF, x - 3 - i * 5, floor - 1 - [0, 3, 1, 5][i], -50 - i * 14, -rr(8, 24), 0.28 + i * 0.02, [P.white, P.poolLight], i === 3 ? 2 : 3);
       },
-      land(x, hard) {
+      // contact. Dry stone: eight puffs roll out, four each way (beside the runner, so both ways read at any speed).
+      // Water: one thin ring from 8 to 30 wide, and a crown of six drops that rises 12.
+      land(x, hard, wet) {
         if (calm) return;
-        // dust rolls out along the wet street both ways, a few drops jump up, a hard landing rings the floor
-        for (const s of [-1, 1]) for (let i = 0; i < (hard ? 3 : 2); i++) add(FXP.DUST, x + s * rr(3, 7), floor - 1, s * rr(35, 80), -rr(2, 9), rr(0.3, 0.5), [P.indigo5, P.indigo4], rr(2, hard ? 3.6 : 2.8));
-        for (let i = 0; i < (hard ? 7 : 4); i++) { const s = R() < 0.5 ? -1 : 1; add(FXP.DROP, x + s * rr(1, 6), floor - 1, s * rr(15, 70), -rr(70, hard ? 180 : 130), 0.7, [P.white, P.cyan]); }
+        if (wet) {
+          ring(x, floor + 2, 4, 15, 0.2, 0.3, P.white);
+          for (let i = 0; i < 6; i++) add(FXP.DROP, x + (i - 2.5) * 5, floor - 1, (i - 2.5) * 22, -rr(128, 146), 0.6, i & 1 ? [P.white, P.cyan] : [P.cyan, P.white], 2);
+          return;
+        }
+        for (const s of [-1, 1]) for (let i = 0; i < 4; i++) add(FXP.PUFF, x + s * (13 + i * 4), floor - 1 - [0, 4, 1, 6][i], s * (60 + i * 10), -rr(8, 22), 0.25, [P.white, P.poolLight], i === 3 ? 2 : 3, false);
         if (hard) ring(x, floor, 4, 20, 0.22, 0.32, P.indigo5);
       },
       slide(x, dt) { // spray off the wet street while sliding
@@ -620,6 +633,7 @@
               break;
             }
             case FXP.DUST: p.vx -= p.vx * 4 * dt; p.vy -= p.vy * 4 * dt + 6 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.s += dt * 3; break;
+            case FXP.PUFF: p.vx -= p.vx * 2 * dt; p.vy -= p.vy * 3 * dt; p.x += p.vx * dt; p.y += p.vy * dt; break;
             case FXP.TWINK: p.vx -= p.vx * 6 * dt; p.vy -= p.vy * 6 * dt - 30 * dt; p.x += p.vx * dt; p.y += p.vy * dt; break;
             case FXP.FLAKE: p.vy += (40 - p.vy) * 2.4 * dt; p.vx -= p.vx * 1.6 * dt; p.x += (p.vx + Math.sin(p.ph + p.life * 4) * 14) * dt; p.y += p.vy * dt; if (p.y > p.fl) p.life = 0; break;
             default: p.x += p.vx * dt; p.y += p.vy * dt;
@@ -665,7 +679,7 @@
             if (dith(x, y, a)) g.fillRect(x, y, 1, 1);
           }
         }
-        for (const p of ps) if (p.k === FXP.DUST) dust(g, p);
+        for (const p of ps) if (p.k === FXP.DUST) dust(g, p); else if (p.k === FXP.PUFF) puff(g, p);
         for (const c of crowns) crown(g, c, true);
         for (const b of bodies) {
           const k = b.life / b.max;
@@ -680,7 +694,7 @@
       // front: over the runner
       draw(g) {
         for (const p of ps) {
-          if (p.k === FXP.DUST) continue;
+          if (p.k === FXP.DUST || p.k === FXP.PUFF) continue;
           const k = p.life / p.max, x = Math.round(p.x), y = Math.round(p.y);
           switch (p.k) {
             case FXP.SPARK: {
@@ -783,7 +797,13 @@
       const j = jetH(c.t) * c.k;
       if (!back && j > 1) { const x = Math.round(c.x), y = Math.round(y0 - j); g.fillStyle = P.cyan; g.fillRect(x + 1, y + 2, 1, y0 - y - 2); g.fillStyle = P.white; g.fillRect(x, y, 1, y0 - y); g.fillRect(x - 1, y0 - 2, 3, 2); if (c.t < 0.44) g.fillRect(x - 1, y - 1, 3, 2); }
     }
-    // a puff: a truly translucent disc, lit on top, swelling and thinning
+    // a puff off a jump or a landing: a hard little ball, 2 or 3 pixels, that breaks up by the Bayer pattern
+    function puff(g, p) {
+      const k = p.life / p.max, n = k < 0.3 ? 2 : p.s, x = Math.round(p.x) - (n >> 1), y = Math.round(p.y) - (n >> 1);
+      g.fillStyle = k > 0.5 ? p.c[0] : p.c[1];
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (dith(x + i, y + j, Math.min(1, k * 2.6))) g.fillRect(x + i, y + j, 1, 1);
+    }
+    // a cloud: a truly translucent disc, lit on top, swelling and thinning
     function dust(g, p) {
       const k = p.life / p.max, r = Math.round(p.s), cx = Math.round(p.x), cy = Math.round(p.y);
       g.globalAlpha = 0.62 * k;
@@ -846,7 +866,7 @@
     let yPave = 0, yTrack = 0, yLane = 0, yWall = 0, yCanal = 0, G = 0, rowsTrack = 12, rowsLane = 30, rowsWall = 16, depth = 14, camY = 0;
     let at, meta, shopsImg, backImg, groundImg, cour, courMeta, whiteC, redC, boxes = [];
     let seq = [], seqW = 1, names = [], T = 0, lastD = 0, pads = [], lastJ = 0, lastS = 0, tram = null, tramWait = 8, tramCue = false, safeB = 0;
-    let lampImg, lampRefl, columns = {}, sky = null, clouds = [], rainN = [], rainF = [], tail = [], runPh = 0, animT = 0, animN = '', stepped = 0, lit = [], scarf = 'b', tailLen = 10, take = 0, landT = 0, cam = 0;
+    let lampImg, lampRefl, columns = {}, sky = null, clouds = [], rainN = [], rainF = [], tail = [], runPh = 0, animT = 0, animN = '', stepped = 0, lit = [], scarf = 'b', tailLen = 10, beat = null, strength = 1, cam = 0;
     const press = { jump: 0, slide: 0 };
     const fx = makeFx(K, calm);
     const hue = { cyan: [P.cyan, P.canal4], pink: [P.pink, P.mauve1], gold: [P.gold, P.amber] };
@@ -856,15 +876,18 @@
       behind: 14,
       fx,
       async load() {
-        const base = K.C.base, get = (n) => fetch(base + n).then((r) => { if (!r.ok) throw new Error('egg ' + n); return r.json(); });
-        const json = (n) => K.tries(() => get(n));
+        const base = K.C.base, get = (n) => fetch(base + n).then((r) => { if (!r.ok) throw Object.assign(new Error('egg ' + n), { gone: r.status === 404 }); return r.json(); });
+        const json = (n) => K.tries(() => get(n)), sheet = (n) => Promise.all([json(n + '.json'), K.loadImg(n + '.png')]);
+        // the runner: the courier, or the hero asked for in the address. One whose files are not there, or do not fit
+        // together, is the courier again: the game always has somebody to run.
+        const runner = () => (K.hero() ? sheet('px/nl-hero' + K.hero()).then((r) => { fits(...r); return r; }).catch(() => sheet('px/nl-courier')) : sheet('px/nl-courier'));
         let propsImg;
-        [meta, courMeta, propsImg, shopsImg, backImg, groundImg, cour] = await Promise.all([json('px/nl-props.json'), json('px/nl-courier.json'),
-          K.loadImg('px/nl-props.png'), K.loadImg('px/nl-shops.png'), K.loadImg('px/nl-back.png'), K.loadImg('px/nl-ground.png'), K.loadImg('px/nl-courier.png')]);
+        [meta, propsImg, shopsImg, backImg, groundImg, [courMeta, cour]] = await Promise.all([json('px/nl-props.json'),
+          K.loadImg('px/nl-props.png'), K.loadImg('px/nl-shops.png'), K.loadImg('px/nl-back.png'), K.loadImg('px/nl-ground.png'), runner()]);
         at = { img: propsImg, rects: {} };
         for (const k in meta.props) at.rects[k] = meta.props[k].rects.map((r) => [...r, ...meta.props[k].anchor]);
         names = (K.C.signs || []).filter((s) => s && s.name).map((s) => String(s.name));
-        scarf = K.scarf();
+        scarf = K.scarf(); strength = K.squash();
         bakeCourier(); bakeLamp(); bakeColumns(); buildStreet();
       },
       resize(w, h, o) {
@@ -891,7 +914,7 @@
       ahead: () => (W - runX) / PXM, // metres of street in view ahead of the courier
       pxm: () => PXM,
       reset(S) {
-        fx.reset(); lastD = S.dist; lastJ = S.jumps; lastS = S.slides; tail = []; tram = null; tramWait = S.attract ? 3 : 1e9; tramCue = false; landT = take = 0; runPh = 0;
+        fx.reset(); lastD = S.dist; lastJ = S.jumps; lastS = S.slides; tail = []; tram = null; tramWait = S.attract ? 3 : 1e9; tramCue = false; beat = null; runPh = 0;
         S.posts = []; S.lampZ = 0;
         opening(S);
         if (S.attract) { S.nextRow = 1e9; S.fill = (W * 2) / PXM; } else script(S);
@@ -905,9 +928,10 @@
       // once per drawn frame: what moves by itself
       step(S, dt) {
         T += dt;
-        const moving = (S.still ? 0 : S.v) * PXM, cps = clamp(moving / courMeta.anims.run.px_per_cycle, 0, 2.5);
+        const moving = (S.still ? 0 : S.v) * PXM, cps = clamp(moving / (courMeta.anims.run.px_per_cycle || 48), 0, 2.5);
         if (S.y <= 0 && S.slide <= 0) runPh = (runPh + dt * (moving > 0 ? Math.max(1.25, cps) : 0)) % 1;
-        animT += dt; take = Math.max(0, take - dt); landT = Math.max(0, landT - dt);
+        animT += dt;
+        if (beat) { beat.t = beat.t < 0 ? 0 : beat.t + dt; if (beat.t > 0.4) beat = null; } // (its clock starts on the first frame that shows it)
         // the tram: it overtakes on its track, its windows lighting the lane
         if (S.t > 24.2 && !S.attract && !tramCue) { tramCue = true; tramWait = 0; }
         if (!tram) {
@@ -941,8 +965,8 @@
         tailLen += (K.tailGoal(S) - tailLen) * Math.min(1, dt * 6);
       },
       event(kind, e, S, v) {
-        if (kind === 'jump') { take = 2 / 60; fx.jump(runX, v); }
-        else if (kind === 'land') { landT = 3 / 60; fx.land(runX, v > 9); }
+        if (kind === 'jump') { beat = { land: false, t: -1, k: 1 }; fx.jump(runX); }
+        else if (kind === 'land') { beat = { land: true, t: -1, k: clamp(v / JUMP_V, 0.6, 1.25), hard: v > 11 }; runPh = 0; fx.land(runX, v > 11, !!e); }
         else if (kind === 'spark') fx.spark(Math.round(runX + (e.z - S.dist) * PXM), G - e.h);
         else if (kind === 'splash') fx.splash(runX + 3, e.soft);
         else if (kind === 'skim') fx.splash(runX + 12, true);
@@ -954,14 +978,14 @@
           const x = Math.round(runX + (e.z - S.dist) * PXM), sign = e.type === 'sign';
           const ob = sign ? { name: 'board', i: 0, x, y: G - 29, foot: G + 4 } : { name: 'barrier', i: 0, x: x + 4, y: G + 2, foot: G + 2 };
           fx.hit(runX + 9, sign ? G - 34 : G - 18, ob, S.hearts <= 0);
-          if (scarf === 'b') fx.threads(runX - 8, G - 26);
+          if (scarf === 'b' && courMeta.neck) fx.threads(runX - 8, G - 26);
         }
       },
       render(g, S, dt, phase) {
         const lead = S.still ? 0 : (S.lead || 0) * S.v; // the part of a step not simulated yet, so motion is even at any refresh rate
         cam = Math.round((S.dist + lead) * PXM); // whole pixels, the same for all: a lamp, its image and the stones never shift against each other
         const t = calm ? 0 : T, X = (z) => runX + Math.round(z * PXM) - cam;
-        camY = calm ? 0 : Math.round(Math.min(6, S.y * YPX * 0.12));
+        camY = calm ? 0 : Math.max(Math.round(Math.min(6, S.y * YPX * 0.12)), beat && beat.land && beat.t < 0.1 ? (beat.hard ? 2 : 1) : 0); // up with a jump; a landing knocks the picture down a pixel for a moment
         g.save(); g.translate(0, camY);
         // ---- sky, far city, towers
         g.drawImage(sky, 0, -8);
@@ -1004,7 +1028,7 @@
       },
       // the lamps on screen: lantern, and the row their foot stands on (tools/egg_check.py)
       lamps: () => lit.map((L) => ({ x: L.x, head: L.y + camY, foot: yLane + 1 + camY })),
-      layout: () => ({ runX, ground: G, pxm: PXM, vmax, top: yPave - 130, street: yPave, track: yTrack, lane: yLane, wall: yWall, canal: yCanal, W, H, portrait, close, safeB, camY, hero: heroBox() }),
+      layout: () => ({ runX, ground: G, pxm: PXM, vmax, top: yPave - 130, street: yPave, track: yTrack, lane: yLane, wall: yWall, canal: yCanal, W, H, portrait, close, safeB, camY, hero: heroBox(), strength }),
       // the water on screen: { kind, x, y, w, h, mirrors: what stands in it, under its source }
       water(S) {
         const out = [];
@@ -1012,7 +1036,6 @@
         out.push({ kind: 'canal', x: 0, y: yCanal + camY, w: W, h: H - yCanal - camY, mirrors: [] });
         return out;
       },
-      setScarf(v) { scarf = v; },
       PAL: UI,
     };
     const top0 = () => G + 9 - depth - (depth > 14 ? 0 : 1) + 1; // the first row of a puddle: G-6 on phones, G-7 on a desktop
@@ -1080,23 +1103,31 @@
     }
 
     // ---------- baking ----------
+    // a sheet the game can run: a cell, an anchor, a run, and every frame named is on the picture
+    function fits(j, im) {
+      const [cw, ch] = j.cell, cols = j.cols || Math.floor(im.width / cw), n = cols * Math.floor(im.height / ch);
+      if (!(j.anchor.length === 2 && j.anims.run.frames.length) || Object.values(j.anims).some((a) => !a.frames.length || a.frames.some((i) => !(i >= 0 && i < n)))) throw new Error('egg hero');
+    }
     function bakeCourier() {
       const [cw, ch] = courMeta.cell, w = cour.width, h = cour.height, src = mk(w, h), sg = src.getContext('2d', { willReadFrequently: true });
       sg.drawImage(cour, 0, 0);
-      const d = sg.getImageData(0, 0, w, h).data, n = courMeta.neck.length, cols = courMeta.cols || Math.floor(w / cw);
+      const d = sg.getImageData(0, 0, w, h).data, cols = courMeta.cols = courMeta.cols || Math.floor(w / cw), n = cols * Math.floor(h / ch), hex = (p) => '#' + [0, 1, 2].map((k) => d[p + k].toString(16).padStart(2, '0')).join('');
+      boxes = [];
       whiteC = mk(w, h); let q = whiteC.getContext('2d'); q.drawImage(cour, 0, 0); q.globalCompositeOperation = 'source-in'; q.fillStyle = P.white; q.fillRect(0, 0, w, h);
-      // each frame's image in the water: the whole figure, upside down and squashed to 12 rows, in two reds
+      // each frame's image in the water: the whole figure, upside down and squashed to 12 rows, in two reds (or, with
+      // "mirror": "own" in the sheet's JSON, in its own colours, white one step darker)
       redC = mk(cw * n, 12); q = redC.getContext('2d');
       const reds = ['#bf3438', '#de5764'].map((c) => parseInt(c.slice(1, 3), 16));
       for (let i = 0; i < n; i++) {
         const ox = (i % cols) * cw, oy = Math.floor(i / cols) * ch; let x0 = cw, x1 = 0, y0 = ch, y1 = 0;
         for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) if (d[((oy + y) * w + ox + x) * 4 + 3] > 127) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+        if (x1 < x0 || y1 < y0) { boxes[i] = [0, 0, 1, 1]; continue; } // an empty cell at the end of the sheet
         boxes[i] = [x0, y0, x1 - x0 + 1, y1 - y0 + 1];
         const rows = Math.max(8, Math.round((y1 - y0) / 3.5));
         for (let j = 0; j < Math.min(12, rows); j++) for (let x = x0; x <= x1; x++) {
-          let red = 0, any = 0;
-          for (let k = 0; k < 4; k++) { const y = y1 - Math.round((j + k / 4) * (y1 - y0) / rows), p = ((oy + y) * w + ox + x) * 4; if (y >= 0 && d[p + 3] > 127) { any++; if (reds.includes(d[p])) red++; } }
-          if (any > 1) { q.fillStyle = red > 1 ? P.coat : P.coatDark; q.fillRect(i * cw + x, j, 1, 1); }
+          let red = 0, any = 0; const own = {};
+          for (let k = 0; k < 4; k++) { const y = y1 - Math.round((j + k / 4) * (y1 - y0) / rows), p = ((oy + y) * w + ox + x) * 4; if (y >= 0 && d[p + 3] > 127) { any++; if (reds.includes(d[p])) red++; const c = hex(p); own[c] = (own[c] || 0) + 1; } }
+          if (any > 1) { q.fillStyle = red > 1 ? P.coat : P.coatDark; if (courMeta.mirror === 'own') { const c = Object.keys(own).sort((a, b) => own[b] - own[a])[0]; q.fillStyle = c === P.white ? P.indigo5 : c; } q.fillRect(i * cw + x, j, 1, 1); }
         }
       }
     }
@@ -1291,7 +1322,7 @@
       for (const s of S.ents) if (s.type === 'sign') { const sx = runX + Math.round(s.z * PXM) - cam, cx = sx - x + 3; if (cx < -14 || cx > e.w + 16) continue; for (let j = 0; j < 6; j++) { const ww = j < 3 ? 30 : j === 3 ? 26 : 16, px = cx - (ww >> 1) + wave(j + 3, t), k = inWater(j + 3, px, ww); if (k) rect(q, j === 1 ? P.slate4 : P.cyan, k[0], j + 4, k[1], 1); } if (cx > 12 && cx < e.w - 8) mir.push({ kind: 'sign', x: sx }); }
       // the courier, under their own feet
       const cr = runX - x + 3;
-      if (cr > -20 && cr < e.w + 26 && S.hitT <= 0) { const f = frame(S), sink = 5 + Math.round(S.y * YPX * 0.14); const [cw] = courMeta.cell, ax = courMeta.anchor[0]; for (let j = 0; j < 12; j++) { const jj = sink + 1 + j; if (jj > D - 2) break; const px = cr - ax + wave(jj, t), k = inWater(jj, px, cw); if (k) q.drawImage(redC, f * cw + k[0] - px, j, k[1], 1, k[0], jj + 1, k[1], 1); } if (cr > 6 && cr < e.w - 6) mir.push({ kind: 'courier', x: runX }); }
+      if (cr > -20 && cr < e.w + 26 && S.hitT <= 0) { const f = frame(S), sink = 5 + Math.round(S.y * YPX * 0.14); const [cw] = courMeta.cell, ax = courMeta.anchor[0], [sx, sy] = stretch(S), mw = Math.round(cw * sx), mh = Math.round(12 * sy); let im = redC, ix = f * cw; if (mw !== cw || mh !== 12) { const m = mirC.getContext('2d'); mirC.width = mw; mirC.height = mh; m.imageSmoothingEnabled = false; m.drawImage(redC, ix, 0, cw, 12, 0, 0, mw, mh); im = mirC; ix = 0; } /* it squashes along */ for (let j = 0; j < mh; j++) { const jj = sink + 1 + j; if (jj > D - 2) break; const px = cr - Math.round(ax * sx) + wave(jj, t), k = inWater(jj, px, mw); if (k) q.drawImage(im, ix + k[0] - px, j, k[1], 1, k[0], jj + 1, k[1], 1); } if (cr > 6 && cr < e.w - 6) mir.push({ kind: 'courier', x: runX }); }
       if (!calm) {
         // a shine sweeps it twice: as it comes into view, and just before the courier reaches it
         const right = x + e.w * 0.5 < W, eta = (x - runX) / (S.speed * PXM);
@@ -1321,8 +1352,9 @@
       rect(g, P.cyan, 0, y, W, 1); rect(g, P.canal4, 0, y + 1, W, 1);
       const L = [[3, 12, 61], [5, 7, 43], [8, 15, 97], [12, 9, 71], [17, 14, 113]];
       L.forEach(([dy, len, every], i) => { if (dy > n - 4) return; const span = every * Math.ceil((W + every) / every), so = ((Math.round(cam + (calm ? 0 : t * (4 + i * 2))) % every) + every) % every; for (let x = -so; x < span; x += every) rect(g, i < 2 ? P.cyan : P.canal4, x + ((i * 17) % 23), y + dy, len, 1); });
-      // the courier's red in it, broken by the swell
-      if (S.y < 1.6 && n > 20) for (let j = 0; j < 5; j++) { const ww = [5, 9, 7, 4, 3][j], dx = calm ? 0 : Math.round(Math.sin(f * 0.8 + j * 1.3) * 1.6); rect(g, j % 2 ? P.coatDark : P.coat, runX - (ww >> 1) + dx, y + 4 + j * 2, ww, 1); }
+      // the courier's red in it (or the two colours the sheet names as "canal"), broken by the swell
+      const tint = courMeta.canal || [P.coat, P.coatDark];
+      if (S.y < 1.6 && n > 20) for (let j = 0; j < 5; j++) { const ww = [5, 9, 7, 4, 3][j], dx = calm ? 0 : Math.round(Math.sin(f * 0.8 + j * 1.3) * 1.6); rect(g, tint[j % 2], runX - (ww >> 1) + dx, y + 4 + j * 2, ww, 1); }
     }
     function rings(g, x, y, f, small) { const r = (small ? 5 : 8) + (f % 4) * 2; rect(g, P.cyan, x - r, y, r * 0.7 | 0, 1); rect(g, P.cyan, x + r - (r * 0.7 | 0), y, r * 0.7 | 0, 1); if (!small) rect(g, P.canal4, x - 5, y + 2, 11, 1); }
 
@@ -1345,34 +1377,65 @@
     }
 
     // ---------- the courier ----------
+    const lasts = (n) => { const a = courMeta.anims[n]; return a && a.ms ? a.ms.reduce((p, q) => p + q, 0) / 1000 : 0; };
     function pick(S) { // which animation, and how far into it
       if (S.over > 0) return ['hit', 0.2 - Math.min(0.1, S.hitT)];
       if (S.hitT > 0) return ['hit', 0.2 - S.hitT];
       if (S.attract || S.still) return ['idle', T];
       if (S.slide > 0 && S.y * YPX < 14) return S.slid < 0.05 ? ['slide_in', 0] : ['slide', S.slid - 0.05];
-      if (S.y > 0) return S.air < 0.04 ? ['jump_take', 0] : Math.abs(S.vy) < 2 ? ['jump_apex', 0] : S.vy > 0 ? ['jump_rise', 0] : ['jump_fall', 0];
+      if (S.y > 0 || S.vy > 0) { const u = lasts('jump_take') || 0.04, v = S.vy; return S.air < u ? ['jump_take', S.air] : Math.abs(v) < 2 ? ['jump_apex', (2 - v) / GRAV] : v > 0 ? ['jump_rise', S.air - u] : ['jump_fall', (-2 - v) / GRAV]; }
+      if (beat && beat.land && beat.t < lasts('land')) return ['land', beat.t];
       return ['run', 0];
     }
-    const BACKUP = { slide_in: 'slide', jump_apex: 'jump_rise', jump_take: 'jump_rise', jump_fall: 'jump_apex' };
+    const BACKUP = { slide_in: 'slide', jump_take: 'jump_rise', jump_fall: 'jump_apex', jump_apex: 'jump_rise' };
+    const anim = (n) => { const A = courMeta.anims; while (!A[n] && BACKUP[n]) n = BACKUP[n]; return A[n] || A.run; };
     function frame(S) {
-      const [n, t] = pick(S), A = courMeta.anims; let a = A[n] || A[BACKUP[n]] || A.run;
+      const [n, t] = pick(S), a = anim(n);
       if (a.per === 'ground') return a.frames[Math.floor(runPh * a.frames.length) % a.frames.length];
       if (!a.ms) return a.frames[0];
       const sum = a.ms.reduce((p, q) => p + q, 0) / 1000; let u = a.loop ? (calm && n === 'idle' ? 0 : t % sum) : Math.min(t, sum - 0.001);
       for (let i = 0; i < a.frames.length; i++) { if ((u -= a.ms[i] / 1000) < 0) return a.frames[i]; }
       return a.frames[a.frames.length - 1];
     }
+    // Squash and stretch: how wide and how high the figure is drawn, round the point between the feet. Looks only: the
+    // bodies that collide and the jump's arc know nothing of it. Takeoff: tall and thin at once, normal again by 0.22 s.
+    // Falling: longer with the speed. Landing: a pancake (flatter the harder the landing) held for 33 ms, one overshoot,
+    // normal by 0.22 s. All times `strength` (egg.json, &squash=) and the animation's own `squash_w`, the share of it
+    // used on those frames (1 if not given; less for frames that are drawn squashed already). Never with reduced motion.
+    const BEAT = { take: [0.75, 1.3], tau: 0.075, end: 0.22, fall: [0.85, 1.2], dive: [0.72, 1.4], land: 0.35, hold: 0.033, over: [0.94, 1.08], top: 0.11 };
+    function stretch(S) {
+      const n = pick(S)[0], A = courMeta.anims;
+      if (calm || !strength || n === 'idle' || n === 'hit') return [1, 1];
+      const out = (u) => 1 - (1 - u) * (1 - u), one = [1, 1]; let a = one, b = one, u = 0;
+      if (S.y > 0 || S.vy > 0) {
+        const f = clamp((-2 - S.vy) / 6, 0, 1), e = Math.exp(-BEAT.end / BEAT.tau);
+        if (f > 0) { b = S.slide > 0 ? BEAT.dive : BEAT.fall; u = f; }
+        else if (beat && !beat.land && beat.t < BEAT.end) { b = BEAT.take; u = (Math.exp(-Math.max(0, beat.t) / BEAT.tau) - e) / (1 - e); }
+      } else if (beat && beat.land && beat.t < BEAT.end) {
+        const t = Math.max(0, beat.t), flat = [1 + BEAT.land * beat.k, 1 - BEAT.land * beat.k];
+        if (t < BEAT.top) { a = flat; b = BEAT.over; u = out(clamp((t - BEAT.hold) / (BEAT.top - BEAT.hold), 0, 1)); } else { a = BEAT.over; u = out((t - BEAT.top) / (BEAT.end - BEAT.top)); }
+      }
+      const own = n === 'run' && A.land ? A.land : anim(n), k = strength * (own.squash_w == null ? 1 : own.squash_w);
+      return [0, 1].map((i) => Math.max(0.3, 1 + (a[i] + (b[i] - a[i]) * u - 1) * k));
+    }
+    const mirC = mk(1, 1);
     let heroNow = null;
     const heroBox = () => heroNow;
     function courier(g, S, phase, t) {
-      const i = frame(S), [cw, ch] = courMeta.cell, [ax, ay] = courMeta.anchor, cols = courMeta.cols, fy = G - Math.round(S.y * YPX);
-      const sq = calm ? 0 : take > 0 ? 3 : landT > 0 ? -Math.ceil(landT * 60) : 0; // stretch on takeoff, squash on landing
-      if (!S.water) rect(g, P.slate1, runX - (8 - Math.min(5, Math.round(S.y * 3))), G, 2 * (8 - Math.min(5, Math.round(S.y * 3))), 1);
-      const nk = courMeta.neck[i], b = boxes[i];
-      heroNow = { x: runX - ax + b[0], y: fy - ay + b[1] + camY, w: b[2], h: b[3], frame: i, x0: runX - ax, y0: fy - ay + camY };
-      scarfTail(g, runX - ax + nk[0], fy - ay + nk[1] - sq, S, t);
-      const src = fx.white > 0 ? whiteC : cour;
-      g.drawImage(src, (i % cols) * cw, Math.floor(i / cols) * ch, cw, ch, runX - ax, fy - ay - sq, cw, ch + Math.round(sq * ch / ay));
+      const i = frame(S), [cw, ch] = courMeta.cell, [ax, ay] = courMeta.anchor, cols = courMeta.cols, fy = G - Math.round(S.y * YPX), [sx, sy] = stretch(S);
+      const sh = S.y > 0 ? 8 - Math.min(5, Math.round(S.y * 3)) : Math.round(8 * sx);
+      if (!S.water) rect(g, P.slate1, runX - sh, G, 2 * sh, 1);
+      // a point of the cell, on the canvas: whole pixels, scaled round the feet (everything that hangs on the figure uses it)
+      const px = (x) => runX + Math.round((x - ax) * sx), py = (y) => fy + Math.round((y - ay) * sy);
+      const b = boxes[i], x0 = px(b[0]), y0 = py(b[1]), w = px(b[0] + b[2]) - x0, h = py(b[1] + b[3]) - y0;
+      heroNow = { x: x0, y: y0 + camY, w, h, frame: i, box: b, sx, sy, foot: fy + camY };
+      if (courMeta.neck) scarfTail(g, px(courMeta.neck[i][0]), py(courMeta.neck[i][1]), S, t);
+      // one copy into a box of whole pixels, no smoothing: the pixels stay hard however it is stretched
+      const src = fx.white > 0 ? whiteC : cour, ox = (i % cols) * cw + b[0], oy = Math.floor(i / cols) * ch + b[1], body = ay - 18 - b[1];
+      // a sheet with a single standing frame still breathes: what is above the legs sinks a pixel and comes back
+      if (!calm && body > 0 && pick(S)[0] === 'idle' && anim('idle').frames.length === 1 && Math.floor(T * 2) % 2) {
+        g.drawImage(src, ox, oy + body, b[2], b[3] - body, x0, y0 + body, w, h - body); g.drawImage(src, ox, oy, b[2], body, x0, y0 + 1, w, body);
+      } else g.drawImage(src, ox, oy, b[2], b[3], x0, y0, w, h);
       if (fx.white > 0) fx.drewWhite();
     }
     // The scarf's tails are not in the frames: they trail from the neck, rise and fall with the jump and flap with the
