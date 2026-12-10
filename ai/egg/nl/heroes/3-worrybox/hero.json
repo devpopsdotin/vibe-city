@@ -24,5 +24,15 @@
   "run": {
    "px_per_cycle": 56
   }
+ },
+ "shift": {
+  "slide_in": [
+   5,
+   0
+  ],
+  "slide": [
+   4,
+   0
+  ]
  }
 }
