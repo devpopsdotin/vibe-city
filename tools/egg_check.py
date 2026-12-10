@@ -333,7 +333,9 @@ def device(b, name, w, h, phone):
     got = sorted(u.rsplit("/", 1)[-1] for u in egg_reqs())
     ok(got == EGG_FILES, f"{name}: boarding fetches the game and its art {got}")
     ok(page.evaluate("document.documentElement.classList.contains('locked') && window.__vc.egg.held"), f"{name}: the city is paused and locked under the game")
-    if phone:
+    if st(page)["phase"] != "ride":
+        pass  # (a cold, slow start: the street came as the ride ended, and a key now would be Start's)
+    elif phone:
         page.touchscreen.tap(w / 2, h / 2)
     else:
         page.keyboard.press("Space")
