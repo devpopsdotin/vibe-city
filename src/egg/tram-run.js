@@ -2180,7 +2180,7 @@
     const ms = now - last;
     last = now;
     if (!S || !M) return;
-    if (phase === 'ride' && ride) return; // the transition covers the screen
+    if (phase === 'ride') return; // the transition covers the screen, or is about to: no glimpse of the street before it
     if (phase === 'run' && S.freeze > 0) { S.freeze -= dt; acc = 0; render(0, dt); } // the freeze on contact: all holds still
     else {
       if (phase === 'run' || phase === 'title' || (phase === 'over' && S.over > 0)) {
