@@ -495,7 +495,7 @@ Details:
   "Back to the city" returns to the same scroll position.
 - **Pixels:** the street is drawn on a small canvas scaled up by a whole number of device pixels with
   `image-rendering: pixelated`: about 138 columns on a portrait phone (the pictures' own pixel size, so the
-  courier is 15 % of the height), and on a wide screen about 222 rows, a close view that crops the roofs and the
+  courier stands 15 % of the height and runs, leaning, at 12.5 to 14.4 %), and on a wide screen about 222 rows, a close view that crops the roofs and the
   sky first (the courier is 20 % of the height; `game.view: "wide"` in `egg.json`, or `&view=wide`, gives the
   whole 300 rows). Pictures and code share one table of 36 colours (`PAL`, written by `tools/nl_art.py`), some of
   them kept for one job: the puddles' lavender, the canal's teals, the coat's reds, and the yellow-green that
@@ -519,19 +519,23 @@ Details:
   in 64x64 cells, the figure 46 px tall and in its own colours. What the game needs to know of them (cell size, the
   anchor between the feet, frames, timings, `squash_w`) is under `heroes` in `nl-props.json`. Only the chosen one's
   picture is fetched; the start menu shows all five from one small strip (`nl-cast.png`), so boarding stays 10
-  requests. `&hero=N` in the address picks one, else the last choice (`vc-tram-hero` in `localStorage`), else Neon.
-  Where storage is blocked the choice holds for the visit.
+  requests. `&hero=N` in the address picks one, else the last choice (`vc-tram-hero` in `localStorage`), else Neon. A
+  number nobody has means Neon, and a bad saved one is put right. Where storage is blocked the choice holds for the
+  visit. Start waits up to 5 s for the chosen one's picture; if it comes in later, it is put on before the next run,
+  never in the middle of one. One whose picture did not come can be asked for again with a tap on the same window.
 - **Their size**, Normal or Bigger (`&size=big`, else `vc-tram-size`). Bigger draws the same frames with pixels a third
-  larger, still whole ones (4 CSS px for the street's 3 on a phone: a fifth of the height), on a small canvas of
+  larger, still whole ones (4 CSS px for the street's 3 on a phone: a fifth of the height standing), on a small canvas of
   their own over the street, with a third canvas in front of it for spray, near rain, score and menus (`setSize()`).
   The road, the bodies that collide and every rule are the same, so neither size is easier. In Normal there is one
-  canvas. A courier who sits too high for a hanging sign is pressed down while sliding under it (`duck()`).
+  canvas. A courier who sits too high for a hanging sign is pressed down while sliding under it (`duck()`; Tramlet, who
+  dives on the belly, never is). On a portrait phone the runner stands far enough in for the widest of them, so nobody
+  is cut by the edge of the screen while running.
 - **The old red courier** (`nl-courier.png` + `.json`, with a scarf drawn in code from its neck points) is not a choice:
   he runs only when a hero's file is lost or does not fit together, so the game always has somebody to run.
 - **Another runner:** loose transparent PNG frames (`run_0.png`, `land_0.png`, …) become a sheet with
   `tools/.venv/bin/python tools/nl_art.py hero <N> <folder>`: each is padded or cropped to 64x64 by the feet, never
   resized, its colours kept except that near-black becomes the street's ink and near-twins are joined (at most 40).
-  `&hero=<N>` then plays `px/nl-hero<N>.png` and `.json`. The five come from `ai/egg/nl/heroes/<N>-<name>/` (frames
+  `&hero=<N>&try` then plays `px/nl-hero<N>.png` and `.json`. The five come from `ai/egg/nl/heroes/<N>-<name>/` (frames
   made with PixelLab, and `hero.json` for what differs) with the step `cast`; the colours each may use are written to
   `ai/egg/nl/heroes/colours.json`, which the tests hold them to.
 - **Squash and stretch** (`stretch()`, `BEAT`): the figure is drawn scaled round the point between its feet. Takeoff:
@@ -546,14 +550,23 @@ Details:
 - **Menus** are drawn on the game's canvas from the street's own parts: a tram's destination board (amber
   dot-matrix, route badge) hanging from an overhead wire rides in along it, sparking at its hangers, brakes and
   settles, and its blind rolls to "NIGHT LINE" ("HOLD ON" when paused, "END OF THE LINE" at the end); an enamel
-  stop plate under it carries the controls (or the score, best and sparks); the buttons are neon tubes that stay
-  dark until hovered, focused or pressed, then flicker on (gold brackets mark keyboard focus). Start sends the
+  stop plate under it carries the controls (or the score, best and sparks); the buttons are neon tubes: lit is what is
+  chosen (the size) or comes first (Start, Run again, Resume); the mouse or the keyboard on another one lights only its
+  outline, and gold brackets mark the keyboard's. Start sends the
   board off along the wire and the run goes at once. Under the start board hangs a piece of the tram's side with five
   windows, a courier running in each: the chosen one's window is lit and framed by a pink tube, the sill has the name,
   and that courier stands on the street below at the chosen size. Tap or click a window, or use ←/→ (↑/↓ for the
   size), or Tab and Enter; the game over menu's Courier button comes back here. Real `<button>`s lie transparent over the drawn ones, so
-  keys, screen readers and taps work as before (`.tr-card`). All of it hangs over the shops, above the street, so
-  the courier, the water and a phone's lit JUMP and SLIDE pads stay in view; JUMP starts the run.
+  keys, screen readers and taps work as before (`.tr-card`). No menu covers the
+  courier: `titleLayout()` and `menuLayout()` try their shapes from the best looking to the most compact, and take the
+  first that keeps clear of `keepOut()` (the largest courier in the bigger size, or as they hang in the air when the run
+  is paused in mid-jump; the score and hearts; Sound and Pause; the pads). On a low wide screen the menu stands beside
+  the courier instead of over them. A phone's lit JUMP pad starts the run too.
+- **Presses wait for the menu.** A menu that has just come up (after the ride, at the end of a run, on the way back to
+  the choice) takes no tap, click or key for 0.95 s of drawn time: until its board hangs still, its buttons are drawn and
+  there was time to see them. So a second tap to skip the ride, or a jump pressed as the run ends, presses nothing, and
+  the focus is on the first choice afterwards.
+- **Turning the phone** in mid-run keeps the run; the water and the posts are drawn anew at the new scale.
 - **The ride is data:** `egg.json` → `transition` (`still`, `clip`, `seconds`, `focus`, `push`). To swap in a
   clip, put it in `src/egg/` and set `"clip": "ride.mp4"` (and `seconds`); the still stays its fallback. Game
   tuning (`startSpeed`, `maxSpeed`, `accel`, `hearts`, `view`, `scarf`) is in `egg.json` → `game`.
@@ -624,7 +637,8 @@ cd tools && npm install --no-save three@0.128.0 @fontsource/teko @fontsource/cha
 .venv/bin/python site_check.py                        # canonical / og / twitter use SITE.url; no stray addresses; no file over 25 MiB
 .venv/bin/python egg_check.py out/egg                 # tram Easter egg: marker findable at 4 sizes, Directory entry, deep links, ride, the menu, whole lamp posts, the run, back to the city;
                                                    # the water, the courier, reaction time, the input buffer and the jump's squash and stretch measured on the real canvas,
-                                                   # all five couriers at both sizes, choosing one by touch and by keyboard, reload, blocked storage, &hero=N and its fallback, Chromium + WebKit
+                                                   # all five couriers at both sizes, choosing one by touch and by keyboard, reload, blocked storage, &hero=N and its fallback, Chromium + WebKit;
+                                                   # no menu covers the courier on 42 screens, double taps, a slow line, turning the phone
 .venv/bin/python version_check.py                     # a changed film file gets a new ?v= address, unchanged ones keep theirs
 .venv/bin/python cache_check.py <old dist>            # a returning visitor: old build then this one in one browser profile, no stale film file
 .venv/bin/playwright install webkit && .venv/bin/python webkit_check.py out/webkit   # scrub + frame times in Safari's engine

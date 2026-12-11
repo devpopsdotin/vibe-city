@@ -1707,9 +1707,9 @@
   function menuLayout() {
     if (!MN.kind || !M) return;
     if (MN.kind === 'title') { titleLayout(); return; }
-    const L = M.layout(), keep = keepOut(), minH = thumb(), slim = W < 200, words = W < 134 ? font.wide(MN.lines.big) + 9 : font.width(MN.lines.big) * 2 + 9, hp = MN.lines.plate ? MN.lines.plate.h : 0;
+    const L = M.layout(), keep = keepOut(), minH = thumb(), slim = W < 200, words = W < 136 ? font.wide(MN.lines.big) + 9 : font.width(MN.lines.big) * 2 + 9, hp = MN.lines.plate ? MN.lines.plate.h : 0;
     const shape = ({ bh, plate, tight, right, lim }) => {
-      const x0 = right ? beside(L) : 4 + safe.l, x1 = W - 4, bw = Math.min(x1 - x0 - 4, 236), drop = bh < 44 || H < 270 ? 8 : 14, ph = plate ? hp + 5 : 0;
+      const x0 = right ? beside(L) : 4 + safe.l, x1 = W - 4, bw = Math.min(x1 - x0 - 2, 236), drop = bh < 44 || H < 270 ? 8 : 14, ph = plate ? hp + 5 : 0;
       if (bw < words) return null;
       const bx = Math.round((x0 + x1 - bw) / 2), list = MN.items.map((it) => { const label = tight && it.short || it.label; return { it, label, w: font.wide(label) + (tight ? 10 : it.go ? (slim ? 16 : 30) : slim ? 12 : 18), h: Math.max(it.go ? 19 : 15, minH) }; });
       const body = drop + bh + ph + 6 + list[0].h, top = L.portrait ? Math.ceil((54 * DPR) / SC) - drop + 6 + safe.t : 3;
@@ -1729,7 +1729,7 @@
     const tall = [[44, 1, 0], [36, 1, 0], [36, 1, 1], [26, 1, 0], [26, 1, 1], [20, 1, 1]], low = [[36, 0, 1], [26, 0, 1], [20, 0, 1]];
     let lay = null;
     for (const [lim, list] of [[L.street - 2, tall], [L.ground, [...tall, ...low]], [H - 4, [...tall, ...low]]]) for (const [bh, plate, tight] of list) for (const right of L.portrait && lim < L.ground ? [0] : [0, 1]) lay = lay || shape({ bh, plate, tight, right, lim });
-    MN.lay = lay || { bx: 6, by: 8, bw: W - 12, bh: 20, wireY: 4, plateY: 30, btn: MN.items.map((it, i) => ({ it, label: it.short || it.label, x: 6, y: 34 + i * 18, w: W - 12, h: 15 })) };
+    MN.lay = lay || { bx: 6, by: 36, bw: W - 12, bh: 20, wireY: 32, plateY: 58, btn: MN.items.map((it, i) => ({ it, label: it.short || it.label, x: 6, y: 62 + i * 18, w: W - 12, h: 15 })) }; // (no such screen is known)
     overlay(MN.lay.btn);
   }
   // the real buttons, over the drawn ones (CSS pixels)

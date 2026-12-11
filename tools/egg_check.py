@@ -942,7 +942,9 @@ def menus_clear(pw):
 
     def look(kind, size, at, page):
         for v in at:
-            page.set_viewport_size({"width": v[0], "height": v[1]}); page.wait_for_timeout(120)
+            page.set_viewport_size({"width": v[0], "height": v[1]})
+            page.wait_for_function("([w, h]) => innerWidth === w && innerHeight === h && TramRun.layout().W === Math.ceil(Math.round(w * devicePixelRatio) / TramRun.state().scale) && TramRun.layout().H === Math.ceil(Math.round(h * devicePixelRatio) / TramRun.state().scale)", arg=[v[0], v[1]], timeout=20000)
+            page.evaluate("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))")  # (drawn at the new size)
             bad = page.evaluate(COVER); a = seen.setdefault((kind, size), [0, []]); a[0] += 1
             if bad:
                 a[1].append((v, bad[:4]))
