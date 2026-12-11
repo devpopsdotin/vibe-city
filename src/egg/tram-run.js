@@ -1476,7 +1476,7 @@
     }
     // a slide under a sign: whoever sits too high for it is pressed down to fit while it passes over them (the rules
     // let every courier through at both sizes, so it must not look as if the head went into the board)
-    const UNDER = 26;
+    const UNDER = 28;
     function duck(S, h) {
       if (!(S.slide > 0) || S.y > 0 || h <= UNDER) return 1;
       let u = 0; for (const e of S.ents) if (e.type === 'sign' && !e.hit) u = Math.max(u, clamp((54 - Math.abs(e.z - S.dist) * PXM) / 14, 0, 1));
@@ -1892,7 +1892,7 @@
       if (it.hero) { if (kb) brackets(g2, b.x + ox, b.y, b.w, b.h, P); continue; } // (its window is drawn)
       // a lit tube is what is chosen (of the two sizes) or what comes first (Start, Run again, Resume); a button the mouse is
       // on, or the keyboard, only has its outline lit, and the keyboard's has gold brackets
-      const on = it.on ? it.on() : it.go || it.down, at = !on && (it.hover || kb);
+      const on = it.on ? it.on() : it.go || it.down, at = it.at = !on && (it.hover || kb);
       if (on && !it.lit) it.flick = calm ? -1 : 0;
       it.lit = on ? 1 : 0;
       if (it.flick >= 0) { it.flick += rdt; if (it.flick > 0.16) it.flick = -1; }
@@ -1942,7 +1942,7 @@
       for (const [c, q] of [[P.plum, 1], [P.pink, 0]]) { R(c, a - q, py - 1 - q, w + 2 * q, 1); R(c, a - q, py + PANE + q, w + 2 * q, 1); R(c, a - q, py - 1, 1, h); R(c, a + w - 1 + q, py - 1, 1, h); }
       R(P.rose, a + 2, py - 1, w - 4, 1);
     }
-    const nm = (mine || { it: { label: '' } }).it.label, nx = x + Math.round((T.w - font.wide(nm)) / 2), ny = y + T.band + PANE + 2;
+    const nm = T.name = (mine || { it: { label: '' } }).it.label, nx = x + Math.round((T.w - font.wide(nm)) / 2), ny = y + T.band + PANE + 2;
     font.big(g2, nm, nx, ny + 1, P.ink); font.big(g2, nm, nx, ny, P.sun);
     for (const [ax, d] of [[nx - 9, 1], [nx + font.wide(nm) + 5, -1]]) for (let q = 0; q < 4; q++) R(P.white, d > 0 ? ax + q : ax + 3 - q, ny + 3 - q, 1, 1 + q * 2); // the arrow keys do it too
     if (lay.sizeAt) { const w = font.width('SIZE') + 8; R(P.ink, lay.sizeAt[0] + ox - 5, lay.sizeAt[1] - 4, w + 2, 13); R(P.deep, lay.sizeAt[0] + ox - 4, lay.sizeAt[1] - 3, w, 11); font.text(g2, 'SIZE', lay.sizeAt[0] + ox, lay.sizeAt[1], P.white); }
@@ -2269,8 +2269,8 @@
       board: lay && MN.kind ? { x: lay.bx, y: lay.by, w: lay.bw, h: lay.bh, wire: lay.wireY } : null,
       bottom: lay && MN.kind ? Math.max(...lay.btn.map((b) => b.y + b.h)) : null,
       strip: lay && lay.strip || null, plate: lay && lay.plateOn ? { x: lay.bx + 10, y: lay.plateY, w: lay.bw - 20, h: 24 } : lay && lay.plate || null,
-      keep: MN.kind ? keepOut()[0] : null, waiting: !!MN.wait,
-      buttons: lay && MN.kind ? lay.btn.map((b) => { const r = b.it.b.getBoundingClientRect(), left = parseFloat(cv.style.left) || 0; return { label: b.it.label, hero: b.it.hero || 0, size: b.it.size || null, on: b.it.on ? b.it.on() : null, x: b.x, y: b.y, w: b.w, h: b.h, css: { x: r.x, y: r.y, w: r.width, h: r.height }, drawnCss: { x: left + b.x * k, y: b.y * k } }; }) : [] };
+      keep: MN.kind ? keepOut()[0] : null, sill: lay && lay.strip ? lay.strip.name : null, hudTop: safe.t, waiting: !!MN.wait,
+      buttons: lay && MN.kind ? lay.btn.map((b) => { const r = b.it.b.getBoundingClientRect(), left = parseFloat(cv.style.left) || 0; return { label: b.it.label, hero: b.it.hero || 0, size: b.it.size || null, on: b.it.on ? b.it.on() : null, lit: !!b.it.lit, outlined: !!b.it.at, ringed: document.activeElement === b.it.b && b.it.b.matches(':focus-visible'), x: b.x, y: b.y, w: b.w, h: b.h, css: { x: r.x, y: r.y, w: r.width, h: r.height }, drawnCss: { x: left + b.x * k, y: b.y * k } }; }) : [] };
   };
   TramRun.lamps = () => (M ? M.lamps() : []);
   TramRun.layout = () => (M ? M.layout() : null);

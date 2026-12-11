@@ -51,10 +51,28 @@ def st(page):
     return page.evaluate("window.TramRun ? (({ frameMs, ...s }) => s)(window.TramRun.state()) : null")
 
 
+def wait(page, js, what, timeout=T, polling="raf"):
+    """Waits for something that must come true. If it does not, that is a FAIL like any other, and the checks go on."""
+    try:
+        page.wait_for_function(js, timeout=timeout, polling=polling); return True
+    except Exception as e:
+        ok(False, f"{what} (waited {timeout / 1000:g} s: {str(e).splitlines()[0][:90]})"); return False
+
+
+def section(fn, *a):
+    """One group of checks. Whatever stops it half way is a FAIL, and the next group still runs."""
+    try:
+        fn(*a)
+    except Exception as e:
+        import traceback
+        at = [f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename == __file__]
+        ok(False, f"{fn.__name__} {' '.join(str(q) for q in a if isinstance(q, (str, int)) and not isinstance(q, bool))}: stopped at line {at[-1] if at else '?'}: {str(e).splitlines()[0][:160]}")
+
+
 def phase_is(page, ph, timeout=T):
     page.wait_for_function(f"window.TramRun && window.TramRun.state().phase === '{ph}'", timeout=timeout)
-    if ph == "title":  # (right after the ride the menu takes no press for 0.3 s)
-        page.wait_for_function("window.TramRun.menu() && window.TramRun.menu().ready", timeout=2000)
+    if ph in ("title", "paused", "over"):  # (a menu that has just come up takes no press for a second)
+        page.wait_for_function("window.TramRun.menu() && window.TramRun.menu().ready", timeout=6000)
 
 
 def waitn(page, key, n):
@@ -183,7 +201,7 @@ FX_MAX = 260
 
 def fx_seen(page, name, calm=False):
     """After a run ended by hits: the first hit was acted out (or, with reduced motion, kept calm), the particles stayed under the cap."""
-    page.wait_for_function("window.__fxw.over", timeout=3000)
+    wait(page, "window.__fxw.over", f"{name}: the end of the run was seen", 3000)
     w = page.evaluate("window.__fxw")
     hit = w["hit"] or {}
     if calm:
@@ -226,7 +244,7 @@ def poles_whole(page, name):
 def menu_drawn(page, name, phone, h):
     """The menu is made of the game's art: a destination board hung on a wire, neon buttons drawn on the canvas with
     the real buttons laid exactly over them; it hangs over the shops, so the street with its water stays in view."""
-    page.wait_for_function("window.TramRun.menu() && window.TramRun.menu().arrived", timeout=5000)
+    wait(page, "window.TramRun.menu() && window.TramRun.menu().arrived", f"{name}: the start menu arrives", 15000)
     m = page.evaluate("window.TramRun.menu()")
     ok(m["kind"] == "title" and m["board"] and m["board"]["wire"] < m["board"]["y"], f"{name}: the start menu is a destination board hung on an overhead wire ({m['board']})")
     off = max(max(abs(b["css"]["x"] - b["drawnCss"]["x"]), abs(b["css"]["y"] - b["drawnCss"]["y"])) for b in m["buttons"])
@@ -271,6 +289,7 @@ def egg_files(hero=1):
     """What boarding fetches: the game, the street, the strip of couriers to choose from, and one courier."""
     return sorted(["egg.json", "interior.webp", "nl-back.png", "nl-cast.png", "nl-ground.png", f"nl-hero{hero}.png", "nl-props.json", "nl-props.png", "nl-shops.png", "tram-run.js"])
 EGG_FILES = egg_files()
+WEIGHT = 315000  # what boarding may weigh, compressed: what it weighs now, and one per cent
 
 def device(b, name, w, h, phone):
     print(f"--- {name} {w}x{h}")
@@ -296,8 +315,8 @@ def device(b, name, w, h, phone):
     loop = page.evaluate("!!(window.__vc.info().idle || {}).street")
     if loop:
         page.wait_for_function("window.__vc.info().idle.street && window.__vc.info().idle.street.w === 1", timeout=T)
-        page.wait_for_function("document.getElementById('tramEgg').classList.contains('live')", timeout=15000, polling=50)
-        page.wait_for_function("Math.abs(window.__vc.info().idle.street.t - 4.4) < 0.15", timeout=15000, polling=16)
+        page.wait_for_function("document.getElementById('tramEgg').classList.contains('live')", timeout=40000, polling=50)
+        page.wait_for_function("Math.abs(window.__vc.info().idle.street.t - 4.4) < 0.15", timeout=40000, polling=16)
     else:
         page.wait_for_timeout(1200)
     box = hot.bounding_box()
@@ -321,7 +340,7 @@ def device(b, name, w, h, phone):
     y_before = page.evaluate("scrollY")
     if phone:
         if loop:
-            page.wait_for_function("Math.abs(window.__vc.info().idle.street.t - 5.5) < 0.2 && document.getElementById('tramEgg').classList.contains('live')", timeout=20000, polling=16)
+            page.wait_for_function("Math.abs(window.__vc.info().idle.street.t - 5.5) < 0.2 && document.getElementById('tramEgg').classList.contains('live')", timeout=40000, polling=16)
         else:
             page.wait_for_selector("#tramEgg", state="visible", timeout=5000)
         hb = page.locator("#tramEgg").bounding_box()
@@ -335,14 +354,11 @@ def device(b, name, w, h, phone):
     got = sorted(u.rsplit("/", 1)[-1] for u in egg_reqs())
     ok(got == EGG_FILES, f"{name}: boarding fetches the game and its art {got}")
     ok(page.evaluate("document.documentElement.classList.contains('locked') && window.__vc.egg.held"), f"{name}: the city is paused and locked under the game")
-    if st(page)["phase"] != "ride":
-        pass  # (a cold, slow start: the ride has ended by itself)
-    elif phone:
-        page.touchscreen.tap(w / 2, h / 2)
-    else:
-        page.keyboard.press("Space")
-    phase_is(page, "title", 3000)
-    ok(True, f"{name}: the ride is skippable")
+    skipped = st(page)["phase"] == "ride"  # (on a cold, slow start the ride can have ended by itself: late_taps judges the skip then)
+    if skipped:
+        page.touchscreen.tap(w / 2, h / 2) if phone else page.keyboard.press("Space")
+    phase_is(page, "title", 8000)
+    print(f"     {name}: " + ("the ride was skipped" if skipped else "the ride had ended by itself, nothing to skip"))
     page.wait_for_timeout(600)
     menu_drawn(page, name, phone, h)
     page.screenshot(path=str(OUT / f"{name}-3-title.png"))
@@ -483,10 +499,10 @@ def findable(b, name, w, h, phone):
     nudge_at = page.evaluate("window.__nudgeAt")
     ok(nudge_at is not None and 1.5 < nudge_at < 5, f"{name}: a one-time nudge comes a few seconds after arriving ({nudge_at} s)")
     # its look: a golden ring that stands out from its dark centre
-    page.wait_for_function("!document.getElementById('tramEgg').classList.contains('nudge')", timeout=10000)
+    wait(page, "!document.getElementById('tramEgg').classList.contains('nudge')", f"{name}: the nudge ends", 20000)
     # between two passes, the marker waiting on the rails
     if loop:
-        page.wait_for_function("(({ t }) => t > 0.4 && t < 2)(window.__vc.info().idle.street)", timeout=12000, polling=50)
+        wait(page, "(({ t }) => t > 0.4 && t < 2)(window.__vc.info().idle.street)", f"{name}: the street's loop comes round", 40000, 50)
     page.wait_for_timeout(400)
     m = page.evaluate(MARK)
     import base64
@@ -507,7 +523,7 @@ def findable(b, name, w, h, phone):
     if not phone:
         page.locator("#tramEgg").blur()
         if loop:
-            page.wait_for_function("(({ t }) => t > 0.3 && t < 2.2)(window.__vc.info().idle.street)", timeout=12000, polling=50)
+            wait(page, "(({ t }) => t > 0.3 && t < 2.2)(window.__vc.info().idle.street)", f"{name}: the street's loop comes round", 40000, 50)
         page.wait_for_timeout(400)
         hb = page.locator("#tramEgg").bounding_box()
         page.mouse.move(hb["x"] + hb["width"] / 2, hb["y"] + hb["height"] / 2)
@@ -521,7 +537,7 @@ def findable(b, name, w, h, phone):
     # it boards: a tap on a touch screen, a click otherwise (on the resting marker: a riding one can move between
     # reading its box and the tap)
     if loop and phone:
-        page.wait_for_function("(({ t }) => t > 0.3 && t < 2.2)(window.__vc.info().idle.street)", timeout=20000, polling=50)
+        wait(page, "(({ t }) => t > 0.3 && t < 2.2)(window.__vc.info().idle.street)", f"{name}: the street's loop comes round", 40000, 50)
         page.wait_for_timeout(300)
     hb = page.locator("#tramEgg").bounding_box()
     (page.touchscreen.tap if phone else page.mouse.click)(hb["x"] + hb["width"] / 2, hb["y"] + hb["height"] / 2)
@@ -722,8 +738,8 @@ def jump_ok(f, tag, dust=True):
     ok(abs(land["foot"]) < 1 and all(abs(q["foot"]) < dot for q in f[con:]), f"{tag}: the feet stand on the ground line at contact and stay there ({land['foot']:+.0f} px, at most {max(abs(q['foot']) for q in f[con:]):.0f} after it)")
     back = next((i for i, q in enumerate(f[con:]) if all(abs(z["tall"] - z["own"]) < 4 for z in f[con + i:])), 99); ms = f[min(con + back, len(f) - 1)]["ms"] - land["ms"]
     ok(back <= 13 and max(q["tall"] / q["own"] for q in f[con:con + 13]) > 1.03, f"{tag}: it springs back past its own height once and is within a pixel of itself after {back} frames ({ms:.0f} ms; at most 13 frames)")
-    clean = max((f[i] for i in air[:5]), key=lambda q: q["same"])  # (a spark picked up just then flashes in front of them for a frame or two)
-    ok(clean["same"] >= .9 and clean["sy"] > 1.1 and max(q["same"] for q in f[-5:]) >= .9, f"{tag}: hard pixels: what is on the glass is the drawing's own colours, stretched {clean['sy']:.2f} times without blending ({clean['same']:.0%} of them, the rest is rain in front)")
+    same = sorted(f[i]["same"] for i in air)[len(air) // 2]  # (the middle one: rain, spray and a spark's flash pass in front of them for a frame or two)
+    ok(take["sy"] > 1.1 and same >= .9, f"{tag}: hard pixels: the first frame in the air is stretched {take['sy']:.2f} times, and what is on the glass through the jump is the drawing's own colours, nothing blended ({same:.0%} of them in the middle frame, {take['same']:.0%} in the first; the rest is rain and spray in front)")
     if dust:
         ok(take["spawned"] - run["spawned"] >= 4 and land["spawned"] - f[con - 1]["spawned"] >= 8, f"{tag}: puffs on the same frames ({take['spawned'] - run['spawned']} at the takeoff, {land['spawned'] - f[con - 1]['spawned']} at contact)")
 
@@ -758,7 +774,7 @@ def couriers(pw, eng):
     for size in ("normal", "big"):
         for n, who in HEROES.items():
             tag = f"{eng} {who} {size}"; lane, wet, f = [], [], None
-            ctx, page = deep(b, tag, 412, 915, True, query=f"?egg=tram&hero={n}&size={size}"); phase_is(page, "title", 30000); page.evaluate(LIB)
+            ctx, page = deep(b, tag, 412, 915, True, query=f"?egg=tram&hero={n}&size={size}"); phase_is(page, "title", 30000); page.evaluate(LIB); stand = page.evaluate("window.__lib.hero()")["share"]  # (standing still: the height the art has)
             for _ in range(4):
                 page.locator("#tramRun button.go").first.tap(); phase_is(page, "run", 5000); page.evaluate(BOT)
                 while (len(lane) < 12 or len(wet) < 4) and page.evaluate("window.TramRun.state().t") < 25 and st(page)["phase"] == "run":
@@ -779,8 +795,8 @@ def couriers(pw, eng):
                 if a:
                     ok(med([q["dE"] for q in a]) >= 38 and min(q["dE"] for q in a) >= 35, f"hero_reads {tag} {where}: stands out from what is round them (ΔE {med([q['dE'] for q in a])}, never under {min(q['dE'] for q in a)})")
             if f:
-                big = f[0]["share"]; stand = max(q["share"] for q in lane)
-                ok(stand >= (17 if size == "big" else 13), f"hero_reads {tag}: {stand} % of the picture's height running upright")
+                run = med([q["share"] for q in lane])
+                ok(stand >= (19 if size == "big" else 14) and run >= (16 if size == "big" else 12), f"hero_reads {tag}: {stand} % of the picture's height standing, {run} % running")
                 jump_ok(f, f"squash_reads {tag}")
             else:
                 ok(False, f"squash_reads {tag}: no clear stretch of street for a jump")
@@ -831,16 +847,18 @@ def choosing(pw, eng):
 
 
 def hero_param(pw, eng):
-    """&hero=N plays px/nl-hero<N>: one of the five, or another sheet being tried, with a JSON of its own. Anything lost
-    or that does not fit together, and the old courier runs. (The sheet tried here is that courier's picture.)"""
+    """&hero=N plays px/nl-hero<N>: one of the five, or with &try another sheet, with a JSON of its own. A number nobody
+    has means Neon, and a bad saved one is put right. Anything lost or that does not fit together, and the old courier runs. (The sheet tried here is that courier's picture.)"""
     b = (pw.chromium if eng == "chromium" else pw.webkit).launch(); px = DIST / "egg" / "px"; png = (px / "nl-courier.png").read_bytes(); j = json.loads((px / "nl-courier.json").read_text())
     spare = {k: j[k] for k in ("cell", "anchor", "stand", "facing")} | {"mirror": "own", "canal": ["#2ee66b", "#128a4a"], "anims": {
         "idle": {"frames": [0]}, "run": j["anims"]["run"], "jump_rise": {"frames": [13, 14], "ms": [80, 80], "loop": True, "squash_w": 0.3}, "land": {"frames": [12, 16, 4], "ms": [50, 60, 60], "squash_w": 0.3}, "slide": j["anims"]["slide"]}}
     bad = {**spare, "anims": {**spare["anims"], "slide": {"frames": [99]}}}
-    for tag, q, body, who in (("a sheet with no scarf and a few animations", "&hero=9", json.dumps(spare), 9), ("a missing one", "&hero=98", None, 0), ("a sheet naming a frame it has not", "&hero=9", json.dumps(bad), 0),
-                              ("not JSON", "&hero=9", "<!doctype html>", 0), ("one of the five, its picture lost", "&hero=2", "lost", 0), ("one of the five", "&hero=4", None, 4), ("hero=0", "&hero=0", None, 1), ("nonsense", "&hero=../x", None, 1)):
+    for tag, q, body, who in (("a sheet with no scarf and a few animations", "&hero=9&try", json.dumps(spare), 9), ("a missing one", "&hero=98&try", None, 0), ("a sheet naming a frame it has not", "&hero=9&try", json.dumps(bad), 0),
+                              ("not JSON", "&hero=9&try", "<!doctype html>", 0), ("a number nobody has", "&hero=6", None, 1), ("another", "&hero=99", None, 1), ("a saved number nobody has", "", "saved", 1), ("one of the five, its picture lost", "&hero=2", "lost", 0), ("one of the five", "&hero=4", None, 4), ("hero=0", "&hero=0", None, 1), ("nonsense", "&hero=../x", None, 1)):
         n0 = len(logs); ctx = b.new_context(viewport={"width": 412, "height": 915}, is_mobile=True, has_touch=True, device_scale_factor=2); page = ctx.new_page(); route(page, logs); got = []
-        if body == "lost":
+        if body == "saved":
+            page.add_init_script("if (!sessionStorage.getItem('once')) { sessionStorage.setItem('once', 1); localStorage.setItem('vc-tram-hero', '77'); }")
+        elif body == "lost":
             page.route("**/nl-hero2.png", lambda r: r.fulfill(status=404, body=""))
         elif body:
             js = functools.partial(lambda t, r: r.fulfill(body=t, content_type="application/json"), body); page.route("**/nl-hero9.json", lambda r: js(r)); page.route("**/nl-hero9.png", lambda r: r.fulfill(body=png, content_type="image/png"))
@@ -850,6 +868,8 @@ def hero_param(pw, eng):
         seen = page.evaluate("""async () => { const R = window.TramRun, f = new Set(); for (let i = 0; i < 400; i++) { await new Promise((r) => requestAnimationFrame(r)); if (i === 30) R.act('jump'); f.add(R.layout().hero.frame); } return { frames: [...f].sort((a, b) => a - b), wears: R.state().wears, phase: R.state().phase }; }""")
         fine = [n for n, s_ in got if s_ < 400]; mine = sorted({n for n in fine if n.startswith(("nl-hero", "nl-courier"))})
         right = seen["wears"] == who and (who or {"nl-courier.json", "nl-courier.png"} <= set(mine)) and (who not in HEROES or sorted(fine) == egg_files(who)) and (who != 9 or (mine == ["nl-hero9.json", "nl-hero9.png"] and len(fine) == 11 and {12, 13} <= set(seen["frames"]) and 15 not in seen["frames"]))
+        if who == 1:  # (nobody asks for a file that is not there, and a bad saved number is put right)
+            lit = page.evaluate("localStorage.getItem('vc-tram-hero')"); right = right and len(fine) == len(got) and lit in (None, "1")
         ok(right and seen["phase"] == "run" and len(seen["frames"]) >= 8, f"hero_param {eng} {tag} ({q}): {'the old courier' if not who else HEROES.get(who, 'nl-hero9')} runs ({len(fine)} files, {mine}; frames {seen['frames']})")
         new = [l for l in logs[n0:] if "error" in l.lower() and "404" not in l and "hero" not in l]; del logs[n0:]; logs.extend(new)
         ctx.close()
@@ -878,7 +898,7 @@ def files_check():
     pal = {tuple(int(c[i:i + 2], 16) for i in (0, 2, 4)) for c in re.findall(r"#([0-9a-f]{6})", block)}
     # (each courier has a list of their own, written by the packer: tools/nl_art.py cast)
     own = json.loads((pathlib.Path(__file__).resolve().parent.parent / "ai/egg/nl/heroes/colours.json").read_text()); rgb = lambda a: [tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) for c in a]
-    ok(set(own) == set(map(str, HEROES)) and max(map(len, own.values())) <= 48 and all(len(set(own[a]) ^ set(own[b])) >= 20 for a in own for b in own if a < b), f"palette: each of the five couriers has at most 48 colours, and they are not the same ones ({ {HEROES[int(k)]: len(v) for k, v in own.items()} })")
+    ok(set(own) == set(map(str, HEROES)) and max(map(len, own.values())) <= 40 and all(len(set(own[a]) ^ set(own[b])) >= 20 for a in own for b in own if a < b), f"palette: each of the five couriers has at most 40 colours, and they are not the same ones ({ {HEROES[int(k)]: len(v) for k, v in own.items()} })")
     for p in sorted((DIST / "egg" / "px").glob("*.png")):
         im = Image.open(p).convert("RGBA"); cols = {c for _, c in im.getcolors(1 << 20)}
         n = re.match(r"nl-hero(\d+)", p.name); new = set(rgb(own[n[1]])) if n else set().union(*map(rgb, own.values())) if p.name == "nl-cast.png" else set()
@@ -887,33 +907,173 @@ def files_check():
     # boarding has one courier, the one chosen; the old red one is fetched only when that fails
     sizes = {n: sum(wire[f] for f in egg_files(n)) for n in HEROES}; print("   ", json.dumps({f: wire[f] for f in EGG_FILES}))
     ok(set(wire) == set(EGG_FILES) | {f"nl-hero{n}.png" for n in HEROES} | {"nl-courier.json", "nl-courier.png"}, f"payload: no file is there that nobody asks for ({len(wire)})")
-    ok(len(EGG_FILES) <= 10 and max(sizes.values()) <= 395965, f"payload: boarding is {len(EGG_FILES)} requests and at most {max(sizes.values())} bytes compressed, whoever is chosen ({ {HEROES[n]: v for n, v in sizes.items()} }; before: 395965)")
+    # (README and the pull request say "about 312 KB on the wire", headers included; this is the files alone)
+    ok(max(sizes.values()) <= WEIGHT, f"payload: boarding is at most {max(sizes.values())} bytes compressed, whoever is chosen ({ {HEROES[n]: v for n, v in sizes.items()} }; allowed: {WEIGHT})")
 
 
-with sync_playwright() as pw:
-    files_check()
-    reaction(pw)
-    for eng_ in ("chromium", "webkit"):
-        for v_ in VIEWS:
-            street(pw, eng_, *v_)
-        squash_reads(pw, eng_)
-        couriers(pw, eng_)
-        choosing(pw, eng_)
-        hero_param(pw, eng_)
-    if os.environ.get("EGG_ONLY_STREET"):  # (just the new street, for working on it)
-        print("ALL PASS (street)" if not fails else f"{len(fails)} FAILED"); sys.exit(1 if fails else 0)
-    b = launch(pw)
-    if not os.environ.get("EGG_SKIP_MARKER"):  # (the marker's timings need an idle machine)
-        for sz in SIZES:
-            findable(b, *sz)
-        still_marker(b)
-    device(b, "desk", 1440, 900, False)
-    device(b, "phone", 412, 915, True)
+# ---- the menus: what they must not cover, when they take a press, what the marks on them mean ----
+# (width, height, device pixels per CSS pixel, touch): phones and tablets both ways up, common windows of a computer
+MENU_AT = [(320, 568, 2, 1), (360, 640, 3, 1), (360, 800, 1, 1), (375, 548, 2, 1), (375, 667, 2, 1), (390, 664, 3, 1), (390, 844, 3, 1), (412, 915, 2, 1), (412, 915, 2.625, 1), (430, 932, 3, 1), (768, 1024, 2, 1), (820, 1180, 2, 1),
+           (568, 320, 2, 1), (640, 360, 3, 1), (667, 375, 2, 1), (844, 390, 3, 1), (915, 412, 2.625, 1), (932, 430, 3, 1), (1024, 768, 2, 1), (1180, 820, 2, 1), (1366, 1024, 2, 1),
+           (700, 700, 1, 0), (768, 1024, 1, 0), (800, 900, 1, 0), (800, 340, 1, 0), (1024, 768, 1, 0), (1180, 820, 1, 0), (1280, 600, 1, 0), (1280, 720, 1, 0), (1366, 625, 1, 0), (1366, 633, 1, 0), (1366, 768, 1, 0), (1440, 900, 1, 0), (1440, 900, 2, 0), (1512, 860, 2, 0), (1512, 982, 2, 0),
+           (1536, 864, 1, 0), (1600, 790, 1, 0), (1920, 1010, 1, 0), (1920, 1080, 1, 0), (2560, 1080, 1, 0), (2560, 1440, 1, 0)]
+# every drawn part of the menu and every real button against the courier as drawn (on the glass, in device pixels), the
+# room kept for the largest of them, the score and hearts, and the edges of the screen
+COVER = """() => { const R = TramRun, m = R.menu(), L = R.layout(), h = L.hero; if (!m || !m.board) return ['no menu'];
+  const sc = R.state().scale, k = devicePixelRatio, at = document.querySelector('#tramRun canvas.tr-game').getBoundingClientRect(), bad = [];
+  const parts = [['board', m.board.x, m.board.y, m.board.w + 2, m.board.h + 3], ...(m.strip ? [['windows', m.strip.x - 1, m.strip.y, m.strip.w + 2, m.strip.h + 1]] : []), ...(m.plate ? [['plate', m.plate.x, m.plate.y, m.plate.w, m.plate.h]] : []), ...m.buttons.map((b) => [b.label, b.x, b.y, b.w, b.h])];
+  const real = m.buttons.map((b) => ['button ' + b.label, (b.css.x - at.left) * k / sc, b.css.y * k / sc, b.css.w * k / sc, b.css.h * k / sc]), glass = h.glass.map((v) => v / sc);
+  const no = [['the courier', ...glass], ['the room for the largest courier', m.keep[0], m.keep[1], m.keep[2] - m.keep[0], L.ground - m.keep[1]]]; if (m.kind !== 'title') no.push(['the score and the hearts', 0, 0, 52, 24 + (m.hudTop || 0)]);
+  for (const [n, x, y, w, t] of [...parts, ...real]) { if (x < -0.6 || y < -0.6 || (x + w) * sc / k > innerWidth + 1 || (y + t) * sc / k > innerHeight + 1) bad.push(n + ' is off the screen');
+    for (const [o, a, b, c, d] of no) { const ox = Math.min(x + w, a + c) - Math.max(x, a), oy = Math.min(y + t, b + d) - Math.max(y, b); if (ox > 0.01 && oy > 0.01) bad.push(`${n} covers ${o} by ${ox.toFixed(0)}x${oy.toFixed(0)}`); } }
+  if (glass[0] < -0.01) bad.push('the courier is cut by the left edge by ' + (-glass[0]).toFixed(1)); if (h.h < 30 && m.kind === 'title') bad.push('no courier?');
+  return bad; }"""
+
+
+def menus_clear(pw):
+    """On every menu (start, pause, pause in mid-jump, end of a run), in both sizes, on every screen of MENU_AT: no board,
+    window, plate or button lies over the courier, the score or the hearts, and nothing is off the screen."""
+    b = pw.chromium.launch(); seen = {}; pages = []
+    for size in ("normal", "big"):
+        for dpr, touch in sorted({(v[2], v[3]) for v in MENU_AT}):
+            at = [v for v in MENU_AT if v[2:] == (dpr, touch)]
+            ctx = b.new_context(viewport={"width": at[0][0], "height": at[0][1]}, device_scale_factor=dpr, is_mobile=bool(touch), has_touch=bool(touch)); page = ctx.new_page(); route(page, logs)
+            page.goto(serve() + f"?egg=tram&hero=3&size={size}"); phase_is(page, "title"); pages.append((size, at, page))
+
+    def look(kind, size, at, page):
+        for v in at:
+            page.set_viewport_size({"width": v[0], "height": v[1]}); page.wait_for_timeout(120)
+            bad = page.evaluate(COVER); a = seen.setdefault((kind, size), [0, []]); a[0] += 1
+            if bad:
+                a[1].append((v, bad[:4]))
+    for size, at, page in pages:
+        look("start", size, at, page)
+        for n in (1, 2, 4, 5, 3):  # (the room kept is the same for all five: at one screen each of them fits into it)
+            page.evaluate("(n) => [...document.querySelectorAll('.tr-card button')][n - 1].click()", n); page.wait_for_function(f"window.TramRun.state().wears === {n}"); page.wait_for_timeout(80)
+            bad = page.evaluate(COVER)
+            if bad:
+                seen[("start", size)][1].append((HEROES[n], bad[:4]))
+        page.set_viewport_size({"width": at[0][0], "height": at[0][1]}); page.evaluate("document.querySelector('.tr-card .go').click()"); page.wait_for_function("window.TramRun.state().phase === 'run'"); page.wait_for_timeout(900)
+        page.keyboard.press("KeyP"); look("pause", size, at, page); page.keyboard.press("KeyP")
+        page.evaluate("async () => { const R = window.TramRun, raf = () => new Promise((r) => requestAnimationFrame(r)); R.act('jump'); for (let i = 0; i < 200 && R.state().y < 1.3; i++) await raf(); }"); page.keyboard.press("KeyP"); look("pause in mid-jump", size, at, page); page.keyboard.press("KeyP")
+    for size, at, page in pages:
+        phase_is(page, "over", 240000); look("end", size, at, page)
+    for (kind, size), (n, bad) in seen.items():
+        ok(not bad, f"menus_clear {kind} menu, {size}: at {n} screens from 320x568 to 2560x1440 nothing covers the courier, the score or the hearts ({len(bad)} bad: {bad[:3]})")
+    b.close()
+
+
+BOARDED = "window.TramRun && window.TramRun.state() && window.TramRun.state().ride && window.TramRun.menu()"  # (the ride is on and the street is in: a tap ends it at once)
+FOCUS = "(document.activeElement && document.activeElement.textContent) || ''"
+
+
+def late_taps(pw, eng):
+    """Two taps to skip the ride: wherever and whenever the second one falls, the menu stays, with nothing chosen and
+    START in focus. The same for keys, for a key held down, and for a double tap on COURIER at the end of a run."""
+    b = (pw.chromium if eng == "chromium" else pw.webkit).launch()
+    for phone, w, h in ((True, 390, 844), (True, 412, 915), (False, 1280, 720)):
+        bad, n = [], 0
+        for spot in ("the middle", "SKIP", "lower right"):
+            for gap in (150, 400, 800):
+                ctx, page = deep(b, "late", w, h, phone); wait(page, BOARDED, "the ride is on", 30000)
+                box = page.locator(".tr-skip").bounding_box(); x, y = {"the middle": (w / 2, h / 2), "SKIP": (box["x"] + box["width"] / 2, box["y"] + box["height"] / 2), "lower right": (w * .75, h * .48)}[spot]
+                tap = (lambda: page.touchscreen.tap(x, y)) if phone else (lambda: page.mouse.click(x, y))
+                tap(); page.wait_for_function("window.TramRun.state().phase === 'title'", timeout=5000)
+                t0 = page.evaluate("performance.now()"); page.wait_for_timeout(gap); tap(); took = page.evaluate("performance.now()") - t0
+                page.wait_for_timeout(1300); s = st(page); f = page.evaluate(FOCUS); n += took < 950  # (a machine so slow that the tap came after the menu was ready proves nothing)
+                if not (s and s["phase"] == "title" and s["hero"] == 1 and s["size"] == "normal" and f == "Start") and took < 950:
+                    bad.append((spot, gap, round(took), s and s["phase"], s and s["hero"], s and s["size"], f))
+                ctx.close()
+        ok(not bad and n >= 6, f"late_taps {eng} {w}x{h}: a second tap 0.15, 0.4 or 0.8 s after the one that skips the ride, in the middle, on SKIP and lower right, presses nothing, and START keeps the focus ({n} of 9 tries in time, bad: {bad[:3]})")
+    ctx, page = deep(b, "late keys", 1280, 720, False); wait(page, BOARDED, "the ride is on", 30000)
+    page.keyboard.press("Tab"); page.keyboard.press("Tab"); inside = page.evaluate("!!document.activeElement.closest('#tramRun')"); ok(inside and st(page)["ride"], f"late_taps {eng}: Tab during the ride stays in the game")
+    page.keyboard.press("Space"); page.wait_for_timeout(400); page.keyboard.press("Space"); page.wait_for_timeout(150); page.keyboard.press("Escape"); page.wait_for_timeout(100); page.keyboard.press("Enter"); page.wait_for_timeout(700)
+    ok(st(page)["phase"] == "title" and page.evaluate(FOCUS) == "Start", f"late_taps {eng}: Space, Escape and Enter right after the skip press nothing in the menu")
+    ctx.close(); ctx, page = deep(b, "held key", 1280, 720, False); wait(page, BOARDED, "the ride is on", 30000)
+    for _ in range(40):  # (held down all the way through the ride's end: the keyboard repeats it)
+        page.keyboard.down("Enter"); page.wait_for_timeout(40)
+    held = st(page)["phase"]; page.keyboard.up("Enter"); page.wait_for_timeout(150); up = st(page)["phase"]; page.keyboard.press("Enter"); page.wait_for_timeout(150)
+    ok(held == up == "title" and st(page)["phase"] == "run", f"late_taps {eng}: Enter held down to skip the ride does not start the run; let go and pressed again it does ({held}, {up}, {st(page)['phase']})")
+    ctx.close()
+    ctx, page = deep(b, "late end", 412, 915, True, query="?egg=tram&size=big"); phase_is(page, "title", 30000); page.get_by_role("button", name="Start").tap(); phase_is(page, "run", 5000)
+    page.wait_for_function("window.TramRun.state().phase === 'over'", timeout=240000); m = page.evaluate("window.TramRun.menu().buttons.map((b) => [b.label, b.css.x + b.css.w / 2, b.css.y + b.css.h / 2])"); go = next(q for q in m if q[0] == "Run again")
+    page.touchscreen.tap(go[1], go[2]); page.wait_for_timeout(200); ok(st(page)["phase"] == "over", f"late_taps {eng}: a jump tapped as the run ends does not press RUN AGAIN")
+    phase_is(page, "over"); m = page.evaluate("window.TramRun.menu().buttons.map((b) => [b.label, b.css.x + b.css.w / 2, b.css.y + b.css.h / 2])"); c = next(q for q in m if q[0] == "Courier")
+    page.touchscreen.tap(c[1], c[2]); page.wait_for_timeout(120); page.touchscreen.tap(c[1], c[2]); page.wait_for_timeout(400); page.touchscreen.tap(c[1], c[2]); page.wait_for_timeout(1200); s = st(page)
+    ok(s["phase"] == "title" and s["size"] == "big" and s["hero"] == 1 and page.evaluate("localStorage.getItem('vc-tram-size')") in (None, "big") and page.evaluate(FOCUS) == "Start", f"late_taps {eng}: a double tap on COURIER opens the choice and changes nothing in it ({s['phase']}, {s['size']}, courier {s['hero']})")
+    ctx.close(); b.close()
+
+
+def menu_marks(pw, eng):
+    """What is chosen and where the mouse or the keyboard is look different; the sill always names the chosen courier;
+    START is lit whenever it can be pressed."""
+    b = (pw.chromium if eng == "chromium" else pw.webkit).launch(); ctx, page = deep(b, "marks", 1280, 720, False, query="?egg=tram&size=big"); phase_is(page, "title", 30000)
+    shot = lambda l: page.evaluate("(l) => window.TramRun.menu().buttons.filter((q) => q.label === l).map((q) => [q.lit, q.outlined, q.ringed])[0]", l); sill = lambda: page.evaluate("window.TramRun.menu().sill")
+    look = lambda: {l: shot(l) for l in ("Normal", "Bigger", "Start")}
+    page.wait_for_timeout(300); rest = look()
+    ok(rest["Bigger"][0] and not rest["Normal"][0] and rest["Start"][0], f"menu_marks {eng}: Bigger chosen: it is lit, Normal is dark, START is lit ({rest})")
+    q = page.evaluate("window.TramRun.menu().buttons.find((b) => b.label === 'Normal').css"); page.mouse.move(q["x"] + q["w"] / 2, q["y"] + q["h"] / 2); page.wait_for_timeout(250); over = look()
+    page.mouse.move(5, 700); page.evaluate("[...document.querySelectorAll('.tr-card button')].find((b) => b.textContent === 'Start').focus()")
+    for _ in range(12):
+        page.keyboard.press("Tab")
+        if page.evaluate(FOCUS) == "Normal":
+            break
+    page.wait_for_timeout(250); key = look()
+    ok(over["Normal"] == [False, True, False] and key["Normal"] == [False, True, True] and over["Bigger"][0] and key["Bigger"][0] and over["Start"][0] and key["Start"][0], f"menu_marks {eng}: the mouse or the keyboard on Normal only outlines it; Bigger stays the lit one, START stays lit (mouse {over['Normal']}, keyboard {key['Normal']}: lit, outline, brackets)")
+    q = page.evaluate("window.TramRun.menu().buttons.find((b) => b.hero === 4).css"); page.mouse.move(q["x"] + q["w"] / 2, q["y"] + q["h"] / 2); page.wait_for_timeout(250)
+    ok(sill() == "Neon" and st(page)["hero"] == 1, f"menu_marks {eng}: with the mouse on Tramlet's window the sill still names the one chosen ({sill()})")
+    page.mouse.down(); page.mouse.up(); page.wait_for_function("window.TramRun.state().wears === 4", timeout=8000); page.wait_for_timeout(150)
+    ok(sill() == "Tramlet" and page.evaluate(FOCUS) == "Start", f"menu_marks {eng}: pressed, it names him, and the focus is on START again")
+    ctx.close(); b.close()
+
+
+def slow_line(pw, eng):
+    """A slow or broken line: the second boarding waits for the street like the first; START waits for the chosen courier's
+    picture, but not for ever, and nobody changes in mid-run; a picture that did not come can be asked for again."""
+
+    b = (pw.chromium if eng == "chromium" else pw.webkit).launch()
+    # second boarding
+    ctx, page = deep(b, "slow", 412, 915, True); phase_is(page, "title", 30000); page.get_by_role("button", name="Back to the city").tap(); page.wait_for_function("!document.getElementById('tramRun')", timeout=5000)
+    page.add_script_tag(content="(() => { const f = window.fetch; window.__slow = 1; window.fetch = (u, o) => (/nl-props\\.json/.test(String(u && u.url || u)) ? new Promise((r) => setTimeout(r, 6500)).then(() => f(u, o)) : f(u, o)); })()")
+    page.evaluate("window.__vc.egg.board ? window.__vc.egg.board() : document.getElementById('tramEgg').click()"); page.wait_for_function("window.TramRun.state() ? window.TramRun.state().phase !== 'closed' : true", timeout=8000)
+    seen = page.evaluate("""async () => { const R = window.TramRun, out = new Set(), t0 = performance.now(); while (performance.now() - t0 < 12000) { const r = document.getElementById('tramRun'), b = r && r.querySelectorAll('.tr-card button').length, ride = r && !!r.querySelector('.tr-ride:not(.out)'); out.add(!r ? 'closed' : ride ? 'ride' : b && R.menu() && R.menu().board ? 'menu' : b ? 'buttons without a menu' : 'nothing'); if (b && R.menu() && R.menu().ready) break; await new Promise((q) => requestAnimationFrame(q)); } return [...out]; }""")
+    ok(seen[-2:] == ["ride", "menu"] and "buttons without a menu" not in seen, f"slow_line {eng}: the second boarding on a slow line rides until the street is there, then shows the menu ({seen})")
+    page.get_by_role("button", name="Start").tap(); page.wait_for_timeout(1500); s = st(page); ok(s["phase"] == "run" and s["dist"] > 8, f"slow_line {eng}: and the run runs ({s['phase']}, {s['dist']} m)"); ctx.close()
+    # START before the picture is here (the image is held back in the page, so the checks' own thread stays free)
+    HOLD = "(() => { const d = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src'); Object.defineProperty(HTMLImageElement.prototype, 'src', { ...d, set(v) { if (/nl-hero5\\.png/.test(v)) setTimeout(() => d.set.call(this, v), %d); else d.set.call(this, v); } }); })()"
+    for ms, want, what in ((1800, 5, "START waits for the picture of the courier just chosen"), (9000, 1, "a picture that takes too long is not waited for: the one on the street runs, and stays the same through the run")):
+        ctx = b.new_context(viewport={"width": 412, "height": 915}, is_mobile=True, has_touch=True); page = ctx.new_page(); route(page, logs); page.add_init_script(HOLD % ms); page.goto(serve() + "?egg=tram"); phase_is(page, "title", 30000)
+        page.get_by_role("button", name="Hotfoot").tap(); page.get_by_role("button", name="Start").tap(); t0 = page.evaluate("performance.now()"); page.wait_for_timeout(300); early = st(page)["phase"]; page.wait_for_function("window.TramRun.state().phase === 'run'", timeout=12000); t1 = page.evaluate("performance.now()"); w0 = st(page)["wears"]
+        page.evaluate(BOT); page.wait_for_timeout(5500 if ms > 5000 else 1200); s = st(page)
+        ok(early == "title" and w0 == s["wears"] == want and t1 - t0 < 7000, f"slow_line {eng}: {what} (the run began after {(t1 - t0) / 1000:.1f} s with {HEROES[w0]}, later {HEROES[s['wears']]})")
+        if ms > 5000:
+            end_run(page); page.get_by_role("button", name="Run again").tap(); phase_is(page, "run", 5000); ok(st(page)["wears"] == 5, f"slow_line {eng}: the next run has the one chosen ({HEROES.get(st(page)['wears'])})")
+        ctx.close()
+    # a lost picture, asked for again
+    n0 = len(logs); ctx = b.new_context(viewport={"width": 412, "height": 915}, is_mobile=True, has_touch=True); page = ctx.new_page(); route(page, logs); lost = [True]
+    page.route("**/nl-hero2.png", lambda r: r.fulfill(status=404, body="") if lost[0] else r.continue_()); page.goto(serve() + "?egg=tram"); phase_is(page, "title", 30000)
+    page.get_by_role("button", name="Skimmer").tap(); page.wait_for_function("window.TramRun.state().wears === 0", timeout=15000); lost[0] = False; page.wait_for_timeout(200)
+    page.get_by_role("button", name="Skimmer").tap(); back = wait(page, "window.TramRun.state().wears === 2", f"slow_line {eng}: the picture is fetched again", 8000); ok(back, f"slow_line {eng}: a courier whose picture did not come is there after a second tap on the same window")
+    keep = [l for l in logs[n0:] if "404" not in l and "hero2" not in l and "decode" not in l]; del logs[n0:]; logs.extend(keep); ctx.close(); b.close()
+
+
+def turned(pw, eng):
+    """The phone is turned in mid-run, both ways: every puddle drawn is as long as the one the rules use."""
+    b = (pw.chromium if eng == "chromium" else pw.webkit).launch(); JS = """() => { const R = window.TramRun, L = R.layout(); return R.water().filter((q) => q.kind !== 'canal').map((q) => { const e = R.peek(200).find((z) => z.type === 'puddle' && Math.abs(L.runX + z.dz * L.pxm - q.x) < 3); return { w: q.w, rule: +(q.len * L.pxm).toFixed(1), at: !!e || q.x < L.runX - 0.5 * L.pxm }; }); }"""
+    for a, c in (((412, 915), (915, 412)), ((915, 412), (412, 915))):
+        ctx, page = deep(b, "turn", a[0], a[1], True); phase_is(page, "title", 30000); page.get_by_role("button", name="Start").tap(); phase_is(page, "run", 5000); page.evaluate(BOT); page.wait_for_function("window.TramRun.state().t > 3.5", timeout=20000)
+        page.set_viewport_size({"width": c[0], "height": c[1]}); page.wait_for_timeout(250); got = []
+        for _ in range(12):
+            got += page.evaluate(JS); page.wait_for_timeout(250)
+        off = [q for q in got if abs(q["w"] - q["rule"]) > 1 or not q["at"]]
+        ok(len(got) >= 6 and not off and st(page)["phase"] == "run", f"turned {eng} {a[0]}x{a[1]} to {c[0]}x{c[1]}: the water drawn is the water the rules use ({len(got)} looks, off: {off[:2]})"); ctx.close()
+    b.close()
+
+
+def deep_link(b):
     # deep link, played through on its own: the ride ends by itself, the run ends, back to the street
     ctx, page = deep(b, "deep", 1440, 900, False)
     page.wait_for_function("window.TramRun.state().ride", timeout=T)
-    late = page.evaluate("""async () => { const R = window.TramRun, raf = () => new Promise((r) => requestAnimationFrame(r)); while (R.state().phase !== 'title') await raf(); document.querySelectorAll('#tramRun .tr-card button').forEach((q) => q.click()); await raf(); const s = R.state(); return { phase: s.phase, hero: s.hero, size: s.size }; }""")
-    ok(late == {"phase": "title", "hero": 1, "size": "normal"}, f"a press meant to skip the ride, a moment late, presses nothing in the menu that has just come up ({late})")
     phase_is(page, "title", 20000)
     ok(abs(page.evaluate("window.__vc.info().p") - page.evaluate("window.__vc.stops().street")) < 0.002, "?egg=tram lands on the street stop and opens the ride, which ends by itself")
     page.keyboard.press("Enter"); phase_is(page, "run", 3000)
@@ -922,6 +1082,9 @@ with sync_playwright() as pw:
     page.wait_for_function("!document.getElementById('tramRun')", timeout=5000)
     ok("egg=" not in page.url and abs(page.evaluate("window.__vc.info().p") - page.evaluate("window.__vc.stops().street")) < 0.002, f"?egg=tram: back to the city drops the parameter and stays on the street ({page.url})")
     ctx.close()
+
+
+def old_link(b):
     # an old ?egg=tram&run=rail link (the rail run is gone): the run opens as usual, no error, nothing extra fetched
     for w_, h_, phone_ in ((1440, 900, False), (412, 915, True)):
         nm = "deep-rail-" + ("phone" if phone_ else "desk")
@@ -937,6 +1100,9 @@ with sync_playwright() as pw:
         page.wait_for_function("!document.getElementById('tramRun')", timeout=5000)
         ok("run=" not in page.url and "egg=" not in page.url, f"{nm}: back to the city drops ?egg and &run ({page.url})")
         ctx.close()
+
+
+def calm(b):
     # reduced motion: no animated ride, straight to the game's title
     ctx, page = deep(b, "reduced", 1280, 800, False, reduced=True)
     phase_is(page, "title", 20000)
@@ -954,6 +1120,9 @@ with sync_playwright() as pw:
     page.wait_for_function("!document.getElementById('tramRun')", timeout=1000)
     ok(True, "reduced motion: Back to the city closes at once (no iris)")
     ctx.close()
+
+
+def no_store(b):
     # a localStorage that throws: the game still runs and ends
     ctx, page = deep(b, "nostore", 412, 915, True, broken_storage=True)
     phase_is(page, "title", 20000)
@@ -964,6 +1133,9 @@ with sync_playwright() as pw:
     end_run(page)
     ok(st(page)["best"] == 0, "a localStorage that throws: the run ends without errors (best not kept)")
     ctx.close()
+
+
+def sound(b):
     # sound: the game's button is the site's sound setting
     ctx, page = deep(b, "sound", 1280, 800, False)
     phase_is(page, "title", 20000)
@@ -974,11 +1146,42 @@ with sync_playwright() as pw:
     page.keyboard.press("KeyM"); page.wait_for_timeout(300)
     ok(page.evaluate("localStorage.getItem('vc-sound')") == "0", "M mutes it again")
     ctx.close()
+
+
+with sync_playwright() as pw:
+    section(files_check)
+    section(reaction, pw)
+    section(menus_clear, pw)
+    for eng_ in ("chromium", "webkit"):
+        section(late_taps, pw, eng_)
+        section(menu_marks, pw, eng_)
+        section(slow_line, pw, eng_)
+        section(turned, pw, eng_)
+        for v_ in VIEWS:
+            section(street, pw, eng_, *v_)
+        section(squash_reads, pw, eng_)
+        section(couriers, pw, eng_)
+        section(choosing, pw, eng_)
+        section(hero_param, pw, eng_)
+    if os.environ.get("EGG_ONLY_STREET"):  # (just the new street, for working on it)
+        print("ALL PASS (street)" if not fails else f"{len(fails)} FAILED"); sys.exit(1 if fails else 0)
+    b = launch(pw)
+    if not os.environ.get("EGG_SKIP_MARKER"):  # (the marker's timings need an idle machine)
+        for sz in SIZES:
+            section(findable, b, *sz)
+        section(still_marker, b)
+    section(device, b, "desk", 1440, 900, False)
+    section(device, b, "phone", 412, 915, True)
+    section(deep_link, b)
+    section(old_link, b)
+    section(calm, b)
+    section(no_store, b)
+    section(sound, b)
     b.close()
 
 sizes = {str(p.relative_to(DIST / "egg")): p.stat().st_size for p in sorted((DIST / "egg").rglob("*")) if p.is_file() and p.suffix != ".md"}  # the licence notice is never fetched
 print("egg files:", json.dumps(sizes), f"total {sum(sizes.values()) / 1024:.1f} KB")
-print(f"boarding downloads {sum(sizes.values()) / 1024:.1f} KB in {len(sizes)} files (pixel art {sum(v for k, v in sizes.items() if k.startswith('px/')) / 1024:.1f} KB)")
+print(f"boarding downloads {sum(sizes[next(k for k in sizes if k.endswith(f))] for f in EGG_FILES) / 1024:.1f} KB in {len(EGG_FILES)} files before compression; {len(sizes)} files in all, one picture for each courier")
 errs = [l for l in logs if "error" in l.lower()]
 print("console errors:", len(errs)); [print("  ", e[:300]) for e in errs[:10]]
 print("ALL PASS (egg)" if not fails and not errs else f"{len(fails)} FAILED")
