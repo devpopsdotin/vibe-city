@@ -36,6 +36,10 @@ clips show the full clips' picture: at 360x640 (the widest phone that gets them)
 stage is compared with the same page on the full clips (?clips=full): no shift, and the difference stays at
 encoding level.
 
+HUD type and cards (at every stop and in the Directory): no text in the HUD, the labels, the cards, the rail or the
+Directory under 12 px; the card's tab shows its whole text (nothing clipped or cut with …); a building without a
+live site shows its status as a line, never as a button that does nothing (no disabled or inert "button" in a card).
+
 Serves dist/ itself unless --url is given. Exits non-zero on a failure. Screenshots land in <outdir>.
 """
 import argparse, io, pathlib, sys
@@ -118,6 +122,25 @@ TARGETS = r"""
 }
 """
 
+# HUD type floor, the card's tab and dead buttons.
+HUDTYPE = r"""
+() => {
+  const vis = (e) => { for (let p = e; p; p = p.parentElement) { const s = getComputedStyle(p); if (p.hidden || s.display === 'none' || s.visibility === 'hidden' || +s.opacity < 0.05) return false; } return true; };
+  const small = [];
+  for (const e of document.querySelectorAll('.hud *, #labels *, #scan *, .dir-panel *')) {
+    if (![...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+    if (!e.getBoundingClientRect().width || !vis(e)) continue;
+    const fs = parseFloat(getComputedStyle(e).fontSize);
+    if (fs < 12) small.push(`${fs}px "${e.textContent.trim().slice(0, 24)}"`);
+  }
+  const tab = document.querySelector('.sheet:not([aria-hidden]) .tab'), cut = [];
+  if (tab && vis(tab)) for (const t of [tab, ...tab.children]) if (t.scrollWidth > t.clientWidth + 0.5) cut.push(t.textContent.trim());
+  const dead = [...document.querySelectorAll('.sheet:not([aria-hidden]) [aria-disabled="true"], .sheet:not([aria-hidden]) .btn:not(a):not(button), .sheet:not([aria-hidden]) .btn-ghost:not(a):not(button)')].map((e) => e.textContent.trim());
+  const status = document.querySelector('.sheet:not([aria-hidden]) .status');
+  return { small: [...new Set(small)], cut, dead, status: status ? status.textContent.trim() : '', tab: tab ? tab.textContent.trim() : '' };
+}
+"""
+
 # The stop card against the picture.
 SHEET = r"""
 () => {
@@ -158,8 +181,13 @@ with sync_playwright() as pw:
                f"{eng} {size}: pulling down at the top does not reload the page (overscroll-behavior-y: none)")
             spots = [(k, p) for k, p in order] + [("sky>smog mid", (order[0][1] + order[1][1]) / 2)]
             worst_over, bad_all, n_all = 0, set(), 0
+            small_all, cut_all, dead_all = set(), set(), set()
             for k, p in spots:
                 go(page, p)
+                h = page.evaluate(HUDTYPE)
+                small_all.update(f"[{k}] {x}" for x in h["small"]); cut_all.update(f"[{k}] {x}" for x in h["cut"]); dead_all.update(f"[{k}] {x}" for x in h["dead"])
+                if k == "knights":
+                    ok(bool(h["status"]), f"{eng} {size} knights: the building without a live site says so in a status line ({h['status']!r})")
                 r = page.evaluate(TARGETS)
                 worst_over = max(worst_over, r["overflow"]); n_all += r["n"]
                 bad_all.update(f"[{k}] {x}" for x in r["bad"])
@@ -187,10 +215,14 @@ with sync_playwright() as pw:
             page.click("#dirBtn"); page.wait_for_timeout(300)
             r = page.evaluate(TARGETS); n_all += r["n"]
             bad_all.update(f"[directory] {x}" for x in r["bad"])
+            small_all.update(f"[directory] {x}" for x in page.evaluate(HUDTYPE)["small"])
             page.evaluate("document.querySelector('.dir-panel').scrollTop = 1e6"); page.wait_for_timeout(200)
             r = page.evaluate(TARGETS); n_all += r["n"]
             bad_all.update(f"[directory end] {x}" for x in r["bad"])
             page.screenshot(path=str(OUT / f"{eng}-{size}-directory-end.jpg"), type="jpeg", quality=70)
+            ok(not small_all, f"{eng} {size}: no HUD, card, rail or Directory text under 12 px" + "".join("\n     " + x for x in sorted(small_all)[:12]))
+            ok(not cut_all, f"{eng} {size}: every card's tab shows its whole text, the closing card's too" + "".join("\n     " + x for x in sorted(cut_all)))
+            ok(not dead_all, f"{eng} {size}: no card shows a button that does nothing" + "".join("\n     " + x for x in sorted(dead_all)))
             ok(worst_over <= 0, f"{eng} {size}: nothing scrolls sideways (page {worst_over:+d} px wider than the screen)")
             ok(not bad_all, f"{eng} {size}: every control on screen is a 44 px thumb target ({n_all} probed)" + ("".join("\n     " + x for x in sorted(bad_all)[:12])))
             ctx.close()
