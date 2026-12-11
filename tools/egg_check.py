@@ -289,7 +289,7 @@ def egg_files(hero=1):
     """What boarding fetches: the game, the street, the strip of couriers to choose from, and one courier."""
     return sorted(["egg.json", "interior.webp", "nl-back.png", "nl-cast.png", "nl-ground.png", f"nl-hero{hero}.png", "nl-props.json", "nl-props.png", "nl-shops.png", "tram-run.js"])
 EGG_FILES = egg_files()
-WEIGHT = 315000  # what boarding may weigh, compressed: what it weighs now, and one per cent
+WEIGHT = 317000  # what boarding may weigh, compressed: what it weighs now, and one per cent
 
 def device(b, name, w, h, phone):
     print(f"--- {name} {w}x{h}")
@@ -597,7 +597,7 @@ LIB = """() => {
     const R = window.TramRun, { W, H, d, url } = grab(), all = R.water().filter((q) => q.kind !== 'canal'), hero = R.layout().hero, at = (x, y) => (y * W + x) * 4;
     const px = shape(p, W, hero), lane = [], full = p.h * p.w - 2 * p.inset.reduce((a, b) => a + b, 0);
     for (let j = 1; j < p.h - 1; j++) for (let x = 0; x < W; x++) if (!inHero(hero, x, p.y + j, 14) && all.every((q) => x < q.x - 6 || x >= q.x + q.w + 6) && R.peek(60).every((e) => e.type !== 'barrier' || Math.abs(R.layout().runX + e.dz * R.layout().pxm - x) > 18)) lane.push([x, p.y + j]);
-    if (lane.length < 40) return null;
+    if (lane.length < 14 * (p.h - 2)) return null; // (at least fourteen columns of stones to compare with, or look again a moment later)
     const m = (a) => a.reduce((s, [x, y]) => s + Y(d, at(x, y)), 0) / a.length, wy = m(px), ly = m(lane);
     const col = (a) => mean(a.map(([x, y]) => { const i = at(x, y); return lab(d[i], d[i + 1], d[i + 2]); }));
     const tone = (v) => (v < 85 ? 0 : v < 170 ? 1 : 2), tones = (a) => { const n = [0, 0, 0]; for (const [x, y] of a) n[tone(luma(d, at(x, y)))]++; return n; };
@@ -907,7 +907,7 @@ def files_check():
     # boarding has one courier, the one chosen; the old red one is fetched only when that fails
     sizes = {n: sum(wire[f] for f in egg_files(n)) for n in HEROES}; print("   ", json.dumps({f: wire[f] for f in EGG_FILES}))
     ok(set(wire) == set(EGG_FILES) | {f"nl-hero{n}.png" for n in HEROES} | {"nl-courier.json", "nl-courier.png"}, f"payload: no file is there that nobody asks for ({len(wire)})")
-    # (README and the pull request say "about 312 KB on the wire", headers included; this is the files alone)
+    # (README and the pull request say "about 315 KB on the wire", headers included; this is the files alone)
     ok(max(sizes.values()) <= WEIGHT, f"payload: boarding is at most {max(sizes.values())} bytes compressed, whoever is chosen ({ {HEROES[n]: v for n, v in sizes.items()} }; allowed: {WEIGHT})")
 
 

@@ -1502,16 +1502,18 @@
     const heroBox = () => heroNow;
     function courier(street, S, phase, t, big) { // big: the bigger courier's canvases (setSize)
       const i = frame(S), [cw, ch] = courMeta.cell, [ax, ay] = courMeta.anchor, cols = courMeta.cols, fy = G - Math.round(S.y * YPX), [sx, sy] = stretch(S);
-      const k = big ? big.q : 1, g = big ? big.g : street, X0 = big ? big.x : runX, Y0 = big ? big.y : fy;
+      const k = big ? big.q : 1, g = big ? big.g : street, b = boxes[i];
+      // (flattened by a landing or under a sign, the widest of them would reach over the left edge of a phone: then they grow to the right)
+      const push = Math.max(0, Math.ceil((1 - runX - Math.round((b[0] - ax) * sx) * k) / k)), X0 = (big ? big.x : runX) + push, Y0 = big ? big.y : fy;
       const sh = Math.round((S.y > 0 ? 8 - Math.min(5, Math.round(S.y * 3)) : 8 * sx) * k);
       if (!S.water) rect(street, P.slate1, runX - sh, G, 2 * sh, 1);
       if (big) { big.clear(); big.at(runX, fy + camY); }
       // a point of the cell, on the canvas: whole pixels, scaled round the feet (everything that hangs on the figure uses it)
       const px = (x) => X0 + Math.round((x - ax) * sx), py = (y) => Y0 + Math.round((y - ay) * sy);
-      const b = boxes[i], x0 = px(b[0]), y0 = py(b[1]), w = px(b[0] + b[2]) - x0, h = py(b[1] + b[3]) - y0;
+      const x0 = px(b[0]), y0 = py(b[1]), w = px(b[0] + b[2]) - x0, h = py(b[1] + b[3]) - y0;
       // (in the street's pixels)
-      heroNow = { x: Math.round(runX + (x0 - X0) * k), y: Math.round(fy + (y0 - Y0) * k) + camY, w: Math.round(w * k), h: Math.round(h * k), frame: i, box: b, sx, sy, foot: fy + camY,
-        glass: big ? [(runX + big.dx) * K.SC - (X0 - x0) * big.k, (fy + camY + big.dy) * K.SC - (Y0 - y0) * big.k, w * big.k, h * big.k] : [x0 * K.SC, (y0 + camY) * K.SC, w * K.SC, h * K.SC] }; // (and in the screen's own pixels)
+      heroNow = { x: Math.round(runX + (x0 - X0 + push) * k), y: Math.round(fy + (y0 - Y0) * k) + camY, w: Math.round(w * k), h: Math.round(h * k), frame: i, box: b, sx, sy, foot: fy + camY,
+        glass: big ? [(runX + big.dx) * K.SC - (X0 - push - x0) * big.k, (fy + camY + big.dy) * K.SC - (Y0 - y0) * big.k, w * big.k, h * big.k] : [x0 * K.SC, (y0 + camY) * K.SC, w * K.SC, h * K.SC] }; // (and in the screen's own pixels)
       const nk = courMeta.neck && courMeta.neck[i]; // a sheet without neck points has no scarf
       if (nk) scarfTail(g, px(nk[0]), py(nk[1]), S, t);
       // one copy into a box of whole pixels, no smoothing: the pixels stay hard however it is stretched
