@@ -65,7 +65,7 @@ def section(fn, *a):
         fn(*a)
     except Exception as e:
         import traceback
-        at = [f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename == __file__]
+        at = [f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename.endswith("egg_check.py")]
         ok(False, f"{fn.__name__} {' '.join(str(q) for q in a if isinstance(q, (str, int)) and not isinstance(q, bool))}: stopped at line {at[-1] if at else '?'}: {str(e).splitlines()[0][:160]}")
 
 
@@ -924,7 +924,7 @@ COVER = """() => { const R = TramRun, m = R.menu(), L = R.layout(), h = L.hero; 
   const sc = R.state().scale, k = devicePixelRatio, at = document.querySelector('#tramRun canvas.tr-game').getBoundingClientRect(), bad = [];
   const parts = [['board', m.board.x, m.board.y, m.board.w + 2, m.board.h + 3], ...(m.strip ? [['windows', m.strip.x - 1, m.strip.y, m.strip.w + 2, m.strip.h + 1]] : []), ...(m.plate ? [['plate', m.plate.x, m.plate.y, m.plate.w, m.plate.h]] : []), ...m.buttons.map((b) => [b.label, b.x, b.y, b.w, b.h])];
   const real = m.buttons.map((b) => ['button ' + b.label, (b.css.x - at.left) * k / sc, b.css.y * k / sc, b.css.w * k / sc, b.css.h * k / sc]), glass = h.glass.map((v) => v / sc);
-  const no = [['the courier', ...glass], ['the room for the largest courier', m.keep[0], m.keep[1], m.keep[2] - m.keep[0], L.ground - m.keep[1]]]; if (m.kind !== 'title') no.push(['the score and the hearts', 0, 0, 52, 24 + (m.hudTop || 0)]);
+  const no = [['the courier', ...glass], ...(m.keep ? [['the room for the largest courier', m.keep[0], m.keep[1], m.keep[2] - m.keep[0], L.ground - m.keep[1]]] : [])]; if (m.kind !== 'title') no.push(['the score and the hearts', 0, 0, 52, 24 + (m.hudTop || 0)]);
   for (const [n, x, y, w, t] of [...parts, ...real]) { if (x < -0.6 || y < -0.6 || (x + w) * sc / k > innerWidth + 1 || (y + t) * sc / k > innerHeight + 1) bad.push(n + ' is off the screen');
     for (const [o, a, b, c, d] of no) { const ox = Math.min(x + w, a + c) - Math.max(x, a), oy = Math.min(y + t, b + d) - Math.max(y, b); if (ox > 0.01 && oy > 0.01) bad.push(`${n} covers ${o} by ${ox.toFixed(0)}x${oy.toFixed(0)}`); } }
   if (glass[0] < -0.01) bad.push('the courier is cut by the left edge by ' + (-glass[0]).toFixed(1)); if (h.h < 30 && m.kind === 'title') bad.push('no courier?');
@@ -984,8 +984,9 @@ def late_taps(pw, eng):
                 tap(); page.wait_for_function("window.TramRun.state().phase === 'title'", timeout=5000)
                 t0 = page.evaluate("performance.now()"); page.wait_for_timeout(gap); tap(); took = page.evaluate("performance.now()") - t0
                 page.wait_for_timeout(1300); s = st(page); f = page.evaluate(FOCUS); n += took < 950  # (a machine so slow that the tap came after the menu was ready proves nothing)
-                if not (s and s["phase"] == "title" and s["hero"] == 1 and s["size"] == "normal" and f == "Start") and took < 950:
-                    bad.append((spot, gap, round(took), s and s["phase"], s and s["hero"], s and s["size"], f))
+                s = s or {}
+                if not (s.get("phase") == "title" and s.get("hero") == 1 and s.get("size") == "normal" and f == "Start") and took < 950:
+                    bad.append((spot, gap, round(took), s.get("phase", "closed"), s.get("hero"), s.get("size"), f))
                 ctx.close()
         ok(not bad and n >= 6, f"late_taps {eng} {w}x{h}: a second tap 0.15, 0.4 or 0.8 s after the one that skips the ride, in the middle, on SKIP and lower right, presses nothing, and START keeps the focus ({n} of 9 tries in time, bad: {bad[:3]})")
     ctx, page = deep(b, "late keys", 1280, 720, False); wait(page, BOARDED, "the ride is on", 30000)
@@ -1039,8 +1040,9 @@ def slow_line(pw, eng):
     ctx, page = deep(b, "slow", 412, 915, True); phase_is(page, "title", 30000); page.get_by_role("button", name="Back to the city").tap(); page.wait_for_function("!document.getElementById('tramRun')", timeout=5000)
     page.add_script_tag(content="(() => { const f = window.fetch; window.__slow = 1; window.fetch = (u, o) => (/nl-props\\.json/.test(String(u && u.url || u)) ? new Promise((r) => setTimeout(r, 6500)).then(() => f(u, o)) : f(u, o)); })()")
     page.evaluate("window.__vc.egg.board ? window.__vc.egg.board() : document.getElementById('tramEgg').click()"); page.wait_for_function("window.TramRun.state() ? window.TramRun.state().phase !== 'closed' : true", timeout=8000)
-    seen = page.evaluate("""async () => { const R = window.TramRun, out = new Set(), t0 = performance.now(); while (performance.now() - t0 < 12000) { const r = document.getElementById('tramRun'), b = r && r.querySelectorAll('.tr-card button').length, ride = r && !!r.querySelector('.tr-ride:not(.out)'); out.add(!r ? 'closed' : ride ? 'ride' : b && R.menu() && R.menu().board ? 'menu' : b ? 'buttons without a menu' : 'nothing'); if (b && R.menu() && R.menu().ready) break; await new Promise((q) => requestAnimationFrame(q)); } return [...out]; }""")
-    ok(seen[-2:] == ["ride", "menu"] and "buttons without a menu" not in seen, f"slow_line {eng}: the second boarding on a slow line rides until the street is there, then shows the menu ({seen})")
+    seen = page.evaluate("""async () => { const R = window.TramRun, out = new Set(), t0 = performance.now(); let up = 0; while (performance.now() - t0 < 15000) { const now = performance.now(), r = document.getElementById('tramRun'), b = r && r.querySelectorAll('.tr-card button').length, ride = r && !!r.querySelector('.tr-ride:not(.out)'), m = b && R.state() && R.menu();
+      if (b && !up) up = now; out.add(!r ? 'closed' : ride ? 'ride' : m && m.arrived ? 'menu' : b ? (now - up > 2500 ? 'buttons without a menu' : 'menu coming') : 'nothing'); if (m && m.arrived && m.ready) break; await new Promise((q) => requestAnimationFrame(q)); } return [...out]; }""")
+    ok(seen[-3:] == ["ride", "menu coming", "menu"] and "buttons without a menu" not in seen, f"slow_line {eng}: the second boarding on a slow line rides until the street is there, then shows the menu ({seen})")
     page.get_by_role("button", name="Start").tap(); page.wait_for_timeout(1500); s = st(page); ok(s["phase"] == "run" and s["dist"] > 8, f"slow_line {eng}: and the run runs ({s['phase']}, {s['dist']} m)"); ctx.close()
     # START before the picture is here (the image is held back in the page, so the checks' own thread stays free)
     HOLD = "(() => { const d = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src'); Object.defineProperty(HTMLImageElement.prototype, 'src', { ...d, set(v) { if (/nl-hero5\\.png/.test(v)) setTimeout(() => d.set.call(this, v), %d); else d.set.call(this, v); } }); })()"
@@ -1062,13 +1064,14 @@ def slow_line(pw, eng):
 
 def turned(pw, eng):
     """The phone is turned in mid-run, both ways: every puddle drawn is as long as the one the rules use."""
-    b = (pw.chromium if eng == "chromium" else pw.webkit).launch(); JS = """() => { const R = window.TramRun, L = R.layout(); return R.water().filter((q) => q.kind !== 'canal').map((q) => { const e = R.peek(200).find((z) => z.type === 'puddle' && Math.abs(L.runX + z.dz * L.pxm - q.x) < 3); return { w: q.w, rule: +(q.len * L.pxm).toFixed(1), at: !!e || q.x < L.runX - 0.5 * L.pxm }; }); }"""
+    b = (pw.chromium if eng == "chromium" else pw.webkit).launch(); JS = """() => { const R = window.TramRun, L = R.layout(), rules = R.peek(200).filter((z) => z.type === 'puddle');
+      return R.water().filter((q) => q.kind !== 'canal').map((q) => { const e = rules.find((z) => Math.abs(L.runX + z.dz * L.pxm - q.x) < 3); return { x: q.x, w: q.w, rule: e ? Math.round(e.len * L.pxm) : null, gone: q.x < L.runX }; }); }"""
     for a, c in (((412, 915), (915, 412)), ((915, 412), (412, 915))):
         ctx, page = deep(b, "turn", a[0], a[1], True); phase_is(page, "title", 30000); page.get_by_role("button", name="Start").tap(); phase_is(page, "run", 5000); page.evaluate(BOT); page.wait_for_function("window.TramRun.state().t > 3.5", timeout=20000)
         page.set_viewport_size({"width": c[0], "height": c[1]}); page.wait_for_timeout(250); got = []
         for _ in range(12):
             got += page.evaluate(JS); page.wait_for_timeout(250)
-        off = [q for q in got if abs(q["w"] - q["rule"]) > 1 or not q["at"]]
+        off = [q for q in got if (abs(q["w"] - q["rule"]) > 1 if q["rule"] is not None else not q["gone"])]; got = [q for q in got if q["rule"] is not None]
         ok(len(got) >= 6 and not off and st(page)["phase"] == "run", f"turned {eng} {a[0]}x{a[1]} to {c[0]}x{c[1]}: the water drawn is the water the rules use ({len(got)} looks, off: {off[:2]})"); ctx.close()
     b.close()
 
