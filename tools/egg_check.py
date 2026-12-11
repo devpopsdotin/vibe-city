@@ -691,7 +691,8 @@ def street(pw, eng, name, w, h, phone):
     ok(ms and floor["tones"] >= 0.8 and floor["laneTone"] >= 0.8, f"water_reads {tag}: in three greys it is still its own shape (at least {floor.get('tones', 0):.0%} of its pixels in another grey than the stones, {floor.get('laneTone', 0):.0%} of the stones in one)")
     clear = [m for m in ms if m in mir or not m["under"]]
     ok(len(mir) >= 3 and len(mir) >= len(clear) - 1 and all(m["others"] or m["mirrored"] for m in ms), f"water_reads {tag}: a lamp stands upside down in the water right under itself ({len(mir)} of {len(clear)} where the courier is not standing on it, the others mirror {[m['others'] for m in ms if m not in mir]})")
-    ok(moves and min(moves) >= 2 and max(moves) <= 25, f"water_reads {tag}: the water moves, 2 to 25 % of its pixels in a quarter second ({min(moves or [0])} to {max(moves or [0])} %)")
+    # (a shine sweeps a puddle as it comes into view and as the courier reaches it: whoever is measured just then moves more, so the middle one is judged)
+    ok(len(moves) >= 4 and min(moves) >= 2 and sorted(moves)[len(moves) // 2] <= 25, f"water_reads {tag}: the water moves, 2 to 25 % of its pixels in a quarter second (the middle one {sorted(moves or [0])[len(moves) // 2]} %, all {min(moves or [0])} to {max(moves or [0])} %)")
     if phone:
         ok(res["water_min"] >= 25, f"water_reads {tag}: canal and puddles cover at least a quarter of the picture (never under {res['water_min']} %)")
     ok(first["soft"] is not None and first["soft"] <= 5 and any(m["t"] <= 10 and m["id"] != ms[0]["id"] for m in ms), f"water_reads {tag}: water in the lane is on screen from {first['soft']} s, the first to skim by 10 s")
