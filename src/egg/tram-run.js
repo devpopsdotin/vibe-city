@@ -151,6 +151,7 @@
 .tr-card[hidden] { display: none; }
 .tr-card .tr-btn { position: absolute; pointer-events: auto; margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; color: transparent;
   font-size: 1px; overflow: hidden; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.tr-card.wait .tr-btn { pointer-events: none; }
 .tr-card .tr-btn:focus-visible { outline: none; }
 .tr-card .tr-btn:active { transform: none; box-shadow: none; }
 .tr-safe { position: absolute; visibility: hidden; pointer-events: none; top: 0; left: 0; width: 0; height: 0;
@@ -204,8 +205,9 @@
     else g2.drawImage(at.img, r[0], r[1], r[2], r[3], dx, dy, r[2], r[3]);
   }
   const param = (k) => new URLSearchParams(location.search).get(k);
+  const CAST = 5; // the couriers to choose from are 1 to 5 (nl-props.json has their names)
   const KIT = { clamp, lerp, rng, font, icon, loadImg, tries, spr, get C() { return C; }, get cfg() { return cfg; },
-    over: () => over, who: () => hero, get SC() { return SC; },
+    over: () => over, who: () => hero, running: () => !!S && !S.attract && phase !== 'title', get SC() { return SC; },
     // &squash=1.4: a stronger squash and stretch
     squash: () => { const q = parseFloat(param('squash')); return clamp(isFinite(q) ? q : cfg.squash.strength, 0, 2); },
     scarf: () => param('scarf') || cfg.game.scarf, tailGoal: (s) => 10 + Math.min(8, s.streak * 0.8) };
@@ -379,6 +381,11 @@
     sizeLayers();
     if (safeEl) { const q = getComputedStyle(safeEl), n = (v) => Math.ceil(((parseFloat(v) || 0) * DPR) / SC); safe = { t: n(q.paddingTop), l: n(q.paddingLeft), b: n(q.paddingBottom) }; }
     if (M) M.resize(W, H, { portrait, safeB: safe.b });
+    if (M && S) { // the run's street is kept in metres: water and posts are drawn anew in the new scale, so what is seen is what the rules use
+      for (const e of S.ents) if (e.type === 'puddle') { e.w = Math.max(8, Math.round(e.len * M.pxm())); e.img = null; }
+      for (const q of S.posts) if (q.at != null) q.z = q.at - 28 / M.pxm();
+    }
+    if (M && S && phase === 'paused') render(0, 0); // (where the courier hangs in the new size, for the menu to keep clear of)
     if (M && MN.kind) menuLayout();
   }
 
@@ -387,7 +394,7 @@
   // pixels for the street's 3 on a phone), still whole device pixels: on a small canvas of their own over the street,
   // and what is in front of the courier (spray, near rain, score, menus) on a third one over that. The road, the
   // bodies that collide and every rule are the same at both sizes.
-  const HW = 128, HH = 112, HX = 60, HY = 92; // the courier's canvas, and the place of the feet on it
+  const HW = 126, HH = 126, HX = 60, HY = 92; // the courier's canvas (126: whole CSS pixels at 2x, 3x and 2.625x, so no row of dots is cut), and the place of the feet on it
   function sizeLayers() {
     if (!over) return;
     const k = Math.max(SC + 1, Math.round(SC * 4 / 3));
@@ -907,7 +914,7 @@
     let yPave = 0, yTrack = 0, yLane = 0, yWall = 0, yCanal = 0, G = 0, rowsTrack = 12, rowsLane = 30, rowsWall = 16, depth = 14, camY = 0;
     let at, meta, shopsImg, backImg, groundImg, cour, courMeta, whiteC, redC, boxes = [];
     let seq = [], seqW = 1, names = [], T = 0, lastD = 0, pads = [], lastJ = 0, lastS = 0, tram = null, tramWait = 8, tramCue = false, safeB = 0;
-    let lampImg, lampRefl, columns = {}, sky = null, clouds = [], rainN = [], rainF = [], tail = [], runPh = 0, animT = 0, animN = '', stepped = 0, lit = [], scarf = 'b', tailLen = 10, beat = null, strength = 1, cam = 0, who = 0, asked = 0, sheet = null;
+    let lampImg, lampRefl, columns = {}, sky = null, clouds = [], rainN = [], rainF = [], tail = [], runPh = 0, animT = 0, animN = '', stepped = 0, lit = [], scarf = 'b', tailLen = 10, beat = null, strength = 1, cam = 0, who = 0, asked = 0, later = null, sheet = null;
     const press = { jump: 0, slide: 0 };
     const fx = makeFx(K, calm);
     const hue = { cyan: [P.cyan, P.canal4], pink: [P.pink, P.mauve1], gold: [P.gold, P.amber] };
@@ -938,10 +945,13 @@
       },
       // dress the runner as courier n (the last one asked for wins)
       async wear(n) {
-        const my = ++asked; let r;
-        try { r = await sheet(n); } catch (e) { n = 0; r = await sheet(0); }
-        if (my === asked) { [courMeta, cour] = r; who = n; bakeCourier(); }
+        const my = ++asked; let r; scene.coming = n; later = null;
+        try { try { r = await sheet(n); } catch (e) { n = 0; r = await sheet(0); } } finally { if (my === asked) scene.coming = 0; }
+        if (my !== asked) return;
+        const dress = () => { [courMeta, cour] = r; who = n; later = null; bakeCourier(); };
+        if (K.running()) later = dress; else dress(); // (a picture that comes in mid-run is put on before the next one)
       },
+      coming: 0, // the courier whose picture is on its way
       who: () => who,
       resize(w, h, o) {
         W = w; H = h; portrait = o.portrait; close = !portrait && h < 270; safeB = o.safeB || 0;
@@ -949,7 +959,7 @@
         const canalH = portrait ? clamp(Math.round(H * 0.26), 56, 84) : Math.round(H * (close ? 0.115 : 0.1));
         rowsWall = portrait ? 16 : close ? 15 : 18; rowsLane = portrait ? 30 : close ? 34 : 36; rowsTrack = portrait || close ? 12 : 14; depth = portrait ? 14 : 16;
         yCanal = H - canalH; yWall = yCanal - rowsWall; yLane = yWall - rowsLane; yTrack = yLane - rowsTrack; yPave = yTrack - 6; G = yWall - 12;
-        runX = Math.round(W * (portrait ? 0.2 : 0.22));
+        runX = portrait ? Math.max(34, Math.round(W * 0.2)) : Math.round(W * 0.22); // (34: room behind for the widest courier, in the bigger size)
         // time to react is the same promise on every screen: 1.5 s at the start, 0.8 s at top speed
         PXM = clamp(W / 25, 5, 16); vmax = Math.min(K.cfg.game.maxSpeed, (W - runX) / (PXM * 0.8));
         scene.behind = (runX + 70) / PXM;
@@ -967,6 +977,7 @@
       ahead: () => (W - runX) / PXM, // metres of street in view ahead of the courier
       pxm: () => PXM,
       reset(S) {
+        if (later) later();
         fx.reset(); lastD = S.dist; lastJ = S.jumps; lastS = S.slides; tail = []; tram = null; tramWait = S.attract ? 3 : 1e9; tramCue = false; beat = null; runPh = 0;
         S.posts = []; S.lampZ = 0;
         opening(S);
@@ -1101,7 +1112,7 @@
     function add(S, type, z, o) { const e = Object.assign({ type, z, hit: false, ph: R() * 6, id: ++uid }, o); S.ents.push(e); return e; }
     function water(S, z, frac, o) { const w = Math.round(clamp(frac * W, 44, 420)), e = add(S, 'puddle', z, Object.assign({ w, len: w / PXM, kind: frac >= (portrait ? 0.7 : 0.45) ? 'flood' : 'puddle' }, o)); return e; }
     const sparks = (S, z0, z1, n, h, arc) => { for (let i = 0; i < n; i++) { const u = n > 1 ? i / (n - 1) : 0; add(S, 'spark', z0 + (z1 - z0) * u, { h: Math.round(h + (arc ? Math.sin(u * Math.PI) * arc : 0)), ph: i }); } };
-    const hang = (S, z) => { const e = add(S, 'sign', z, { n: names.length ? names[uid % names.length] : 'NIGHT LINE' }); S.posts.push({ z: z - 28 / PXM, kind: 'post' }); return e; };
+    const hang = (S, z) => { const e = add(S, 'sign', z, { n: names.length ? names[uid % names.length] : 'NIGHT LINE' }); S.posts.push({ z: z - 28 / PXM, kind: 'post', at: z }); return e; };
     const P_ = () => (portrait ? 0.49 : close ? 0.3 : 0.27), F_ = () => (portrait ? 0.96 : close ? 0.74 : 0.66);
     // the first metres, the same under the start menu and under the run: the courier by a wide puddle, a lamp in it
     function opening(S) {
@@ -1602,20 +1613,20 @@
   // Start, pause and game over are drawn on the game's own canvas, in its palette and pixel scale: a destination
   // board (amber dot-matrix, like a tram's) rides in along an overhead wire, sparking at its hangers, brakes and
   // settles; under it an enamel stop plate with the controls (or the run's numbers); under that the buttons, neon
-  // tubes that stay dark until hovered, focused or pressed, and then flicker on. The board rolls to its new
+  // tubes: lit is what is chosen or comes first, an outline is where the mouse or the keyboard is. The board rolls to its new
   // destination when the menu changes, and rides off along the wire when the run starts. Real <button>s lie over
   // the drawn ones (transparent), so the keyboard, screen readers and taps work as before. On a portrait phone the
   // board hangs over the shops, above the street, so the courier and the water under it and the JUMP and SLIDE pads stay in view (lit:
   // JUMP starts the run). Reduced motion: the board is just there, nothing rides, sways, sparks or flickers.
   // The start menu has no plate: under its board hangs a strip of tram windows, a courier running in each. The one
   // chosen has the light on (and stands on the street below, at the size chosen). Arrow keys change them too.
-  const MN = { kind: null, t: 0, out: -1, roll: 1, prev: null, lines: null, items: [], lay: null, sparked: false };
+  const MN = { kind: null, t: 0, age: 0, out: -1, roll: 1, prev: null, lines: null, items: [], lay: null, sparked: false };
   const ease3 = (u) => 1 - Math.pow(1 - u, 3);
   function menuShow(kind, lines, items) {
     const again = MN.kind && MN.out < 0 && card && !card.hidden;
     MN.prev = again ? MN.lines : null; MN.roll = again && !C.reduceMotion ? 0 : 1;
     if (!again) { MN.t = C.reduceMotion ? 9 : 0; MN.sparked = !!C.reduceMotion; if (!C.reduceMotion) { MN.prev = { kick: '', big: '' }; MN.roll = 0; } }
-    MN.kind = kind; MN.lines = lines; MN.out = -1;
+    MN.kind = kind; MN.lines = lines; MN.out = -1; MN.age = 0; MN.wait = null; card.classList.add('wait');
     card.textContent = '';
     const p = el('div', 'tr-panel'); p.setAttribute('role', 'group'); p.setAttribute('aria-label', lines.big);
     const h = el('h2', 'tr-sr', lines.big), d = el('p', 'tr-sr', lines.say || '');
@@ -1625,7 +1636,7 @@
       const it = { label, fn, go, b, hover: false, down: false, lit: 0, flick: -1, ...o };
       if (it.say) b.setAttribute('aria-label', it.say);
       if (it.on) b.setAttribute('aria-pressed', String(it.on()));
-      b.addEventListener('click', (e) => { if (MN.out < 0 && !fresh()) { fn(); if (it.on && e.detail) goFocus(); } }); // (chosen with a finger or the mouse: Enter starts the run)
+      b.addEventListener('click', (e) => { if (!ready()) return; fn(); if (it.on && e.detail) goFocus(); }); // (chosen with a finger or the mouse: Enter starts the run)
       b.addEventListener('pointerenter', () => { it.hover = true; });
       b.addEventListener('pointerleave', () => { it.hover = false; it.down = false; });
       b.addEventListener('pointerdown', () => { it.down = true; });
@@ -1637,9 +1648,11 @@
     menuLayout();
     requestAnimationFrame(goFocus);
   }
-  // a tap or a key meant to skip the ride, a moment late, must not press what has just come up under it
-  let shownAt = -1e9;
-  const fresh = () => performance.now() - shownAt < 300;
+  // A press meant for what was there before (a second tap to skip the ride, a jump as the run ended, a double tap on
+  // COURIER) must not press what has just come up under it. Every menu takes presses only once its board hangs still, its
+  // buttons are drawn and there has been time to see them; until then the buttons let taps through and keys do nothing.
+  const READY_S = 0.95;
+  const ready = () => !!MN.kind && MN.out < 0 && MN.age >= READY_S;
   function goFocus() { const it = MN.items.find((i) => i.go); if (it && card && !card.hidden) it.b.focus({ preventScroll: true }); }
   // the run starts: the board rides off along the wire (or, with reduced motion, is simply gone)
   function menuHide() {
@@ -1648,35 +1661,76 @@
     MN.out = C.reduceMotion ? -1 : 0;
     if (C.reduceMotion) MN.kind = null;
   }
-  // where everything goes, in logical pixels; the transparent buttons are laid over the drawn ones
+  // Where everything goes, in logical pixels; the transparent buttons are laid over the drawn ones.
+  // One rule for all three menus, on every screen: nothing of a menu covers the courier. Each menu has a list of shapes,
+  // the best looking first (a tall board, words on the buttons, all of it above the street) and the most compact last; the
+  // first one that keeps clear of `keepOut` is taken. Where there is no room over the courier's head, it stands beside.
+  const COUR = { l: 26, r: 14, up: 47 }; // the five couriers' widest and tallest, standing or hit, round the feet (tools/egg_check.py measures it)
+  // the rectangles to keep clear, [left, top, right, bottom]: the courier, always as big as Bigger makes the largest of
+  // them, so that no button moves when another courier or size is chosen (and as they are now, if the run was paused in
+  // mid-air); the score, Sound and Pause; the thumb pads
+  function keepOut() {
+    const L = M.layout(), q = Math.max(SC + 1, Math.round(SC * 4 / 3)) / SC, m = 2;
+    const out = [[L.runX - Math.ceil(COUR.l * q) - m, L.ground - Math.ceil(COUR.up * q) - m, L.runX + Math.ceil(COUR.r * q) + m, L.ground + m]];
+    if (MN.kind === 'paused' && L.hero) out.push([L.hero.x - m, L.hero.y - m, L.hero.x + L.hero.w + m, L.hero.y + L.hero.h + m]);
+    if (MN.kind !== 'title') { const { x, y } = hudAt(); out.push([0, 0, x + cfg.game.hearts * 11 + 11 + font.wide(String(S.sparks)) + m, y + 20 + m]); }
+    if (!hud.hidden) { const r = muteB.parentNode.getBoundingClientRect(), k = DPR / SC, l = parseFloat(cv.style.left) || 0; out.push([(r.left - l) * k - m, 0, W, r.bottom * k + m]); }
+    for (const p of M.padRects()) out.push([0, p.y - 4, W, H]);
+    return out;
+  }
+  const hits = (keep, x, y, w, h) => keep.some((k) => x < k[2] && x + w > k[0] && y < k[3] && y + h > k[1]);
+  // the widest free stretch of a row of buttons, between x0 and x1
+  function gapAt(keep, y, h, x0, x1) {
+    let free = [[x0, x1]];
+    for (const k of keep) if (y < k[3] && y + h > k[1]) free = free.flatMap(([a, b]) => (k[0] >= b || k[2] <= a ? [[a, b]] : [[a, k[0]], [k[2], b]]));
+    return free.reduce((a, b) => (b[1] - b[0] > a[1] - a[0] ? b : a), [0, 0]);
+  }
+  const spread = (r) => r.reduce((a, b) => a + b.w, 4 * (r.length - 1));
+  // puts a row in its free stretch; null when it does not fit
+  function setRow(r, y, keep, x0, x1, lead) {
+    const h = Math.max(...r.map((b) => b.h)), [a, b] = gapAt(keep, y, h, x0, x1), w = spread(r) + (lead || 0);
+    if (w > b - a) return null;
+    let x = Math.round((a + b - w) / 2) + (lead || 0);
+    return r.map((q) => { const o = { ...q, x, y, h }; x += q.w + 4; return o; });
+  }
+  // tries a shape at every height, from where it looks best up to the top of the screen and then down; `at(y0)` gives the
+  // layout or null
+  function hang(best, low, at) {
+    const from = Math.max(2, Math.round(best));
+    for (let y = from; y >= 2; y--) { const r = at(y); if (r) return r; }
+    for (let y = from + 1; y <= low; y++) { const r = at(y); if (r) return r; }
+    return null;
+  }
+  const beside = (L) => Math.max(...keepOut().slice(0, 1).map((k) => k[2])) + 2; // the first column right of the courier
+  const thumb = () => (matchMedia('(pointer: coarse)').matches ? Math.ceil((44 * DPR) / SC) : 0); // a thumb-sized target on touch screens
+  // pause and the end of a run: a board, a plate with numbers, the buttons
   function menuLayout() {
     if (!MN.kind || !M) return;
     if (MN.kind === 'title') { titleLayout(); return; }
-    const L = M.layout(), touch = matchMedia('(pointer: coarse)').matches;
-    const bw = Math.min(W - 12, 236), bx = Math.round((W - bw) / 2), bh = 44, slim = W < 200, drop = H < 270 ? 10 : 14;
-    const minH = touch ? Math.ceil((44 * DPR) / SC) : 0; // a thumb-sized target on touch screens
-    const btn = MN.items.map((it) => ({ it, w: font.wide(it.label) + (it.go ? (slim ? 16 : 30) : slim ? 12 : 18), h: Math.max(it.go ? 19 : 15, minH) }));
-    // buttons in rows that fit the width
-    const rowsB = []; let row = [], rw = 0;
-    for (const b of btn) { if (row.length && rw + 4 + b.w > bw) { rowsB.push(row); row = []; rw = 0; } rw += (row.length ? 4 : 0) + b.w; row.push(b); }
-    if (row.length) rowsB.push(row);
-    const plateH = MN.lines.plate ? MN.lines.plate.h : 0;
-    const btnH = rowsB.reduce((s, r) => s + Math.max(...r.map((b) => b.h)) + 4, -4), total = drop + bh + (plateH ? 5 + plateH : 0) + 6 + btnH;
-    // over the shops and above the street, so the courier, the lane and the water stay in view; on a phone's pause and
-    // game over it also starts below the score and the Sound and Pause buttons
-    const room = L.street - 2, top = L.portrait && MN.kind !== 'title' ? Math.ceil((54 * DPR) / SC) - drop + 6 + safe.t : 3;
-    const y0 = Math.max(2, Math.min(Math.max(top, Math.round((room - total) * 0.6)), room - total));
-    const wireY = y0 + 2, by = y0 + drop;
-    let y = by + bh + (plateH ? 5 + plateH : 0) + 6;
-    const rows = [];
-    for (const r of rowsB) {
-      const h = Math.max(...r.map((b) => b.h)), w = r.reduce((s, b) => s + b.w, 0) + 4 * (r.length - 1);
-      let x = Math.round((W - w) / 2);
-      for (const b of r) { b.x = x; b.y = y; b.h = h; x += b.w + 4; rows.push(b); }
-      y += h + 4;
-    }
-    MN.lay = { bx, by, bw, bh, wireY, plateY: by + bh + 5, btn: rows };
-    overlay(rows);
+    const L = M.layout(), keep = keepOut(), minH = thumb(), slim = W < 200, words = W < 134 ? font.wide(MN.lines.big) + 11 : font.width(MN.lines.big) * 2 + 11, hp = MN.lines.plate ? MN.lines.plate.h : 0;
+    const shape = ({ bh, plate, tight, right, lim }) => {
+      const x0 = right ? beside(L) : 4 + safe.l, x1 = W - 4, bw = Math.min(x1 - x0 - 4, 236), drop = bh < 44 || H < 270 ? 8 : 14, ph = plate ? hp + 5 : 0;
+      if (bw < words) return null;
+      const bx = Math.round((x0 + x1 - bw) / 2), list = MN.items.map((it) => { const label = tight && it.short || it.label; return { it, label, w: font.wide(label) + (tight ? 10 : it.go ? (slim ? 16 : 30) : slim ? 12 : 18), h: Math.max(it.go ? 19 : 15, minH) }; });
+      const body = drop + bh + ph + 6 + list[0].h, top = L.portrait ? Math.ceil((54 * DPR) / SC) - drop + 6 + safe.t : 3;
+      return hang(Math.min(Math.max(top, (lim - body - 20) * 0.6), lim - body), lim - body, (y0) => {
+        const by = y0 + drop; if (hits(keep, bx - 1, by - 1, bw + 3, bh + 3) || plate && hits(keep, bx + 9, by + bh, bw - 18, ph + 1)) return null;
+        const btn = []; let i = 0, y = by + bh + ph + 6;
+        while (i < list.length) { // as many in a row as fit between the courier and the edge of the screen
+          let row = null, n = 0;
+          for (let j = i + 1; j <= list.length; j++) { const r = setRow(list.slice(i, j), y, keep, x0, x1); if (!r || spread(r) > 236) break; row = r; n = j - i; }
+          if (!row) { if (++y > lim) return null; continue; }
+          if (y + row[0].h > lim) return null;
+          btn.push(...row); i += n; y += row[0].h + 4;
+        }
+        return { bx, by, bw, bh, wireY: y0 + 2, plateY: by + bh + 5, plateOn: plate, btn };
+      });
+    };
+    const tall = [[44, 1, 0], [36, 1, 0], [36, 1, 1], [26, 1, 0], [26, 1, 1], [20, 1, 1]], low = [[36, 0, 1], [26, 0, 1], [20, 0, 1]];
+    let lay = null;
+    for (const [lim, list] of [[L.street - 2, tall], [L.ground, [...tall, ...low]], [H - 4, [...tall, ...low]]]) for (const [bh, plate, tight] of list) for (const right of L.portrait && lim < L.ground ? [0] : [0, 1]) lay = lay || shape({ bh, plate, tight, right, lim });
+    MN.lay = lay || MN.lay || { bx: 6, by: 8, bw: W - 12, bh: 20, wireY: 4, plateY: 30, btn: MN.items.map((it, i) => ({ it, label: it.short || it.label, x: 6, y: 34 + i * 18, w: W - 12, h: 15 })) };
+    overlay(MN.lay.btn);
   }
   // the real buttons, over the drawn ones (CSS pixels)
   function overlay(rows) {
@@ -1684,43 +1738,56 @@
     for (const b of rows) Object.assign(b.it.b.style, { left: left + b.x * k + 'px', top: b.y * k + 'px', width: b.w * k + 'px', height: b.h * k + 'px' });
   }
   // The start menu: board, the couriers' windows, size, Start. One under the other on a phone; on a wide screen the
-  // buttons stand beside the windows. All of it above the street, so the courier chosen is seen on it.
-  const BAND = 12, PANE = 48, SILL = 11; // the strip: a lintel with words, the windows, a sill with the name
+  // buttons stand beside the windows, and where the courier's head needs the room, all of it stands beside the courier.
+  // Start comes before Back, so that the middle of the screen, where a tap to skip the ride lands, is never Back.
+  const PANE = 48, SILL = 11; // the strip: a lintel with words, the windows, a sill with the name
+  const HINTS = () => (touchUI() ? [['TAP', 'JUMP'], ['SWIPE DOWN', 'SLIDE']] : [['SPACE', 'JUMP'], ['DOWN', 'SLIDE'], ['P', 'PAUSE'], ['M', 'SOUND']]);
+  const hintW = ([a, b]) => font.width(a) + font.width(b) + 12;
   function titleLayout() {
-    const L = M.layout(), minH = matchMedia('(pointer: coarse)').matches ? Math.ceil((44 * DPR) / SC) : 0, room = L.street - 2;
-    const cast = MN.items.filter((i) => i.hero), sizes = MN.items.filter((i) => i.size), go = MN.items.find((i) => i.go), back = MN.items.find((i) => i.short);
-    const n = cast.length, wide = W >= 330, ww = Math.min(34, Math.floor((W - 8) / n)), sw = n * ww + 6, sh = BAND + PANE + SILL;
+    const L = M.layout(), keep = keepOut(), minH = thumb(), S1 = L.street - 2;
+    const cast = MN.items.filter((i) => i.hero), sizes = MN.items.filter((i) => i.size), go = MN.items.find((i) => i.go), back = MN.items.find((i) => i.short), n = cast.length;
     const bt = (it, label, pad, h) => ({ it, label, w: font.wide(label) + pad, h: Math.max(h, minH) });
-    let rows, colW = 0, plate = null;
-    if (wide) {
-      const free = W - 12 - sw - 6, long = font.wide(back.label) + 12 + font.wide(go.label) + 28 + 4 <= free;
-      rows = [sizes.map((i) => bt(i, i.label, 18, 17)), [bt(back, long ? back.label : back.short, 12, 19), bt(go, go.label, 28, 19)]];
-      colW = Math.max(...rows.map((r) => r.reduce((a, b) => a + b.w, 4 * (r.length - 1))));
-      for (const row of rows) { const last = row[row.length - 1]; const sum = row.reduce((a, b) => a + b.w, 4 * (row.length - 1)), more = colW - sum; if (row.length === 2 && row[0].it.size) { row[0].w += more >> 1; last.w += more - (more >> 1); } else last.w += more; }
-    } else {
-      rows = [sizes.map((i) => bt(i, i.label, 12, 15)), [bt(back, back.short, 12, 19), bt(go, go.label, 26, 19)]];
-      const all = rows.flat(), sum = all.reduce((a, b) => a + b.w, 4 * (all.length - 1));
-      if (sum <= W - 8) { for (const b of all) b.h = Math.max(19, minH); rows = [all]; }
+    const shape = ({ side, bh, drop, words, tight, right, lim }) => {
+      const x0 = right ? beside(L) : 4 + safe.l, x1 = W - 4, room = x1 - x0, band = words ? 12 : 4, sh = band + PANE + SILL, gap = side ? 1 : bh < 36 || drop < 8 ? 2 : 3;
+      let rows = side || room >= 210 ? [sizes.map((i) => bt(i, i.label, tight ? 8 : 18, 17)), [bt(go, go.label, tight ? 20 : 28, 19), bt(back, side && !tight ? back.label : back.short, tight ? 8 : 12, 19)]]
+        : [sizes.map((i) => bt(i, i.label, tight ? 8 : 12, 15)), [bt(go, go.label, tight ? 12 : 26, 19), bt(back, back.short, tight ? 7 : 12, 19)]];
+      const colW = side ? Math.max(...rows.map(spread)) : 0, ww = Math.min(34, Math.floor((room - 6 - (side ? colW + 6 : 0)) / n)), sw = n * ww + 6;
+      if (ww < (side ? tight ? 24 : 34 : 20)) return null;
+      if (side) for (const r of rows) { const more = colW - spread(r); if (r[0].it.size) { r[0].w += more >> 1; r[1].w += more - (more >> 1); } else r[0].w += more; }
+      else if (spread(rows.flat()) <= room - 4 && room >= 180) { const all = rows.flat(); for (const b of all) b.h = Math.max(19, minH); rows = [all]; }
+      const stack = rows.reduce((a, r) => a + Math.max(...r.map((b) => b.h)) + 3, -3), body = drop + bh + gap + (side ? Math.max(sh, stack) : sh + gap + stack);
+      const all = side ? sw + 6 + colW : sw, left = Math.round((x0 + x1 - all) / 2), bw = side ? all : Math.min(room - 4, 236), bx = side ? left : Math.round((x0 + x1 - bw) / 2);
+      if (bw < font.width('NIGHT LINE') * 2 + 11) return null;
+      return hang(Math.min(Math.max(3 + safe.t, (lim - body) * (side ? 0.2 : 0.6)), lim - body), lim - body, (y0) => {
+        const by = y0 + drop, sy = by + bh + gap, out = [];
+        if (hits(keep, bx - 1, by - 1, bw + 3, bh + 3) || hits(keep, left - 2, sy, sw + 4, sh + 2)) return null;
+        cast.forEach((it, i) => out.push({ it, label: it.label, x: left + 3 + i * ww, y: sy + band, w: ww, h: PANE }));
+        let y = side ? sy + Math.max(sh, stack) - stack : sy + sh + gap, plate = null, sizeAt = null;
+        for (const todo = rows.slice(); todo.length;) {
+          const r = todo.shift(); let put;
+          if (side) { let x = left + sw + 6; put = r.map((b) => { const o = { ...b, x, y, h: Math.max(...r.map((q) => q.h)) }; x += b.w + 4; return o; }); if (put.some((b) => hits(keep, b.x, b.y, b.w, b.h))) return null; }
+          else {
+            const lead = r[0].it.size ? font.width('SIZE') + 8 : 0; // the word SIZE before the two, where there is room for it
+            put = lead && setRow(r, y, keep, x0, x1, lead); if (put) sizeAt = [put[0].x - lead, y + ((put[0].h - 5) >> 1)]; else put = setRow(r, y, keep, x0, x1);
+          }
+          if (!put && tight && lim > S1 && r.length > 1) { todo.unshift(...r.map((b) => [b])); continue; } // (a very narrow screen: one under the other)
+          if (!put || y + put[0].h > lim) return null;
+          out.push(...put); y += put[0].h + 3;
+        }
+        if (side && sh - stack >= 25 && colW >= Math.max(...HINTS().map(hintW))) plate = { x: left + sw + 6, y: sy, w: colW, h: sh - stack - 3 };
+        return { bx, by, bw, bh, wireY: y0 + 2, plateY: 0, btn: out, strip: { x: left, y: sy, w: sw, h: sh, ww, band }, plate, sizeAt };
+      });
+    };
+    const G1 = L.ground, sideOk = !L.portrait && W >= 230, tries = [];
+    const add = (o) => { for (const tight of [0, 1]) tries.push({ ...o, tight }); };
+    if (sideOk) for (const lim of [S1, G1]) {
+      for (const [bh, drop] of [[36, 6], [26, 6]]) for (const right of [0, 1]) add({ side: 1, bh, drop, words: 1, right, lim });
+      for (const words of [1, 0]) for (const right of [0, 1]) add({ side: 1, bh: 20, drop: 5, words, right, lim });
     }
-    const rowH = (r) => Math.max(...r.map((b) => b.h)), stack = rows.reduce((a, r) => a + rowH(r) + 3, -3);
-    const drop = wide ? 6 : 8, gap = wide ? 1 : 3, under = wide ? Math.max(sh, stack) : sh + 3 + stack;
-    let bh = 36; if (drop + bh + gap + under + 2 + safe.t > room) bh = 26; // (a low screen: the board says only the name)
-    const total = drop + bh + gap + under, y0 = Math.max(2, Math.min(Math.max(3 + safe.t, Math.round((room - total) * (wide ? 0.2 : 0.6))), room - total));
-    const all = wide ? sw + 6 + colW : sw, left = Math.round((W - all) / 2), bw = wide ? all : W - 12, bx = wide ? left : 6, by = y0 + drop;
-    const sx = left, sy = by + bh + gap, out = [];
-    cast.forEach((it, i) => out.push({ it, label: it.label, x: sx + 3 + i * ww, y: sy + BAND, w: ww, h: PANE }));
-    let y = wide ? sy + sh - stack : sy + sh + 3;
-    if (wide && sh - stack >= 25) plate = { x: sx + sw + 6, y: sy, w: colW, h: sh - stack - 3 };
-    for (const r of rows) {
-      const h = rowH(r), w = r.reduce((a, b) => a + b.w, 4 * (r.length - 1));
-      // on a phone the last row keeps to the right: under its left end stands the courier
-      let x = wide ? sx + sw + 6 : rows.length > 1 && r === rows[1] ? W - 5 - w : r[0].it.size && rows.length > 1 ? W - 5 - w : Math.round((W - w) / 2);
-      if (!wide && rows.length > 1 && r[0].it.size) out.sizeAt = [Math.max(6, x - 8 - font.width('SIZE')), y + ((h - 5) >> 1)];
-      for (const b of r) { b.x = x; b.y = y; b.h = h; x += b.w + 4; out.push(b); }
-      y += h + 3;
-    }
-    MN.lay = { bx, by, bw, bh, wireY: y0 + 2, plateY: 0, btn: out, strip: { x: sx, y: sy, w: sw, h: sh, ww }, plate, sizeAt: out.sizeAt };
-    overlay(out);
+    for (const lim of [S1, G1, H - 4]) for (const [bh, drop, words] of [[36, 8, 1], [36, 5, 1], [26, 8, 1], [26, 5, 1], [20, 5, 1], [26, 5, 0], [20, 5, 0]]) for (const right of L.portrait ? [0] : [0, 1]) { if (lim === S1 && !words) continue; add({ side: 0, bh, drop, words, right, lim }); }
+    let lay = null; for (const t of tries) { lay = shape(t); if (lay) break; }
+    if (!lay) lay = MN.lay && MN.lay.strip ? MN.lay : null; if (!lay) return;
+    MN.lay = lay; overlay(lay.btn);
   }
   // the dot-matrix: every lit pixel of the 5 px font becomes a 2x2 dot with a hot corner
   function dots(g2, s, x, y, P) {
@@ -1739,6 +1806,10 @@
     if (!MN.kind || !MN.lay || !M) return;
     const P = M.PAL, calm = C.reduceMotion, lay = MN.lay;
     MN.t += rdt;
+    if (MN.age < READY_S && (MN.age += rdt) >= READY_S) { // now it takes presses; the focus waits on the first choice, wherever a tap fell before
+      card.classList.remove('wait');
+      if (!MN.items.some((i) => i.b === document.activeElement)) goFocus();
+    }
     if (MN.roll < 1 && MN.t > 0.5) MN.roll = Math.min(1, MN.roll + rdt / 0.32); // the blind rolls once the board has stopped
     // riding in along the wire, braking with a little overshoot; riding out to the left
     const u = clamp(MN.t / 0.55, 0, 1), inX = calm ? 0 : Math.round((1 - ease3(u)) * (W * 0.9) + Math.sin(Math.min(1, Math.max(0, (MN.t - 0.45) / 0.5)) * Math.PI) * -3);
@@ -1782,9 +1853,10 @@
         const q = c.getContext('2d');
         // a route badge, the kicker in small amber, the destination in big dots
         const bigW = font.width(ln.big) * 2 + 1, badge = ww - bigW >= 40 ? 16 : 0, tx = Math.round((ww - bigW - badge) / 2) + badge;
-        if (badge && ln.big) { const bx2 = Math.max(4, tx - badge - 4), yb = Math.min(15, wh - 15); q.fillStyle = P.pink; q.fillRect(bx2, yb, 14, 14); q.fillStyle = P.wine; q.fillRect(bx2, yb + 13, 14, 1); font.text(q, 'N1', bx2 + 2, yb + 5, P.white); }
+        if (badge && ln.big) { const bx2 = Math.max(4, tx - badge - 4), yb = Math.min(15, Math.max(-1, wh - 15)); q.fillStyle = P.pink; q.fillRect(bx2, yb, 14, 14); q.fillStyle = P.wine; q.fillRect(bx2, yb + 13, 14, 1); font.text(q, 'N1', bx2 + 2, yb + 5, P.white); }
         if (wh > 20) font.text(q, ln.kick, Math.round((ww - font.width(ln.kick)) / 2), 4, P.amber);
-        dots(q, ln.big, tx, wh > 20 ? 15 - (wh < 30 ? 1 : 0) : 4, P);
+        if (bigW > ww) font.big(q, ln.big, Math.round((ww - font.wide(ln.big)) / 2), wh > 20 ? 16 : (wh - 7) >> 1, P.gold); // (the narrowest screens: plain letters)
+        else dots(q, ln.big, tx, wh > 20 ? 15 - (wh < 30 ? 1 : 0) : wh > 14 ? 4 : 1, P);
         if (ln.plate) { // and the enamel stop plate that hangs under the board
           const pl = ln.plate, pw = bw - 20, pc = ln.plateImg = document.createElement('canvas'); pc.width = pw + 2; pc.height = pl.h + 2;
           const r = pc.getContext('2d');
@@ -1805,7 +1877,7 @@
       if (k > 0) g2.drawImage(b, 0, 0, ww, k, wx, wy + wh - k, ww, k);
     } else g2.drawImage(faceImg(shownLines), wx, wy);
     const pl = MN.lines.plate;
-    if (pl && MN.lines.plateImg) {
+    if (pl && MN.lines.plateImg && lay.plateOn !== 0) {
       const px = x0 + 10, py = lay.plateY, pw = bw - 20;
       g2.fillStyle = P.lav; g2.fillRect(px + 10, by + bh + 1, 1, py - by - bh - 1); g2.fillRect(px + pw - 11, by + bh + 1, 1, py - by - bh - 1);
       g2.drawImage(MN.lines.plateImg, px - 1, py - 1);
@@ -1816,9 +1888,11 @@
     const showB = calm || MN.t > 0.5;
     if (!showB) return;
     for (const b of lay.btn) {
-      const it = b.it, focus = document.activeElement === it.b, kb = focus && it.b.matches(':focus-visible'), label = b.label || it.label;
+      const it = b.it, kb = document.activeElement === it.b && it.b.matches(':focus-visible'), label = b.label || it.label;
       if (it.hero) { if (kb) brackets(g2, b.x + ox, b.y, b.w, b.h, P); continue; } // (its window is drawn)
-      const on = it.hover || focus || it.down || !!it.on && it.on();
+      // a lit tube is what is chosen (of the two sizes) or what comes first (Start, Run again, Resume); a button the mouse is
+      // on, or the keyboard, only has its outline lit, and the keyboard's has gold brackets
+      const on = it.on ? it.on() : it.go || it.down, at = !on && (it.hover || kb);
       if (on && !it.lit) it.flick = calm ? -1 : 0;
       it.lit = on ? 1 : 0;
       if (it.flick >= 0) { it.flick += rdt; if (it.flick > 0.16) it.flick = -1; }
@@ -1830,11 +1904,12 @@
       g2.fillStyle = P.ink; g2.fillRect(x, y, w, h);
       g2.fillStyle = P.night; g2.fillRect(x + 1, y + 1, w - 2, h - 2);
       // the tube, with rounded corners
-      g2.fillStyle = lit ? col : it.go ? P.berry : P.plum;
+      g2.fillStyle = lit || at ? col : it.go ? P.berry : P.plum;
       g2.fillRect(x + 3, y + 2, w - 6, 1); g2.fillRect(x + 3, y + h - 3, w - 6, 1); g2.fillRect(x + 2, y + 3, 1, h - 6); g2.fillRect(x + w - 3, y + 3, 1, h - 6);
       const tx = x + Math.round((w - font.wide(label)) / 2), ty = y + Math.round((h - 7) / 2);
+      if (it.go && MN.wait) { for (let q = 0; q < 3; q++) { g2.fillStyle = calm || Math.floor(MN.t * 5) % 3 === q ? P.white : P.rose; g2.fillRect(x + (w >> 1) - 6 + q * 5, y + (h >> 1) - 1, 3, 3); } continue; } // (waiting for the courier's picture)
       if (lit) { font.big(g2, label, tx, ty + 1, dim); font.big(g2, label, tx, ty, P.white); }
-      else font.big(g2, label, tx, ty, it.go ? P.rose : it.size ? P.mist : P.white);
+      else font.big(g2, label, tx, ty, it.go ? P.rose : it.size && !at ? P.mist : P.white);
       // the keyboard's focus: gold brackets at the corners
       if (kb) brackets(g2, x, y, w, h, P);
     }
@@ -1848,8 +1923,8 @@
     const T = lay.strip, x = T.x + ox, y = T.y, R = (c, a, b, w, h) => { g2.fillStyle = c; g2.fillRect(a, b, w, h); };
     for (const rx of [x + 14, x + T.w - 15]) R(P.lav, rx, lay.by + lay.bh + 1, 1, y - lay.by - lay.bh);
     R(P.ink, x - 1, y, T.w + 2, T.h + 1); R(P.berry, x, y + 1, T.w, T.h - 1); R(P.sun, x, y + 1, T.w, 1); R(P.amber, x, y + 2, T.w, 1);
-    const words = 'CHOOSE YOUR COURIER'; font.text(g2, words, x + Math.round((T.w - font.width(words)) / 2), y + 4, P.white);
-    const py = y + BAND, look = lay.btn.find((b) => b.it.hero && (b.it.hover || document.activeElement === b.it.b)), [cw, ch, n] = M.castCell;
+    const words = 'CHOOSE YOUR COURIER'; if (T.band > 8) font.text(g2, words, x + Math.round((T.w - font.width(words)) / 2), y + 4, P.white);
+    const py = y + T.band, look = lay.btn.find((b) => b.it.hero && b.it.hover), [cw, ch, n] = M.castCell;
     for (const [i, b] of lay.btn.filter((q) => q.it.hero).entries()) {
       const bx = b.x + ox, w = b.w, on = b.it.hero === hero, hot = look === b;
       R(P.ink, bx, py, w, PANE); R(on ? P.amber : hot ? P.iris : P.dusk, bx + 1, py + 1, w - 2, PANE - 2);
@@ -1867,15 +1942,15 @@
       for (const [c, q] of [[P.plum, 1], [P.pink, 0]]) { R(c, a - q, py - 1 - q, w + 2 * q, 1); R(c, a - q, py + PANE + q, w + 2 * q, 1); R(c, a - q, py - 1, 1, h); R(c, a + w - 1 + q, py - 1, 1, h); }
       R(P.rose, a + 2, py - 1, w - 4, 1);
     }
-    const nm = (look || lay.btn.find((b) => b.it.hero === hero) || { it: { label: '' } }).it.label, nx = x + Math.round((T.w - font.wide(nm)) / 2), ny = y + BAND + PANE + 2;
+    const nm = (mine || { it: { label: '' } }).it.label, nx = x + Math.round((T.w - font.wide(nm)) / 2), ny = y + T.band + PANE + 2;
     font.big(g2, nm, nx, ny + 1, P.ink); font.big(g2, nm, nx, ny, P.sun);
     for (const [ax, d] of [[nx - 9, 1], [nx + font.wide(nm) + 5, -1]]) for (let q = 0; q < 4; q++) R(P.white, d > 0 ? ax + q : ax + 3 - q, ny + 3 - q, 1, 1 + q * 2); // the arrow keys do it too
     if (lay.sizeAt) { const w = font.width('SIZE') + 8; R(P.ink, lay.sizeAt[0] + ox - 5, lay.sizeAt[1] - 4, w + 2, 13); R(P.deep, lay.sizeAt[0] + ox - 4, lay.sizeAt[1] - 3, w, 11); font.text(g2, 'SIZE', lay.sizeAt[0] + ox, lay.sizeAt[1], P.white); }
     const K = lay.plate;
     if (K) {
       R(P.ink, K.x + ox - 1, K.y, K.w + 2, K.h + 1); R(P.deep, K.x + ox, K.y + 1, K.w, K.h - 1); R(P.iris, K.x + ox + 1, K.y + 2, K.w - 2, 1);
-      const rows = touchUI() ? [['TAP', 'JUMP', 'SWIPE DOWN', 'SLIDE']] : [['SPACE', 'JUMP', 'DOWN', 'SLIDE'], ['P', 'PAUSE', 'M', 'SOUND']], half = K.w >> 1;
-      rows.forEach((q, i) => [0, 2].forEach((j) => { const cx = K.x + ox + (j ? half + 2 : 5), cy = K.y + 6 + i * 9; font.text(g2, q[j], cx, cy, P.pale); font.text(g2, q[j + 1], cx + font.width(q[j]) + 5, cy, P.rose); }));
+      const list = HINTS(), two = K.w >> 1, pairs = [[0, 1], [2, 3]].every(([i, j]) => !list[i] || hintW(list[i]) <= two && (!list[j] || hintW(list[j]) <= two)); // two in a row where they fit, or the first two, one under the other
+      (pairs ? list : list.slice(0, 2)).forEach((q, i) => { const cx = K.x + ox + (pairs && i % 2 ? two + 2 : 5), cy = K.y + 6 + (pairs ? i >> 1 : i) * 9; font.text(g2, q[0], cx, cy, P.pale); font.text(g2, q[1], cx + font.width(q[0]) + 5, cy, P.rose); });
     }
   }
   // the stop plate's contents
@@ -1900,13 +1975,26 @@
   function pressed() { for (const it of MN.items) if (it.on) it.b.setAttribute('aria-pressed', String(it.on())); }
   // a courier is chosen: theirs is the only big picture fetched, now; they step onto the street as soon as it is here
   function choose(n) {
-    if (n === hero) return;
+    if (n === hero && (M.who() === n || M.coming === n)) return; // (one whose picture did not come can be asked for again)
     hero = n; keep('hero', n); pressed(); sfx('spark'); say(M.heroes.find((h) => h.n === n).name + ' runs tonight.');
     M.wear(n).catch(() => { /* nobody else to wear: the one on the street stays */ });
   }
   function resizeHero(b) { if (b === big) return; setSize(b); keep('size', b ? 'big' : 'normal'); pressed(); sfx('spark'); say(b ? 'Bigger courier.' : 'Normal size.'); }
   function backToTitle() { M.fx.dim(0); newRun(true); menuHide(); MN.kind = null; showTitle(); } // (from the end of a run)
-  function start() { if (M) startRun(); }
+  // Start waits for the chosen courier's picture, but not for ever: after START_WAIT the one on the street runs.
+  const START_WAIT = 5;
+  function start() {
+    if (!M || MN.wait) return;
+    if (!M.coming) { startRun(); return; }
+    const mine = MN.wait = {}, t0 = performance.now(), at = root; say('One moment, the courier is on the way.');
+    const look = () => {
+      if (MN.wait !== mine) return;
+      if (root !== at || phase !== 'title') { MN.wait = null; return; }
+      if (M.coming && performance.now() - t0 < START_WAIT * 1000) { setTimeout(look, 50); return; }
+      MN.wait = null; startRun();
+    };
+    look();
+  }
   function startRun() {
     newRun(false); phase = 'run'; menuHide(); hud.hidden = false; updMute(); pauseB.textContent = 'Pause';
     M.event('start', null, S);
@@ -1917,7 +2005,7 @@
     if (phase !== 'run') return;
     phase = 'paused'; pauseB.textContent = 'Resume';
     menuShow('paused', { kick: 'PAUSED', big: 'HOLD ON', plate: plateStats([['SCORE', S.score, 'cyan'], ['SPARKS', S.sparks, 'rose']]), say: `Paused. Score ${S.score}.` },
-      [['Resume', () => resume(), true], ['Run again', () => startRun()], ['Back to the city', () => leave()]]);
+      [['Resume', () => resume(), true], ['Run again', () => startRun()], ['Back to the city', () => leave(), false, { short: 'BACK' }]]);
   }
   function resume() { if (phase !== 'paused') return; phase = 'run'; pauseB.textContent = 'Pause'; menuHide(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); }
   function gameOver() {
@@ -1927,7 +2015,7 @@
     menuShow('over', { kick: `${Math.round(S.dist)} M DOWN THE CANAL`, big: 'END OF THE LINE',
       plate: plateStats([['SCORE', S.score, 'cyan'], [isBest ? 'NEW BEST' : 'BEST', Math.max(best, S.score), isBest ? 'sun' : 'cyan'], ['SPARKS', S.sparks, 'rose']]),
       say: `${Math.round(S.dist)} metres down the boulevard. Score ${S.score}, ${isBest ? 'a new best' : 'best ' + Math.max(best, S.score)}, ${S.sparks} sparks.` },
-    [['Run again', () => startRun(), true], ['Courier', () => backToTitle(), false, { say: 'Choose a courier' }], ['Back to the city', () => leave()]]);
+    [['Run again', () => startRun(), true], ['Courier', () => backToTitle(), false, { say: 'Choose a courier' }], ['Back to the city', () => leave(), false, { short: 'BACK' }]]);
     say(`Game over. Score ${S.score}.${isBest ? ' New best.' : ''}`);
   }
 
@@ -1937,18 +2025,22 @@
     if (!root) return;
     const onButton = e.target && e.target.tagName === 'BUTTON';
     // Enter and Space on a focused button press it (the game's menus); every other key stays in the game
-    if (onButton && (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') && phase !== 'run') return;
+    // (not before the menu is ready, and not by a key still held down from before: it has to be let go first)
+    const press = e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space';
+    if (press && !e.repeat) held = null;
+    if (press && phase !== 'run' && phase !== 'ride' && MN.kind && (!ready() || e.repeat)) { held = e.code; e.preventDefault(); e.stopPropagation(); return; }
+    if (onButton && press && phase !== 'run') return;
     e.stopPropagation(); // the city underneath does not hear keys while the game is open
-    if (e.key === 'Tab' && phase !== 'ride' && !e.ctrlKey && !e.metaKey) { // round the game's own buttons, not out into the page it covers
+    if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey) { // round the game's own buttons, not out into the page it covers
       const all = [...root.querySelectorAll('button')].filter((b) => b.offsetWidth), i = all.indexOf(document.activeElement);
       if (all.length) { e.preventDefault(); all[i < 0 ? (e.shiftKey ? all.length - 1 : 0) : (i + (e.shiftKey ? all.length - 1 : 1)) % all.length].focus({ preventScroll: true }); }
       return;
     }
     if (phase === 'ride') { if (e.key !== 'Tab') { e.preventDefault(); skipRide(); } return; }
+    if (phase === 'title' && !ready() && e.code !== 'KeyM') { e.preventDefault(); return; } // (Escape skips the ride too: the second one must not leave)
     if (e.code === 'Escape' || e.code === 'KeyP') { e.preventDefault(); if (phase === 'run') pause(); else if (phase === 'paused') resume(); else if (phase === 'title' && e.code === 'Escape') leave(); return; }
     if (e.code === 'KeyM') { C.sound.toggle(); updMute(); return; }
     if (phase === 'run' && KEYMAP[e.code]) { e.preventDefault(); if (!e.repeat) { if (KEYMAP[e.code] === 'jump') jumpKey = e.code; act(KEYMAP[e.code], true); } return; }
-    if (phase === 'title' && fresh()) { e.preventDefault(); return; }
     if (phase === 'title' && M && /^Arrow/.test(e.code)) { // the couriers stand in a row, the sizes are small and big
       e.preventDefault();
       const i = M.heroes.findIndex((h) => h.n === hero), n = M.heroes.length;
@@ -1959,8 +2051,11 @@
     if (phase === 'title' && (e.code === 'Space' || e.code === 'Enter') && !onButton) { e.preventDefault(); start(); }
   }
   // letting go of the jump key or pad early makes a lower jump
-  let jumpKey = null, sw = null;
-  function onKeyUp(e) { if (e.code === jumpKey) { jumpKey = null; letGo(); } }
+  let jumpKey = null, sw = null, held = null;
+  function onKeyUp(e) {
+    if (held && e.code === held) { held = null; e.preventDefault(); return; } // (Space presses a button when it comes up)
+    if (e.code === jumpKey) { jumpKey = null; letGo(); }
+  }
   function bindInput() {
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('keyup', onKeyUp, true);
@@ -1969,7 +2064,7 @@
       // the JUMP and SLIDE pads over the canal on a portrait phone act at once
       const r = cv.getBoundingClientRect(), lx = ((e.clientX - r.left) / r.width) * W, ly = ((e.clientY - r.top) / r.height) * H;
       const pad = M && M.padAt(lx, ly);
-      if (pad) { sw.done = true; if (phase === 'title') { if (pad === 'jump' && !fresh()) start(); } else { act(pad, true); sw.pad = pad; } }
+      if (pad) { sw.done = true; if (phase === 'title') { if (pad === 'jump' && ready()) start(); } else { act(pad, true); sw.pad = pad; } }
     });
     cv.addEventListener('pointermove', (e) => {
       if (!sw || sw.done || e.pointerId !== sw.id) return;
@@ -1994,9 +2089,9 @@
 
   // ---------- the street's art: fetched during the ride ----------
   async function loadScene() {
-    const sc = makeScene(KIT);
+    const sc = makeScene(KIT), mine = root;
     await sc.load();
-    if (!root) return;
+    if (!root || root !== mine) return; // (closed meanwhile, or boarded again: that ride loads its own)
     M = sc;
     resize();
     newRun(true);
@@ -2046,7 +2141,7 @@
         if (document.activeElement === skip) skip.blur();
         box.classList.add('out'); ride = null;
         setTimeout(() => box.remove(), 500);
-        shownAt = performance.now(); showTitle(); res();
+        showTitle(); res();
       };
       ride = { end, t0 };
       skip.addEventListener('click', end);
@@ -2115,6 +2210,7 @@
     cancelAnimationFrame(raf);
     unbind();
     root.remove(); root = null; S = null; ride = null; safeEl = null; over = null;
+    M = null; MN.kind = null; MN.lay = null; MN.items = []; MN.out = -1; MN.wait = null; held = jumpKey = sw = null; // (the next ride waits for its own street)
     if (ac) { ac.close().catch(() => {}); ac = null; }
     phase = 'closed';
     const c = C; C = null;
@@ -2130,7 +2226,11 @@
       const r = await fetch(C.base + 'egg.json');
       if (r.ok) { const j = await r.json(); for (const k of Object.keys(j)) if (cfg[k] && typeof j[k] === 'object') Object.assign(cfg[k], j[k]); }
     } catch (e) { /* defaults */ }
-    hero = /^[1-9]\d?$/.test(param('hero') || '') ? +param('hero') : +recall('hero') || 1;
+    // the courier: &hero=N, or the one chosen last time. A number nobody has means Neon, and a bad saved one is put right.
+    // (&hero=7&try loads a sheet that is not in the menu, px/nl-hero7.png and .json: README, Trying another runner)
+    const there = (n) => /^[1-9]\d?$/.test(n || '') && +n <= CAST, saved = recall('hero'), asked = param('hero');
+    if (saved != null && !there(saved)) keep('hero', 1);
+    hero = asked != null ? (there(asked) || param('try') != null && /^[1-9]\d?$/.test(asked) ? +asked : 1) : there(saved) ? +saved : 1;
     big = param('size') ? param('size') === 'big' : recall('size') === 'big';
     buildDom(); setSize(big);
     resize();
@@ -2165,7 +2265,7 @@
   TramRun.menu = () => {
     if (!M) return null;
     const L = M.layout(), lay = MN.lay, k = SC / DPR;
-    return { kind: MN.kind, ready: !fresh(), arrived: MN.kind ? MN.t >= 0.6 && MN.roll >= 1 : false, street: L.street, lane: L.lane, pads: phase === 'run' || phase === 'title',
+    return { kind: MN.kind, ready: ready(), arrived: MN.kind ? MN.t >= 0.6 && MN.roll >= 1 : false, street: L.street, lane: L.lane, pads: phase === 'run' || phase === 'title',
       board: lay && MN.kind ? { x: lay.bx, y: lay.by, w: lay.bw, h: lay.bh, wire: lay.wireY } : null,
       bottom: lay && MN.kind ? Math.max(...lay.btn.map((b) => b.y + b.h)) : null,
       strip: lay && lay.strip || null,

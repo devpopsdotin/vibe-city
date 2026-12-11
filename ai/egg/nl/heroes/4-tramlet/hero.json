@@ -1,4 +1,14 @@
 {
+ "shift": {
+  "slide_in": [
+   8,
+   0
+  ],
+  "slide": [
+   8,
+   0
+  ]
+ },
  "anims": {
   "jump_take": {
    "squash_w": 1

@@ -179,7 +179,6 @@ def palette():
 
 PLATES = {  # name: plate, crop in source px, pitch in source px (found per plate; the grid search lets it drift)
     "shops-a": ("plate-shopfronts-a.png", (0, 60, 2688, 1152), 6.3), "shops-b": ("plate-shopfronts-b.png", (0, 60, 2688, 1152), 6.3),
-    "ground-b": ("plate-street-canal-b.png", (0, 290, 2688, 1152), 6.0), "ground-a": ("plate-street-canal.png", (0, 250, 2688, 1152), 6.0),
     "skyline": ("plate-far-skyline.png", (0, 330, 2688, 806), 7.9), "towers": ("plate-mid-towers.png", (0, 60, 2688, 1152), 6.4),
     "lamp": ("../concept/05-objects-sheet.png", (500, 20, 700, 510), 5.9), "bracket": ("../concept/05-objects-sheet.png", (440, 880, 760, 1110), 5.9),
     "tram": ("sheet-tram.png", (180, 0, 2500, 780), 8.6),
@@ -580,7 +579,7 @@ def back():
 
 # ---------- the ground: tram track 14 rows, lane 36, quay wall 18, canal 84; all tile every 480 px ----------
 def ground():
-    """Drawn on the grid in the proportions and colours of plate B's true-pixel master (ground-b.png), since the
+    """Drawn on the grid in the proportions and colours of plate B's true-pixel master (the crop of plate-street-canal-b.png at pitch 6), since the
     plate's own clear stretches between its painted puddles are too short to tile."""
     W = 480; g = Px(W, 152); r = np.random.RandomState(1905)
 
