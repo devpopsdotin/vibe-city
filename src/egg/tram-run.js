@@ -1625,7 +1625,7 @@
       const it = { label, fn, go, b, hover: false, down: false, lit: 0, flick: -1, ...o };
       if (it.say) b.setAttribute('aria-label', it.say);
       if (it.on) b.setAttribute('aria-pressed', String(it.on()));
-      b.addEventListener('click', (e) => { if (MN.out < 0) { fn(); if (it.on && e.detail) goFocus(); } }); // (chosen with a finger or the mouse: Enter starts the run)
+      b.addEventListener('click', (e) => { if (MN.out < 0 && !fresh()) { fn(); if (it.on && e.detail) goFocus(); } }); // (chosen with a finger or the mouse: Enter starts the run)
       b.addEventListener('pointerenter', () => { it.hover = true; });
       b.addEventListener('pointerleave', () => { it.hover = false; it.down = false; });
       b.addEventListener('pointerdown', () => { it.down = true; });
@@ -1637,6 +1637,9 @@
     menuLayout();
     requestAnimationFrame(goFocus);
   }
+  // a tap or a key meant to skip the ride, a moment late, must not press what has just come up under it
+  let shownAt = -1e9;
+  const fresh = () => performance.now() - shownAt < 300;
   function goFocus() { const it = MN.items.find((i) => i.go); if (it && card && !card.hidden) it.b.focus({ preventScroll: true }); }
   // the run starts: the board rides off along the wire (or, with reduced motion, is simply gone)
   function menuHide() {
@@ -1945,6 +1948,7 @@
     if (e.code === 'Escape' || e.code === 'KeyP') { e.preventDefault(); if (phase === 'run') pause(); else if (phase === 'paused') resume(); else if (phase === 'title' && e.code === 'Escape') leave(); return; }
     if (e.code === 'KeyM') { C.sound.toggle(); updMute(); return; }
     if (phase === 'run' && KEYMAP[e.code]) { e.preventDefault(); if (!e.repeat) { if (KEYMAP[e.code] === 'jump') jumpKey = e.code; act(KEYMAP[e.code], true); } return; }
+    if (phase === 'title' && fresh()) { e.preventDefault(); return; }
     if (phase === 'title' && M && /^Arrow/.test(e.code)) { // the couriers stand in a row, the sizes are small and big
       e.preventDefault();
       const i = M.heroes.findIndex((h) => h.n === hero), n = M.heroes.length;
@@ -1965,7 +1969,7 @@
       // the JUMP and SLIDE pads over the canal on a portrait phone act at once
       const r = cv.getBoundingClientRect(), lx = ((e.clientX - r.left) / r.width) * W, ly = ((e.clientY - r.top) / r.height) * H;
       const pad = M && M.padAt(lx, ly);
-      if (pad) { sw.done = true; if (phase === 'title') { if (pad === 'jump') start(); } else { act(pad, true); sw.pad = pad; } }
+      if (pad) { sw.done = true; if (phase === 'title') { if (pad === 'jump' && !fresh()) start(); } else { act(pad, true); sw.pad = pad; } }
     });
     cv.addEventListener('pointermove', (e) => {
       if (!sw || sw.done || e.pointerId !== sw.id) return;
@@ -2042,7 +2046,7 @@
         if (document.activeElement === skip) skip.blur();
         box.classList.add('out'); ride = null;
         setTimeout(() => box.remove(), 500);
-        showTitle(); res();
+        shownAt = performance.now(); showTitle(); res();
       };
       ride = { end, t0 };
       skip.addEventListener('click', end);
@@ -2161,7 +2165,7 @@
   TramRun.menu = () => {
     if (!M) return null;
     const L = M.layout(), lay = MN.lay, k = SC / DPR;
-    return { kind: MN.kind, arrived: MN.kind ? MN.t >= 0.6 && MN.roll >= 1 : false, street: L.street, lane: L.lane, pads: phase === 'run' || phase === 'title',
+    return { kind: MN.kind, ready: !fresh(), arrived: MN.kind ? MN.t >= 0.6 && MN.roll >= 1 : false, street: L.street, lane: L.lane, pads: phase === 'run' || phase === 'title',
       board: lay && MN.kind ? { x: lay.bx, y: lay.by, w: lay.bw, h: lay.bh, wire: lay.wireY } : null,
       bottom: lay && MN.kind ? Math.max(...lay.btn.map((b) => b.y + b.h)) : null,
       strip: lay && lay.strip || null,

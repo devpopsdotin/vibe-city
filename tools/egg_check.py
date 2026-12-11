@@ -53,6 +53,8 @@ def st(page):
 
 def phase_is(page, ph, timeout=T):
     page.wait_for_function(f"window.TramRun && window.TramRun.state().phase === '{ph}'", timeout=timeout)
+    if ph == "title":  # (right after the ride the menu takes no press for 0.3 s)
+        page.wait_for_function("window.TramRun.menu() && window.TramRun.menu().ready", timeout=2000)
 
 
 def waitn(page, key, n):
@@ -334,7 +336,7 @@ def device(b, name, w, h, phone):
     ok(got == EGG_FILES, f"{name}: boarding fetches the game and its art {got}")
     ok(page.evaluate("document.documentElement.classList.contains('locked') && window.__vc.egg.held"), f"{name}: the city is paused and locked under the game")
     if st(page)["phase"] != "ride":
-        pass  # (a cold, slow start: the street came as the ride ended, and a key now would be Start's)
+        pass  # (a cold, slow start: the ride has ended by itself)
     elif phone:
         page.touchscreen.tap(w / 2, h / 2)
     else:
@@ -910,6 +912,8 @@ with sync_playwright() as pw:
     # deep link, played through on its own: the ride ends by itself, the run ends, back to the street
     ctx, page = deep(b, "deep", 1440, 900, False)
     page.wait_for_function("window.TramRun.state().ride", timeout=T)
+    late = page.evaluate("""async () => { const R = window.TramRun, raf = () => new Promise((r) => requestAnimationFrame(r)); while (R.state().phase !== 'title') await raf(); document.querySelectorAll('#tramRun .tr-card button').forEach((q) => q.click()); await raf(); const s = R.state(); return { phase: s.phase, hero: s.hero, size: s.size }; }""")
+    ok(late == {"phase": "title", "hero": 1, "size": "normal"}, f"a press meant to skip the ride, a moment late, presses nothing in the menu that has just come up ({late})")
     phase_is(page, "title", 20000)
     ok(abs(page.evaluate("window.__vc.info().p") - page.evaluate("window.__vc.stops().street")) < 0.002, "?egg=tram lands on the street stop and opens the ride, which ends by itself")
     page.keyboard.press("Enter"); phase_is(page, "run", 3000)
