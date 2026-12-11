@@ -1099,7 +1099,7 @@
       // the water on screen: { kind, x, y, w, h, mirrors: what stands in it, under its source }
       water(S) {
         const out = [];
-        for (const e of S.ents) if (e.type === 'puddle' && e.x != null && e.x < W && e.x + e.w > 0) out.push({ kind: e.kind, id: e.id, x: e.x, y: top0() + camY, w: e.w, h: depth, inset: e.ins, mirrors: (e.mir || []).slice() });
+        for (const e of S.ents) if (e.type === 'puddle' && e.x != null && e.x < W && e.x + e.w > 0) out.push({ kind: e.kind, id: e.id, len: e.len, x: e.x, y: top0() + camY, w: e.w, h: depth, inset: e.ins, mirrors: (e.mir || []).slice() });
         out.push({ kind: 'canal', x: 0, y: yCanal + camY, w: W, h: H - yCanal - camY, mirrors: [] });
         return out;
       },
@@ -1707,7 +1707,7 @@
   function menuLayout() {
     if (!MN.kind || !M) return;
     if (MN.kind === 'title') { titleLayout(); return; }
-    const L = M.layout(), keep = keepOut(), minH = thumb(), slim = W < 200, words = W < 134 ? font.wide(MN.lines.big) + 11 : font.width(MN.lines.big) * 2 + 11, hp = MN.lines.plate ? MN.lines.plate.h : 0;
+    const L = M.layout(), keep = keepOut(), minH = thumb(), slim = W < 200, words = W < 134 ? font.wide(MN.lines.big) + 9 : font.width(MN.lines.big) * 2 + 9, hp = MN.lines.plate ? MN.lines.plate.h : 0;
     const shape = ({ bh, plate, tight, right, lim }) => {
       const x0 = right ? beside(L) : 4 + safe.l, x1 = W - 4, bw = Math.min(x1 - x0 - 4, 236), drop = bh < 44 || H < 270 ? 8 : 14, ph = plate ? hp + 5 : 0;
       if (bw < words) return null;
@@ -1729,7 +1729,7 @@
     const tall = [[44, 1, 0], [36, 1, 0], [36, 1, 1], [26, 1, 0], [26, 1, 1], [20, 1, 1]], low = [[36, 0, 1], [26, 0, 1], [20, 0, 1]];
     let lay = null;
     for (const [lim, list] of [[L.street - 2, tall], [L.ground, [...tall, ...low]], [H - 4, [...tall, ...low]]]) for (const [bh, plate, tight] of list) for (const right of L.portrait && lim < L.ground ? [0] : [0, 1]) lay = lay || shape({ bh, plate, tight, right, lim });
-    MN.lay = lay || MN.lay || { bx: 6, by: 8, bw: W - 12, bh: 20, wireY: 4, plateY: 30, btn: MN.items.map((it, i) => ({ it, label: it.short || it.label, x: 6, y: 34 + i * 18, w: W - 12, h: 15 })) };
+    MN.lay = lay || { bx: 6, by: 8, bw: W - 12, bh: 20, wireY: 4, plateY: 30, btn: MN.items.map((it, i) => ({ it, label: it.short || it.label, x: 6, y: 34 + i * 18, w: W - 12, h: 15 })) };
     overlay(MN.lay.btn);
   }
   // the real buttons, over the drawn ones (CSS pixels)
@@ -2268,7 +2268,8 @@
     return { kind: MN.kind, ready: ready(), arrived: MN.kind ? MN.t >= 0.6 && MN.roll >= 1 : false, street: L.street, lane: L.lane, pads: phase === 'run' || phase === 'title',
       board: lay && MN.kind ? { x: lay.bx, y: lay.by, w: lay.bw, h: lay.bh, wire: lay.wireY } : null,
       bottom: lay && MN.kind ? Math.max(...lay.btn.map((b) => b.y + b.h)) : null,
-      strip: lay && lay.strip || null,
+      strip: lay && lay.strip || null, plate: lay && lay.plateOn ? { x: lay.bx + 10, y: lay.plateY, w: lay.bw - 20, h: 24 } : lay && lay.plate || null,
+      keep: MN.kind ? keepOut()[0] : null, waiting: !!MN.wait,
       buttons: lay && MN.kind ? lay.btn.map((b) => { const r = b.it.b.getBoundingClientRect(), left = parseFloat(cv.style.left) || 0; return { label: b.it.label, hero: b.it.hero || 0, size: b.it.size || null, on: b.it.on ? b.it.on() : null, x: b.x, y: b.y, w: b.w, h: b.h, css: { x: r.x, y: r.y, w: r.width, h: r.height }, drawnCss: { x: left + b.x * k, y: b.y * k } }; }) : [] };
   };
   TramRun.lamps = () => (M ? M.lamps() : []);
