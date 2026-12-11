@@ -484,10 +484,10 @@ Details:
 
   | File | Size |
   |---|---|
-  | `tram-run.js` (the whole game: rules, effects, water, light, the menus) | 153 KB (51 KB gzipped) |
+  | `tram-run.js` (the whole game: rules, effects, water, light, the menus) | 164 KB (55 KB gzipped) |
   | `interior.webp` (the ride still), `egg.json` | 202 KB |
   | `px/nl-shops.png`, `nl-back.png`, `nl-ground.png`, `nl-props.png` + `.json`, `nl-cast.png`, the chosen courier's `nl-hero<N>.png` | up to 54 KB |
-  | **Boarding, 10 files** | **at most 409 KB (303 KB on the wire)** |
+  | **Boarding, 10 files** | **at most 420 KB (about 315,000 bytes on the wire)** |
 
   (`NOTICE-pixelfx.md` sits next to them in `dist/egg/` and is never fetched.)
 
@@ -516,7 +516,7 @@ Details:
   in two thin falls. The canal has one unbroken bright surface line, long columns of light from the lamps and
   signs, and drain spouts pouring into it.
 - **Five couriers** (`px/nl-hero1.png` to `nl-hero5.png`): Neon, Skimmer, Worrybox, Tramlet and Hotfoot, 20 frames each
-  in 64x64 cells, the figure 46 px tall and in its own colours. What the game needs to know of them (cell size, the
+  in 64x64 cells, the figure 44 to 47 px tall and in its own colours. What the game needs to know of them (cell size, the
   anchor between the feet, frames, timings, `squash_w`) is under `heroes` in `nl-props.json`. Only the chosen one's
   picture is fetched; the start menu shows all five from one small strip (`nl-cast.png`), so boarding stays 10
   requests. `&hero=N` in the address picks one, else the last choice (`vc-tram-hero` in `localStorage`), else Neon. A

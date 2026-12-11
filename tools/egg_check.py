@@ -908,7 +908,7 @@ def files_check():
     # boarding has one courier, the one chosen; the old red one is fetched only when that fails
     sizes = {n: sum(wire[f] for f in egg_files(n)) for n in HEROES}; print("   ", json.dumps({f: wire[f] for f in EGG_FILES}))
     ok(set(wire) == set(EGG_FILES) | {f"nl-hero{n}.png" for n in HEROES} | {"nl-courier.json", "nl-courier.png"}, f"payload: no file is there that nobody asks for ({len(wire)})")
-    # (README and the pull request say "about 315 KB on the wire", headers included; this is the files alone)
+    # (README and the pull request say "about 315 KB on the wire", measured on the preview; this is the same files compressed here)
     ok(max(sizes.values()) <= WEIGHT, f"payload: boarding is at most {max(sizes.values())} bytes compressed, whoever is chosen ({ {HEROES[n]: v for n, v in sizes.items()} }; allowed: {WEIGHT})")
 
 
