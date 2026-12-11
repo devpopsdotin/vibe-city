@@ -155,7 +155,7 @@
 .tr-card .tr-btn:focus-visible { outline: none; }
 .tr-card .tr-btn:active { transform: none; box-shadow: none; }
 .tr-safe { position: absolute; visibility: hidden; pointer-events: none; top: 0; left: 0; width: 0; height: 0;
-  padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
 .tr-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .trun .touch-only { display: none; }
 .trun .key-only { display: contents; }
@@ -366,7 +366,7 @@
   // A phone gets about 138 art pixels across, the pictures' own grid, so the courier, the lamps and the water are
   // big. A wide screen gets the closer view (about 222 art rows: the roofs are cropped, the street is not) or, with
   // game.view 'wide' in egg.json, the whole 300 rows.
-  let safeEl = null, safe = { t: 0, l: 0, b: 0 }; // the notch and the home bar, in logical pixels
+  let safeEl = null, safe = { t: 0, l: 0, b: 0, r: 0 }; // the notch and the home bar, in logical pixels
   function resize() {
     const vw = window.innerWidth, vh = window.innerHeight;
     DPR = window.devicePixelRatio || 1;
@@ -379,7 +379,7 @@
     cv.style.left = Math.round((vw - cssW) / 2) + 'px';
     g.imageSmoothingEnabled = false;
     sizeLayers();
-    if (safeEl) { const q = getComputedStyle(safeEl), n = (v) => Math.ceil(((parseFloat(v) || 0) * DPR) / SC); safe = { t: n(q.paddingTop), l: n(q.paddingLeft), b: n(q.paddingBottom) }; }
+    if (safeEl) { const q = getComputedStyle(safeEl), n = (v) => Math.ceil(((parseFloat(v) || 0) * DPR) / SC); safe = { t: n(q.paddingTop), l: n(q.paddingLeft), b: n(q.paddingBottom), r: n(q.paddingRight) }; }
     if (M) M.resize(W, H, { portrait, safeB: safe.b });
     if (M && S) { // the run's street is kept in metres: water and posts are drawn anew in the new scale, so what is seen is what the rules use
       for (const e of S.ents) if (e.type === 'puddle') { e.w = Math.max(8, Math.round(e.len * M.pxm())); e.img = null; }
@@ -1695,11 +1695,11 @@
     let x = Math.round((a + b - w) / 2) + (lead || 0);
     return r.map((q) => { const o = { ...q, x, y, h }; x += q.w + 4; return o; });
   }
-  // tries a shape at every height, from where it looks best up to the top of the screen and then down; `at(y0)` gives the
+  // tries a shape at every height, from where it looks best up to the top of the screen (below a notch) and then down; `at(y0)` gives the
   // layout or null
   function hang(best, low, at) {
-    const from = Math.max(2, Math.round(best));
-    for (let y = from; y >= 2; y--) { const r = at(y); if (r) return r; }
+    const top = 2 + safe.t, from = Math.max(top, Math.round(best));
+    for (let y = from; y >= top; y--) { const r = at(y); if (r) return r; }
     for (let y = from + 1; y <= low; y++) { const r = at(y); if (r) return r; }
     return null;
   }
@@ -1711,7 +1711,7 @@
     if (MN.kind === 'title') { titleLayout(); return; }
     const L = M.layout(), keep = keepOut(), minH = thumb(), slim = W < 200, words = W < 136 ? font.wide(MN.lines.big) + 9 : font.width(MN.lines.big) * 2 + 9, hp = MN.lines.plate ? MN.lines.plate.h : 0;
     const shape = ({ bh, plate, tight, right, lim }) => {
-      const x0 = right ? beside(L) : 4 + safe.l, x1 = W - 4, bw = Math.min(x1 - x0 - 2, 236), drop = bh < 44 || H < 270 ? 8 : 14, ph = plate ? hp + 5 : 0;
+      const x0 = right ? beside(L) : 4 + safe.l, x1 = W - 4 - safe.r, bw = Math.min(x1 - x0 - 2, 236), drop = bh < 44 || H < 270 ? 8 : 14, ph = plate ? hp + 5 : 0;
       if (bw < words) return null;
       const bx = Math.round((x0 + x1 - bw) / 2), list = MN.items.map((it) => { const label = tight && it.short || it.label; return { it, label, w: font.wide(label) + (tight ? 10 : it.go ? (slim ? 16 : 30) : slim ? 12 : 18), h: Math.max(it.go ? 19 : 15, minH) }; });
       const body = drop + bh + ph + 6 + list[0].h, top = L.portrait ? Math.ceil((54 * DPR) / SC) - drop + 6 + safe.t : 3;
@@ -1730,7 +1730,7 @@
     };
     const tall = [[44, 1, 0], [36, 1, 0], [36, 1, 1], [26, 1, 0], [26, 1, 1], [20, 1, 1]], low = [[36, 0, 1], [26, 0, 1], [20, 0, 1]];
     let lay = null;
-    for (const [lim, list] of [[L.street - 2, tall], [L.ground, [...tall, ...low]], [H - 4, [...tall, ...low]]]) for (const [bh, plate, tight] of list) for (const right of L.portrait && lim < L.ground ? [0] : [0, 1]) lay = lay || shape({ bh, plate, tight, right, lim });
+    for (const [lim, list] of [[L.street - 2, tall], [L.ground, [...tall, ...low]], [H - 4 - safe.b, [...tall, ...low]]]) for (const [bh, plate, tight] of list) for (const right of L.portrait && lim < L.ground ? [0] : [0, 1]) lay = lay || shape({ bh, plate, tight, right, lim });
     MN.lay = lay || { bx: 6, by: 36, bw: W - 12, bh: 20, wireY: 32, plateY: 58, btn: MN.items.map((it, i) => ({ it, label: it.short || it.label, x: 6, y: 62 + i * 18, w: W - 12, h: 15 })) }; // (no such screen is known)
     overlay(MN.lay.btn);
   }
@@ -1750,7 +1750,7 @@
     const cast = MN.items.filter((i) => i.hero), sizes = MN.items.filter((i) => i.size), go = MN.items.find((i) => i.go), back = MN.items.find((i) => i.short), n = cast.length;
     const bt = (it, label, pad, h) => ({ it, label, w: font.wide(label) + pad, h: Math.max(h, minH) });
     const shape = ({ side, bh, drop, words, tight, right, lim }) => {
-      const x0 = right ? beside(L) : 4 + safe.l, x1 = W - 4, room = x1 - x0, band = words ? 12 : 4, sh = band + PANE + SILL, gap = side ? 1 : bh < 36 || drop < 8 ? 2 : 3;
+      const x0 = right ? beside(L) : 4 + safe.l, x1 = W - 4 - safe.r, room = x1 - x0, band = words ? 12 : 4, sh = band + PANE + SILL, gap = side ? 1 : bh < 36 || drop < 8 ? 2 : 3;
       let rows = side || room >= 210 ? [sizes.map((i) => bt(i, i.label, tight ? 8 : 18, 17)), [bt(go, go.label, tight ? 20 : 28, 19), bt(back, side && !tight ? back.label : back.short, tight ? 8 : 12, 19)]]
         : [sizes.map((i) => bt(i, i.label, tight ? 8 : 12, 15)), [bt(go, go.label, tight ? 12 : 26, 19), bt(back, back.short, tight ? 7 : 12, 19)]];
       const colW = side ? Math.max(...rows.map(spread)) : 0, ww = Math.min(34, Math.floor((room - 6 - (side ? colW + 6 : 0)) / n)), sw = n * ww + 6;
@@ -1786,7 +1786,7 @@
       for (const [bh, drop] of [[36, 6], [26, 6]]) for (const right of [0, 1]) add({ side: 1, bh, drop, words: 1, right, lim });
       for (const words of [1, 0]) for (const right of [0, 1]) add({ side: 1, bh: 20, drop: 5, words, right, lim });
     }
-    for (const lim of [S1, G1, H - 4]) for (const [bh, drop, words] of [[36, 8, 1], [36, 5, 1], [26, 8, 1], [26, 5, 1], [20, 5, 1], [26, 5, 0], [20, 5, 0]]) for (const right of L.portrait ? [0] : [0, 1]) { if (lim === S1 && !words) continue; add({ side: 0, bh, drop, words, right, lim }); }
+    for (const lim of [S1, G1, H - 4 - safe.b]) for (const [bh, drop, words] of [[36, 8, 1], [36, 5, 1], [26, 8, 1], [26, 5, 1], [20, 5, 1], [26, 5, 0], [20, 5, 0]]) for (const right of L.portrait ? [0] : [0, 1]) { if (lim === S1 && !words) continue; add({ side: 0, bh, drop, words, right, lim }); }
     let lay = null; for (const t of tries) { lay = shape(t); if (lay) break; }
     if (!lay) lay = MN.lay && MN.lay.strip ? MN.lay : null; if (!lay) return;
     MN.lay = lay; overlay(lay.btn);
@@ -2271,7 +2271,7 @@
       board: lay && MN.kind ? { x: lay.bx, y: lay.by, w: lay.bw, h: lay.bh, wire: lay.wireY } : null,
       bottom: lay && MN.kind ? Math.max(...lay.btn.map((b) => b.y + b.h)) : null,
       strip: lay && lay.strip || null, plate: lay && lay.plateOn ? { x: lay.bx + 10, y: lay.plateY, w: lay.bw - 20, h: 24 } : lay && lay.plate || null,
-      keep: MN.kind ? keepOut()[0] : null, sill: lay && lay.strip ? lay.strip.name : null, hudTop: safe.t, waiting: !!MN.wait,
+      keep: MN.kind ? keepOut()[0] : null, safe: { ...safe }, sill: lay && lay.strip ? lay.strip.name : null, hudTop: safe.t, waiting: !!MN.wait,
       buttons: lay && MN.kind ? lay.btn.map((b) => { const r = b.it.b.getBoundingClientRect(), left = parseFloat(cv.style.left) || 0; return { label: b.it.label, hero: b.it.hero || 0, size: b.it.size || null, on: b.it.on ? b.it.on() : null, lit: !!b.it.lit, outlined: !!b.it.at, ringed: document.activeElement === b.it.b && b.it.b.matches(':focus-visible'), x: b.x, y: b.y, w: b.w, h: b.h, css: { x: r.x, y: r.y, w: r.width, h: r.height }, drawnCss: { x: left + b.x * k, y: b.y * k } }; }) : [] };
   };
   TramRun.lamps = () => (M ? M.lamps() : []);

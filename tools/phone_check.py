@@ -230,11 +230,11 @@ with sync_playwright() as pw:
             # the game: its buttons too
             ctx, page = phone(b, eng, size, dpr)
             page.goto(url() + "?egg=tram")
-            page.wait_for_function("window.TramRun && window.TramRun.state().phase === 'title'", timeout=T)
+            page.wait_for_function("window.TramRun && window.TramRun.state().phase === 'title' && window.TramRun.menu().ready", timeout=T)  # (a menu takes no press while it comes up)
             page.wait_for_timeout(300)
             r = page.evaluate(TARGETS)
             ok(not r["bad"] and r["overflow"] <= 0, f"{eng} {size}: Night Line's start card fits and its buttons are thumb targets ({r['n']} probed)" + "".join("\n     " + x for x in r["bad"]))
-            page.locator(".tr-btn.go").first.tap(); page.wait_for_timeout(1500)
+            page.locator(".tr-btn.go").first.tap(); page.wait_for_function("window.TramRun.state().phase === 'run'", timeout=T); page.wait_for_timeout(1500)
             r = page.evaluate(TARGETS)
             ok(not r["bad"], f"{eng} {size}: Night Line's Pause and Sound are thumb targets while running ({r['n']} probed)" + "".join("\n     " + x for x in r["bad"]))
             page.screenshot(path=str(OUT / f"{eng}-{size}-game.jpg"), type="jpeg", quality=70)
@@ -279,11 +279,11 @@ with sync_playwright() as pw:
                 ctx, page = phone(b, eng, size, 3)
                 ctx.new_cdp_session(page).send("Emulation.setSafeAreaInsetsOverride", {"insets": ins})
                 page.goto(url() + "?egg=tram")
-                page.wait_for_function("window.TramRun && window.TramRun.state().phase === 'title'", timeout=T)
+                page.wait_for_function("window.TramRun && window.TramRun.state().phase === 'title' && window.TramRun.menu().ready", timeout=T)  # (a menu takes no press while it comes up)
                 page.wait_for_timeout(900)
                 box = "(q) => [...document.querySelectorAll(q)].filter((e) => e.offsetWidth).map((e) => { const r = e.getBoundingClientRect(); return [e.textContent, r.left, r.top, r.right, r.bottom]; })"
                 things = page.evaluate(box, ".tr-card .tr-btn")
-                page.locator(".tr-btn.go").first.tap(); page.wait_for_timeout(700)
+                page.locator(".tr-btn.go").first.tap(); page.wait_for_function("window.TramRun.state().phase === 'run'", timeout=T); page.wait_for_timeout(700)
                 pads, hud = page.evaluate("window.TramRun.pads()"), page.evaluate("window.TramRun.hud()")
                 things += page.evaluate(box, ".tr-tools .tr-btn") + [["pad " + q["act"], q["x"] - q["w"] / 2, q["y"] - q["h"] / 2, q["x"] + q["w"] / 2, q["y"] + q["h"] / 2] for q in pads] + [["score", hud["x"], hud["y"], hud["x"] + 60, hud["y"] + 40]]
                 low = [f"{n} ({l:.0f},{t:.0f},{r_:.0f},{bt:.0f})" for n, l, t, r_, bt in things if l < ins["left"] - 0.5 or t < ins["top"] - 0.5 or r_ > w - ins["right"] + 0.5 or bt > h - ins["bottom"] + 0.5]

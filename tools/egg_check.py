@@ -690,7 +690,7 @@ def street(pw, eng, name, w, h, phone):
     ok(ms and floor["dE"] >= 30, f"water_reads {tag}: a colour of its own, ΔE at least 30 (lowest {floor.get('dE')})")
     ok(ms and floor["tones"] >= 0.8 and floor["laneTone"] >= 0.8, f"water_reads {tag}: in three greys it is still its own shape (at least {floor.get('tones', 0):.0%} of its pixels in another grey than the stones, {floor.get('laneTone', 0):.0%} of the stones in one)")
     clear = [m for m in ms if m in mir or not m["under"]]
-    ok(len(mir) >= 3 and len(mir) >= len(clear) - 1 and all(m["others"] or m["mirrored"] for m in ms), f"water_reads {tag}: a lamp stands upside down in the water right under itself ({len(mir)} of {len(clear)} where the courier is not standing on it, the others mirror {[m['others'] for m in ms if m not in mir]})")
+    ok(len(mir) >= 3 and len(mir) >= len(clear) - 1 and all(m["others"] or m["mirrored"] or m["under"] for m in ms), f"water_reads {tag}: a lamp stands upside down in the water right under itself ({len(mir)} of {len(clear)} where the courier is not standing on it, the others mirror {[m['others'] for m in ms if m not in mir]})")
     # (a shine sweeps a puddle as it comes into view and as the courier reaches it: whoever is measured just then moves more, so the middle one is judged)
     ok(len(moves) >= 4 and min(moves) >= 2 and sorted(moves)[len(moves) // 2] <= 25, f"water_reads {tag}: the water moves, 2 to 25 % of its pixels in a quarter second (the middle one {sorted(moves or [0])[len(moves) // 2]} %, all {min(moves or [0])} to {max(moves or [0])} %)")
     if phone:
@@ -918,14 +918,17 @@ MENU_AT = [(320, 568, 2, 1), (360, 640, 3, 1), (360, 800, 1, 1), (375, 548, 2, 1
            (568, 320, 2, 1), (640, 360, 3, 1), (667, 375, 2, 1), (844, 390, 3, 1), (915, 412, 2.625, 1), (932, 430, 3, 1), (1024, 768, 2, 1), (1180, 820, 2, 1), (1366, 1024, 2, 1),
            (700, 700, 1, 0), (768, 1024, 1, 0), (800, 900, 1, 0), (800, 340, 1, 0), (1024, 768, 1, 0), (1180, 820, 1, 0), (1280, 600, 1, 0), (1280, 720, 1, 0), (1366, 625, 1, 0), (1366, 633, 1, 0), (1366, 768, 1, 0), (1440, 900, 1, 0), (1440, 900, 2, 0), (1512, 860, 2, 0), (1512, 982, 2, 0),
            (1536, 864, 1, 0), (1600, 790, 1, 0), (1920, 1010, 1, 0), (1920, 1080, 1, 0), (2560, 1080, 1, 0), (2560, 1440, 1, 0)]
+# iPhones with the notch and the home bar (top, left and right, bottom, in CSS pixels), both ways up
+NOTCHED = [(375, 812, 3, 1, (47, 0, 34)), (390, 844, 3, 1, (47, 0, 34)), (430, 932, 3, 1, (59, 0, 34)), (812, 375, 3, 1, (0, 47, 21)), (844, 390, 3, 1, (0, 47, 21)), (932, 430, 3, 1, (0, 59, 21))]
 # every drawn part of the menu and every real button against the courier as drawn (on the glass, in device pixels), the
 # room kept for the largest of them, the score and hearts, and the edges of the screen
 COVER = """() => { const R = TramRun, m = R.menu(), L = R.layout(), h = L.hero; if (!m || !m.board) return ['no menu'];
   const sc = R.state().scale, k = devicePixelRatio, at = document.querySelector('#tramRun canvas.tr-game').getBoundingClientRect(), bad = [];
   const parts = [['board', m.board.x, m.board.y, m.board.w + 2, m.board.h + 3], ...(m.strip ? [['windows', m.strip.x - 1, m.strip.y, m.strip.w + 2, m.strip.h + 1]] : []), ...(m.plate ? [['plate', m.plate.x, m.plate.y, m.plate.w, m.plate.h]] : []), ...m.buttons.map((b) => [b.label, b.x, b.y, b.w, b.h])];
   const real = m.buttons.map((b) => ['button ' + b.label, (b.css.x - at.left) * k / sc, b.css.y * k / sc, b.css.w * k / sc, b.css.h * k / sc]), glass = h.glass.map((v) => v / sc);
-  const no = [['the courier', ...glass], ...(m.keep ? [['the room for the largest courier', m.keep[0], m.keep[1], m.keep[2] - m.keep[0], L.ground - m.keep[1]]] : [])]; if (m.kind !== 'title') no.push(['the score and the hearts', 0, 0, 52, 24 + (m.hudTop || 0)]);
+  const no = [['the courier', ...glass], ...(m.keep ? [['the room for the largest courier', m.keep[0], m.keep[1], m.keep[2] - m.keep[0], L.ground - m.keep[1]]] : [])]; if (m.kind !== 'title') no.push(['the score and the hearts', 0, 0, 52 + m.safe.l, 24 + (m.hudTop || 0)]);
   for (const [n, x, y, w, t] of [...parts, ...real]) { if (x < -0.6 || y < -0.6 || (x + w) * sc / k > innerWidth + 1 || (y + t) * sc / k > innerHeight + 1) bad.push(n + ' is off the screen');
+    if (x < m.safe.l - 0.6 || y < m.safe.t - 0.6 || (x + w) * sc / k > innerWidth - m.safe.r * sc / k + 1 || (y + t) * sc / k > innerHeight - m.safe.b * sc / k + 1) bad.push(n + ' is under the notch or the home bar');
     for (const [o, a, b, c, d] of no) { const ox = Math.min(x + w, a + c) - Math.max(x, a), oy = Math.min(y + t, b + d) - Math.max(y, b); if (ox > 0.01 && oy > 0.01) bad.push(`${n} covers ${o} by ${ox.toFixed(0)}x${oy.toFixed(0)}`); } }
   if (glass[0] < -0.01) bad.push('the courier is cut by the left edge by ' + (-glass[0]).toFixed(1)); if (h.h < 30 && m.kind === 'title') bad.push('no courier?');
   return bad; }"""
@@ -933,36 +936,43 @@ COVER = """() => { const R = TramRun, m = R.menu(), L = R.layout(), h = L.hero; 
 
 def menus_clear(pw):
     """On every menu (start, pause, pause in mid-jump, end of a run), in both sizes, on every screen of MENU_AT: no board,
-    window, plate or button lies over the courier, the score or the hearts, and nothing is off the screen."""
+    window, plate or button lies over the courier, the score or the hearts, and nothing is off the screen or, on the
+    iPhones of NOTCHED, under the notch or the home bar."""
     b = pw.chromium.launch(); seen = {}; pages = []
-    for size in ("normal", "big"):
-        for dpr, touch in sorted({(v[2], v[3]) for v in MENU_AT}):
-            at = [v for v in MENU_AT if v[2:] == (dpr, touch)]
-            ctx = b.new_context(viewport={"width": at[0][0], "height": at[0][1]}, device_scale_factor=dpr, is_mobile=bool(touch), has_touch=bool(touch)); page = ctx.new_page(); route(page, logs)
-            page.goto(serve() + f"?egg=tram&hero=3&size={size}"); phase_is(page, "title"); pages.append((size, at, page))
 
-    def look(kind, size, at, page):
+    def notch(cdp, v):
+        if cdp:
+            cdp.send("Emulation.setSafeAreaInsetsOverride", {"insets": {"top": v[4][0], "left": v[4][1], "right": v[4][1], "bottom": v[4][2]}})
+    for size in ("normal", "big"):
+        for dpr, touch, at in [(*k, [v for v in MENU_AT if v[2:] == k]) for k in sorted({v[2:] for v in MENU_AT})] + [(3, 1, NOTCHED)]:
+            ctx = b.new_context(viewport={"width": at[0][0], "height": at[0][1]}, device_scale_factor=dpr, is_mobile=bool(touch), has_touch=bool(touch)); page = ctx.new_page(); route(page, logs)
+            cdp = ctx.new_cdp_session(page) if at is NOTCHED else None; notch(cdp, at[0])
+            page.goto(serve() + f"?egg=tram&hero=3&size={size}"); phase_is(page, "title"); pages.append((size, at, page, cdp))
+
+    def look(kind, size, at, page, cdp):
         for v in at:
-            page.set_viewport_size({"width": v[0], "height": v[1]})
+            notch(cdp, v); page.set_viewport_size({"width": v[0], "height": v[1]})
             page.wait_for_function("([w, h]) => innerWidth === w && innerHeight === h && TramRun.layout().W === Math.ceil(Math.round(w * devicePixelRatio) / TramRun.state().scale) && TramRun.layout().H === Math.ceil(Math.round(h * devicePixelRatio) / TramRun.state().scale)", arg=[v[0], v[1]], timeout=20000)
             page.evaluate("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))")  # (drawn at the new size)
-            bad = page.evaluate(COVER); a = seen.setdefault((kind, size), [0, []]); a[0] += 1
+            bad = page.evaluate(COVER); a = seen.setdefault((kind, size), [0, []]); a[0] += 1; safe = page.evaluate("window.TramRun.menu().safe")
+            if cdp and not (safe["t"] if v[4][0] else safe["l"] and safe["r"]):
+                bad.append(f"the notch is not seen ({safe})")
             if bad:
                 a[1].append((v, bad[:4]))
-    for size, at, page in pages:
-        look("start", size, at, page)
+    for size, at, page, cdp in pages:
+        look("start", size, at, page, cdp)
         for n in (1, 2, 4, 5, 3):  # (the room kept is the same for all five: at one screen each of them fits into it)
             page.evaluate("(n) => [...document.querySelectorAll('.tr-card button')][n - 1].click()", n); page.wait_for_function(f"window.TramRun.state().wears === {n}"); page.wait_for_timeout(80)
             bad = page.evaluate(COVER)
             if bad:
                 seen[("start", size)][1].append((HEROES[n], bad[:4]))
-        page.set_viewport_size({"width": at[0][0], "height": at[0][1]}); page.evaluate("document.querySelector('.tr-card .go').click()"); page.wait_for_function("window.TramRun.state().phase === 'run'"); page.wait_for_timeout(900)
-        page.keyboard.press("KeyP"); look("pause", size, at, page); page.keyboard.press("KeyP")
-        page.evaluate("async () => { const R = window.TramRun, raf = () => new Promise((r) => requestAnimationFrame(r)); R.act('jump'); for (let i = 0; i < 200 && R.state().y < 1.3; i++) await raf(); }"); page.keyboard.press("KeyP"); look("pause in mid-jump", size, at, page); page.keyboard.press("KeyP")
-    for size, at, page in pages:
-        phase_is(page, "over", 240000); look("end", size, at, page)
+        notch(cdp, at[0]); page.set_viewport_size({"width": at[0][0], "height": at[0][1]}); page.evaluate("document.querySelector('.tr-card .go').click()"); page.wait_for_function("window.TramRun.state().phase === 'run'"); page.wait_for_timeout(900)
+        page.keyboard.press("KeyP"); look("pause", size, at, page, cdp); page.keyboard.press("KeyP")
+        page.evaluate("async () => { const R = window.TramRun, raf = () => new Promise((r) => requestAnimationFrame(r)); R.act('jump'); for (let i = 0; i < 200 && R.state().y < 1.3; i++) await raf(); }"); page.keyboard.press("KeyP"); look("pause in mid-jump", size, at, page, cdp); page.keyboard.press("KeyP")
+    for size, at, page, cdp in pages:
+        phase_is(page, "over", 240000); look("end", size, at, page, cdp)
     for (kind, size), (n, bad) in seen.items():
-        ok(not bad, f"menus_clear {kind} menu, {size}: at {n} screens from 320x568 to 2560x1440 nothing covers the courier, the score or the hearts ({len(bad)} bad: {bad[:3]})")
+        ok(not bad, f"menus_clear {kind} menu, {size}: at {n} screens from 320x568 to 2560x1440 nothing covers the courier, the score or the hearts, or lies under an iPhone's notch or home bar ({len(bad)} bad: {bad[:3]})")
     b.close()
 
 
