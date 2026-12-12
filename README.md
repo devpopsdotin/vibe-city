@@ -567,7 +567,8 @@ Details:
   instead of over them. The whole start menu needs a picture about 99 street pixels high; at about 94 and under it is
   the buttons alone, in a row along the top (`bare()`), so a 1440x280 window shows the whole menu at 2x zoom but only
   the buttons at 1x. Where no shape keeps clear of the courier, the menu goes over them: that happens on small
-  pictures, such as a 412x500 touch screen (the pads take the lower corners) and a 300x110 window. A phone's lit JUMP
+  pictures: plain 640x800 and 480x600 windows (a picture 160x200), a 412x500 touch screen (the pads take the lower
+  corners) and a 300x110 window. A phone's lit JUMP
   pad starts the run too. The chosen size is a filled plate; the mouse or the keyboard on a button only lights its frame.
 - **Presses wait for the menu.** A menu that has just come up (after the ride, at the end of a run, on the way back to
   the choice) takes no tap, click or key until two things are true, both on the clock: 0.95 s have passed since it came,
