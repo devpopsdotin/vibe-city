@@ -68,18 +68,18 @@ def wait(page, js, what, timeout=T, polling="raf"):
 # How many results each group gives when all of it runs (EGG_COUNTS=1 prints the table anew). A group that stops half
 # way gives fewer: that is a FAIL of its own, so a run that lost checks can never read as all passed.
 EXPECT = {
-    "files_check": 14, "reaction": 4, "menus_clear": 8, "late_taps chromium": 8, "straddle chromium": 8,
+    "files_check": 14, "reaction": 4, "menus_clear": 8, "late_taps chromium": 10, "straddle chromium": 8,
     "drawn_first chromium": 8, "boardings chromium": 1, "low_windows chromium": 33, "ducks chromium": 12, "menu_marks chromium": 5,
     "slow_line chromium": 6, "turned chromium": 2, "street chromium phone 412 915": 13,
     "street chromium desktop 1440 900": 12, "squash_reads chromium": 18, "couriers chromium": 101,
-    "choosing chromium": 13, "hero_param chromium": 11, "late_taps webkit": 8, "straddle webkit": 6,
+    "choosing chromium": 13, "hero_param chromium": 11, "late_taps webkit": 10, "straddle webkit": 6,
     "drawn_first webkit": 8, "boardings webkit": 1, "low_windows webkit": 33, "ducks webkit": 12, "menu_marks webkit": 5,
     "slow_line webkit": 6, "turned webkit": 2, "street webkit phone 412 915": 13,
     "street webkit desktop 1440 900": 12, "squash_reads webkit": 18, "couriers webkit": 101, "choosing webkit": 13,
     "hero_param webkit": 11, "findable desk 1440 900": 13, "findable tall 1023 1179": 13,
     "findable tablet 820 1180": 12, "findable phone 412 915": 12, "still_marker": 3, "device desk 1440 900": 38,
     "device phone 412 915": 40, "deep_link": 2, "old_link": 6, "calm": 6, "no_store": 2, "sound": 2
-}  # 675 in all
+}  # 679 in all
 ran = {}
 
 
@@ -1262,6 +1262,22 @@ def late_taps(pw, eng):
         page.keyboard.down("Enter"); page.wait_for_timeout(40)
     held = st(page)["phase"]; page.keyboard.up("Enter"); page.wait_for_timeout(150); up = st(page)["phase"]; page.keyboard.press("Enter"); page.wait_for_timeout(150)
     ok(held == up == "title" and st(page)["phase"] == "run", f"late_taps {eng}: Enter held down to skip the ride does not start the run; let go and pressed again it does ({held}, {up}, {st(page)['phase']})")
+    ctx.close()
+    # Escape held down from the ride, past the time the menu takes presses: the keyboard's repeats do not leave the game
+    ctx, page = deep(b, "held escape", 1280, 720, False); wait(page, BOARDED, "the ride is on", 30000)
+    for _ in range(55):
+        page.keyboard.down("Escape"); page.wait_for_timeout(40)
+    held = page.evaluate("document.getElementById('tramRun') ? window.TramRun.state().phase : 'closed'"); page.keyboard.up("Escape"); page.wait_for_timeout(200)
+    page.keyboard.press("Escape"); gone = wait(page, "!document.getElementById('tramRun')", "Escape pressed again leaves", 4000)
+    ok(held == "title" and gone, f"late_taps {eng}: Escape held down from the ride does not leave the game; let go and pressed again it does ({held})")
+    ctx.close()
+    # P held down in a run: it pauses once and the repeats do not flip the pause on and off
+    ctx, page = deep(b, "held p", 1280, 720, False); phase_is(page, "title", 30000); page.get_by_role("button", name="Start").click(); phase_is(page, "run", 5000); page.wait_for_timeout(500)
+    seen = set()
+    for _ in range(30):
+        page.keyboard.down("KeyP"); page.wait_for_timeout(40); seen.add(st(page)["phase"])
+    page.keyboard.up("KeyP"); page.wait_for_timeout(150); held = st(page)["phase"]; page.keyboard.press("KeyP"); page.wait_for_timeout(200)
+    ok(seen == {"paused"} and held == "paused" and st(page)["phase"] == "run", f"late_taps {eng}: P held down pauses once and stays paused; let go and pressed again it resumes ({sorted(seen)}, {held}, {st(page)['phase']})")
     ctx.close()
     ctx, page = deep(b, "late end", 412, 915, True, query="?egg=tram&size=big"); phase_is(page, "title", 30000); page.get_by_role("button", name="Start").tap(); phase_is(page, "run", 5000)
     page.wait_for_function("window.TramRun.state().phase === 'over'", timeout=240000); m = page.evaluate("window.TramRun.menu().buttons.map((b) => [b.label, b.css.x + b.css.w / 2, b.css.y + b.css.h / 2])"); go = next(q for q in m if q[0] == "Run again")
