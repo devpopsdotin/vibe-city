@@ -1078,18 +1078,30 @@ def drawn_first(pw, eng):
         s2 = page.evaluate("window.TramRun && document.getElementById('tramRun') ? window.TramRun.state() : null")
         ok({"Run again": s2 and s2["phase"] == "run" and s2["dist"] < s0["dist"], "Back to the city": s2 is None, "Space": s2 and s2["phase"] == "run" and s2["dist"] >= s0["dist"]}[what], f"drawn_first {eng}: once the menu is drawn and ready, {what} works ({s2 and (s2['phase'], s2['dist'])})")
         ctx.close()
-    # slow frames
-    ctx = b.new_context(viewport={"width": 1280, "height": 720}); ctx.add_init_script(STALL); page = ctx.new_page(); route(page, logs)
-    page.goto(serve() + "?egg=tram"); wait(page, BOARDED, "the ride is on", 30000); page.evaluate("window.__slow = 110"); page.mouse.click(640, 360)
-    wait(page, "window.TramRun.state().phase === 'title'", "the menu comes", 8000)
-    q = page.evaluate("window.TramRun.menu().buttons.find((b) => b.label === 'Start').css"); x, y = q["x"] + q["w"] / 2, q["y"] + q["h"] / 2
-    early, n = [], 0
-    while n < 40 and not page.evaluate("window.TramRun.menu().ready"):  # (a click every 0.1 s until it is ready: each must do nothing)
-        page.mouse.click(x, y); n += 1; page.wait_for_timeout(60)
-        if st(page)["phase"] != "title":
-            early.append(n); break
-    age = page.evaluate("window.TramRun.menu().age"); drawn = pinks(page.screenshot(clip={"x": q["x"], "y": q["y"], "width": q["w"], "height": q["h"]}))
-    ok(not early and drawn >= 40, f"drawn_first {eng}: with a frame every 0.12 s, {n} clicks on START before the menu was ready did nothing; it got ready at {age:.2f} s with START drawn ({drawn} pink pixels)")
+    # slow frames. Whether the menu was ready is read in the page as each click arrives, before the game sees it. A click
+    # that lands just after it got ready rightly starts the run, but then START's pixels were not read at that moment:
+    # that try is done again (up to three tries).
+    for _ in range(3):
+        ctx = b.new_context(viewport={"width": 1280, "height": 720}); ctx.add_init_script(STALL); page = ctx.new_page(); route(page, logs)
+        page.goto(serve() + "?egg=tram"); wait(page, BOARDED, "the ride is on", 30000); page.evaluate("window.__slow = 110"); page.mouse.click(640, 360)
+        wait(page, "window.TramRun.state().phase === 'title'", "the menu comes", 8000)
+        q = page.evaluate("window.TramRun.menu().buttons.find((b) => b.label === 'Start').css"); x, y = q["x"] + q["w"] / 2, q["y"] + q["h"] / 2
+        page.evaluate("window.__clk = []; window.addEventListener('click', () => window.__clk.push(window.TramRun.menu() ? window.TramRun.menu().ready : null), true)")
+        early, n, raced = [], 0, False
+        while n < 40 and not page.evaluate("window.TramRun.menu().ready"):  # (a click every 0.1 s until it is ready: each must do nothing)
+            page.mouse.click(x, y); n += 1; page.wait_for_timeout(60)
+            if st(page)["phase"] != "title":
+                if page.evaluate("window.__clk[window.__clk.length - 1]") is True:
+                    raced = True
+                else:
+                    early.append(n)
+                break
+        if raced and not early:
+            ctx.close(); continue
+        break
+    pre = sum(1 for r in page.evaluate("window.__clk") if r is False)
+    age = page.evaluate("window.TramRun.menu() && window.TramRun.menu().age"); drawn = pinks(page.screenshot(clip={"x": q["x"], "y": q["y"], "width": q["w"], "height": q["h"]})) if not early else 0
+    ok(not early and age is not None and drawn >= 40, f"drawn_first {eng}: with a frame every 0.12 s, {pre} clicks on START before the menu was ready did nothing; it got ready at {age or 0:.2f} s with START drawn ({drawn} pink pixels)" + (f"; click {early} pressed it early" if early else ""))
     page.mouse.click(x, y); ok(wait(page, "window.TramRun.state().phase === 'run'", "START", 4000), f"drawn_first {eng}: then START starts the run")
     ctx.close(); b.close()
 
