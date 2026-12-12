@@ -25,6 +25,16 @@ const SITE = {
   ],
 };
 
+// The visitor's own weather (04-weather.js, worker/index.js; README "Weather where you are").
+const WEATHER = {
+  on: true,              // false: no API call, every visitor sees the rainy night as before
+  hud: true,             // the line under the wordmark ("Bucharest · 4° · light rain"); false hides it
+  day: false,            // a daytime grade on the night footage (see README: it reads as a washed-out night)
+  api: '/api/weather',   // the Worker route; a static host without it simply keeps the rainy night
+  timeout: 4000,         // ms; slower than this, the city stays as it is
+  fadeIn: 2.5,           // s from the rainy night to the visitor's weather once it arrives
+};
+
 // Flip to true once the city is served from SITE.url. Each app must then
 // allow the city to frame it, e.g. with this response header on the app:
 //   Content-Security-Policy: frame-ancestors 'self' https://vibecity.run
