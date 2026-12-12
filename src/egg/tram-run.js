@@ -1472,12 +1472,13 @@
     // used on those frames (1 if not given; less for frames that are drawn squashed already). Never with reduced motion.
     const BEAT = { take: [0.75, 1.3], tau: 0.075, end: 0.22, fall: [0.85, 1.2], dive: [0.72, 1.4], land: 0.35, hold: 0.033, over: [0.94, 1.08], top: 0.11 };
     function stretch(S) {
-      const [sx, sy] = squash(S), big = K.over(), d = duck(S, boxes[frame(S)][3] * sy * (big ? big.q : 1));
+      const [sx, sy] = squash(S), big = K.over(), d = ducked = duck(S, boxes[frame(S)][3] * sy * (big ? big.q : 1));
       return [sx * (1 + (1 - d) * 0.5), sy * d];
     }
     // a slide under a sign: whoever sits too high for it is pressed down to fit while it passes over them (the rules
     // let every courier through at both sizes, so it must not look as if the head went into the board)
     const UNDER = 28;
+    let ducked = 1; // (how far the one drawn last was pressed: 1 is not at all)
     const signOver = (S) => { let u = 0; for (const e of S.ents) if (e.type === 'sign' && !e.hit) u = Math.max(u, clamp((54 - Math.abs(e.z - S.dist) * PXM) / 14, 0, 1)); return u; };
     function duck(S, h) {
       if (!(S.slide > 0) || S.y > 0 || h <= UNDER) return 1;
@@ -1513,7 +1514,7 @@
       const px = (x) => X0 + Math.round((x - ax) * sx), py = (y) => Y0 + Math.round((y - ay) * sy);
       const x0 = px(b[0]), y0 = py(b[1]), w = px(b[0] + b[2]) - x0, h = py(b[1] + b[3]) - y0;
       // (in the street's pixels)
-      heroNow = { x: Math.round(runX + (x0 - X0 + push) * k), y: Math.round(fy + (y0 - Y0) * k) + camY, w: Math.round(w * k), h: Math.round(h * k), frame: i, box: b, sx, sy, foot: fy + camY,
+      heroNow = { x: Math.round(runX + (x0 - X0 + push) * k), y: Math.round(fy + (y0 - Y0) * k) + camY, w: Math.round(w * k), h: Math.round(h * k), frame: i, box: b, sx, sy, duck: ducked, sign: signOver(S), foot: fy + camY,
         glass: big ? [(runX + big.dx) * K.SC - (X0 - push - x0) * big.k, (fy + camY + big.dy) * K.SC - (Y0 - y0) * big.k, w * big.k, h * big.k] : [x0 * K.SC, (y0 + camY) * K.SC, w * K.SC, h * K.SC] }; // (and in the screen's own pixels)
       const nk = courMeta.neck && courMeta.neck[i]; // a sheet without neck points has no scarf
       if (nk) scarfTail(g, px(nk[0]), py(nk[1]), S, t);
@@ -2291,7 +2292,7 @@
   TramRun.menu = () => {
     if (!M) return null;
     const L = M.layout(), lay = MN.lay, k = SC / DPR;
-    return { kind: MN.kind, ready: ready(), arrived: MN.kind ? MN.t >= 0.6 && MN.roll >= 1 : false, street: L.street, lane: L.lane, pads: phase === 'run' || phase === 'title',
+    return { kind: MN.kind, ready: ready(), age: MN.kind ? (performance.now() - MN.at) / 1000 : null, bare: !!(lay && lay.bare), arrived: MN.kind ? MN.t >= 0.6 && MN.roll >= 1 : false, street: L.street, lane: L.lane, pads: phase === 'run' || phase === 'title',
       board: lay && MN.kind ? { x: lay.bx, y: lay.by, w: lay.bw, h: lay.bh, wire: lay.wireY } : null,
       bottom: lay && MN.kind ? Math.max(...lay.btn.map((b) => b.y + b.h)) : null,
       strip: lay && lay.strip || null, plate: lay && lay.plateOn ? { x: lay.bx + 10, y: lay.plateY, w: lay.bw - 20, h: 24 } : lay && lay.plate || null,
