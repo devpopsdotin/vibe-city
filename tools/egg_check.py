@@ -63,7 +63,19 @@ def wait(page, js, what, timeout=T, polling="raf"):
 
 # How many results each group gives when all of it runs (EGG_COUNTS=1 prints the table anew). A group that stops half
 # way gives fewer: that is a FAIL of its own, so a run that lost checks can never read as all passed.
-EXPECT = {}
+EXPECT = {
+    "files_check": 14, "reaction": 4, "menus_clear": 8, "late_taps chromium": 8, "straddle chromium": 6,
+    "boardings chromium": 1, "low_windows chromium": 20, "ducks chromium": 4, "menu_marks chromium": 5,
+    "slow_line chromium": 6, "turned chromium": 2, "street chromium phone 412 915": 13,
+    "street chromium desktop 1440 900": 12, "squash_reads chromium": 18, "couriers chromium": 101,
+    "choosing chromium": 13, "hero_param chromium": 11, "late_taps webkit": 8, "straddle webkit": 5,
+    "boardings webkit": 1, "low_windows webkit": 20, "ducks webkit": 4, "menu_marks webkit": 5,
+    "slow_line webkit": 6, "turned webkit": 2, "street webkit phone 412 915": 13,
+    "street webkit desktop 1440 900": 12, "squash_reads webkit": 18, "couriers webkit": 101, "choosing webkit": 13,
+    "hero_param webkit": 11, "findable desk 1440 900": 13, "findable tall 1023 1179": 13,
+    "findable tablet 820 1180": 12, "findable phone 412 915": 12, "still_marker": 3, "device desk 1440 900": 38,
+    "device phone 412 915": 40, "deep_link": 2, "old_link": 6, "calm": 6, "no_store": 2, "sound": 2
+}  # 614 in all
 ran = {}
 
 
@@ -1186,7 +1198,7 @@ def menu_marks(pw, eng):
     q = page.evaluate("window.TramRun.menu().buttons.find((b) => b.label === 'Normal').css"); page.mouse.move(q["x"] + q["w"] / 2, q["y"] + q["h"] / 2); page.wait_for_timeout(250); over = look()
     fill = lambda l: cyan(page.screenshot(clip=page.evaluate("(l) => { const q = window.TramRun.menu().buttons.find((b) => b.label === l).css; return { x: q.x + 3, y: q.y + 3, width: q.w - 6, height: q.h - 6 }; }", l)))
     seen_fill = (fill("Bigger"), fill("Normal"))  # (the mouse is on Normal)
-    ok(seen_fill[0] >= 0.4 and seen_fill[1] <= 0.2, f"menu_marks {eng}: the chosen size is a filled plate, the one under the mouse is not ({seen_fill[0]:.0%} and {seen_fill[1]:.0%} of their faces cyan)")
+    ok(seen_fill[0] >= 0.6 and seen_fill[1] <= 0.35 and seen_fill[0] >= 2.5 * seen_fill[1], f"menu_marks {eng}: the chosen size is a filled plate, the one under the mouse only has its frame lit ({seen_fill[0]:.0%} and {seen_fill[1]:.0%} of their faces cyan)")
     page.mouse.move(5, 700); page.evaluate("[...document.querySelectorAll('.tr-card button')].find((b) => b.textContent === 'Start').focus()")
     for _ in range(12):
         page.keyboard.press("Tab")

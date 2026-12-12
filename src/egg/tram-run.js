@@ -1659,7 +1659,8 @@
   // that (a finger put down at 0.9 s and lifted at 1 s) presses nothing either: only one that begins after it counts.
   // (Escape and P resume a pause at once, inside the wait: the key that paused also takes the pause away.)
   const READY_S = 0.95;
-  const ready = () => !!MN.kind && MN.out < 0 && performance.now() - MN.at >= READY_S * 1000;
+  const due = () => !!MN.kind && MN.out < 0 && performance.now() - MN.at >= READY_S * 1000;
+  const ready = () => due() && !MN.deaf; // (and its buttons have been let through: the next frame drawn after that time)
   let early = false; // the press now down began before the menu took presses
   function goFocus() { const it = MN.items.find((i) => i.go); if (it && card && !card.hidden) it.b.focus({ preventScroll: true }); }
   // the run starts: the board rides off along the wire (or, with reduced motion, is simply gone)
@@ -1825,7 +1826,7 @@
   }
   function menuDraw(g2, rdt) {
     if (!MN.kind || !M) return;
-    if (MN.deaf && ready()) { // now it takes presses; the focus waits on the first choice, wherever a tap fell before
+    if (MN.deaf && due()) { // now it takes presses; the focus waits on the first choice, wherever a tap fell before
       MN.deaf = false; card.classList.remove('wait');
       if (!MN.items.some((i) => i.b === document.activeElement)) goFocus();
     }
