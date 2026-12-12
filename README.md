@@ -567,8 +567,8 @@ Details:
   instead of over them. The whole start menu needs a picture about 99 street pixels high; at about 94 and under it is
   the buttons alone, in a row along the top (`bare()`), so a 1440x280 window shows the whole menu at 2x zoom but only
   the buttons at 1x. Where no shape keeps clear of the courier, the menu goes over them: that happens on small
-  pictures, such as a 412x500 touch screen (the pads take the lower corners) and a 300x110 window. A phone's lit JUMP pad starts the run too. The chosen size is a
-  filled plate; the mouse or the keyboard on a button only lights its frame.
+  pictures, such as a 412x500 touch screen (the pads take the lower corners) and a 300x110 window. A phone's lit JUMP
+  pad starts the run too. The chosen size is a filled plate; the mouse or the keyboard on a button only lights its frame.
 - **Presses wait for the menu.** A menu that has just come up (after the ride, at the end of a run, on the way back to
   the choice) takes no tap, click or key until two things are true, both on the clock: 0.95 s have passed since it came,
   and its buttons have been drawn, with the board hanging still, for 0.25 s. So a second tap to skip the ride, or a jump
@@ -648,7 +648,8 @@ cd tools && npm install --no-save three@0.128.0 @fontsource/teko @fontsource/cha
 .venv/bin/python egg_check.py out/egg                 # tram Easter egg: marker findable at 4 sizes, Directory entry, deep links, ride, the menu, whole lamp posts, the run, back to the city;
                                                    # the water, the courier, reaction time, the input buffer and the jump's squash and stretch measured on the real canvas,
                                                    # all five couriers at both sizes, choosing one by touch and by keyboard, reload, blocked storage, &hero=N and its fallback, Chromium + WebKit;
-                                                   # no menu covers the courier on 42 screens, double taps, a slow line, turning the phone
+                                                   # no menu covers the courier on 42 screens, very low windows, double taps, a slow line, turning the phone,
+                                                   # no press before a menu is seen (a hidden tab, slow frames), held keys and fingers; --leave-out=findable,still_marker on a busy machine
 .venv/bin/python version_check.py                     # a changed film file gets a new ?v= address, unchanged ones keep theirs
 .venv/bin/python cache_check.py <old dist>            # a returning visitor: old build then this one in one browser profile, no stale film file
 .venv/bin/playwright install webkit && .venv/bin/python webkit_check.py out/webkit   # scrub + frame times in Safari's engine
