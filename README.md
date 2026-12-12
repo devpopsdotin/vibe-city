@@ -572,10 +572,13 @@ Details:
 - **Presses wait for the menu.** A menu that has just come up (after the ride, at the end of a run, on the way back to
   the choice) takes no tap, click or key until two things are true, both on the clock: 0.95 s have passed since it came,
   and its buttons have been drawn, with the board hanging still, for 0.25 s. So a second tap to skip the ride, or a jump
-  pressed as the run ends, presses nothing, and the focus is on the first choice afterwards; a slow phone hardly waits
-  longer, and a menu that came while nothing was drawn (a hidden tab, stalled frames) never takes a press before its
-  buttons have been seen. A press that began inside that time presses nothing when it ends after it. Escape and P resume
-  a pause at once: the key that paused also takes the pause away. A key held down does not repeat Escape or P.
+  pressed as the run ends, presses nothing, and the focus is on the first choice afterwards. On slow frames the wait is
+  longer than 1.2 s, because the board's ride-in counts drawn frames: measured, about 1.3 s at 15 frames a second and
+  1.65 to 1.81 s at 8 (main waited about 2.5 s at 8). A menu that came while nothing was drawn (a hidden tab, stalled
+  frames) never takes a press before its buttons have been seen. A press that began inside that time presses nothing when it ends after it. Escape and P resume
+  a pause at once: the key that paused also takes the pause away. A key held down does not repeat Escape or P (it
+  still repeats M, which flips the sound each time, and an arrow held from the ride moves through the couriers; both as
+  on main).
 - **Turning the phone** in mid-run keeps the run; the water and the posts are drawn anew at the new scale.
 - **The ride is data:** `egg.json` → `transition` (`still`, `clip`, `seconds`, `focus`, `push`). To swap in a
   clip, put it in `src/egg/` and set `"clip": "ride.mp4"` (and `seconds`); the still stays its fallback. Game

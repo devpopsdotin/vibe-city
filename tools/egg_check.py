@@ -27,8 +27,9 @@ the frame of contact is on a phone, the feet on the ground line, normal again wi
 runner (hero_param: &hero=N, and the courier when its files are no good); at four sizes the time there is to react; and on the files the palette and the weight of boarding.
 Numbers and canvases land in <outdir>/water-*. EGG_ONLY_STREET=1 runs just these.
 Screenshots land in <outdir>. Exits non-zero on a failure, and when fewer results came than EXPECT says.
---leave-out=findable,still_marker leaves the marker's timing checks out by name (they need an idle machine); any other
-group that does not run is a FAIL. EGG_ONLY_STREET=1 is for working on the street only and is never a full run.
+--leave-out=findable,still_marker leaves the marker's timing checks out (they need an idle machine). It takes whole group
+names only (the first word of a name in EXPECT), and an unknown name stops the run before it starts; any other group that
+does not run is a FAIL. EGG_ONLY_STREET=1 is for working on the street only and is never a full run.
 """
 import sys, os, pathlib, json, functools
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -38,8 +39,8 @@ socketserver.TCPServer.request_queue_size = 64  # (the default queue of 5 drops 
 from playwright.sync_api import sync_playwright
 
 OUT = pathlib.Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
-# --leave-out=findable,still_marker: groups (by the start of their name) left out of this run on purpose; any other group
-# that does not run is a FAIL
+# --leave-out=findable,still_marker: groups left out of this run on purpose, by their whole name (checked against EXPECT
+# below); any other group that does not run is a FAIL
 LEAVE = [x for a in sys.argv[2:] if a.startswith("--leave-out=") for x in a.split("=", 1)[1].split(",") if x]
 logs, fails = [], []
 T = 60000
@@ -69,23 +70,28 @@ def wait(page, js, what, timeout=T, polling="raf"):
 # way gives fewer: that is a FAIL of its own, so a run that lost checks can never read as all passed.
 EXPECT = {
     "files_check": 14, "reaction": 4, "menus_clear": 8, "late_taps chromium": 10, "straddle chromium": 8,
-    "drawn_first chromium": 8, "boardings chromium": 1, "low_windows chromium": 33, "ducks chromium": 12, "menu_marks chromium": 5,
+    "drawn_first chromium": 8, "boardings chromium": 1, "low_windows chromium": 41, "ducks chromium": 12, "menu_marks chromium": 5,
     "slow_line chromium": 6, "turned chromium": 2, "street chromium phone 412 915": 13,
     "street chromium desktop 1440 900": 12, "squash_reads chromium": 18, "couriers chromium": 101,
     "choosing chromium": 13, "hero_param chromium": 11, "late_taps webkit": 10, "straddle webkit": 6,
-    "drawn_first webkit": 8, "boardings webkit": 1, "low_windows webkit": 33, "ducks webkit": 12, "menu_marks webkit": 5,
+    "drawn_first webkit": 8, "boardings webkit": 1, "low_windows webkit": 41, "ducks webkit": 12, "menu_marks webkit": 5,
     "slow_line webkit": 6, "turned webkit": 2, "street webkit phone 412 915": 13,
     "street webkit desktop 1440 900": 12, "squash_reads webkit": 18, "couriers webkit": 101, "choosing webkit": 13,
     "hero_param webkit": 11, "findable desk 1440 900": 13, "findable tall 1023 1179": 13,
     "findable tablet 820 1180": 12, "findable phone 412 915": 12, "still_marker": 3, "device desk 1440 900": 38,
     "device phone 412 915": 40, "deep_link": 2, "old_link": 6, "calm": 6, "no_store": 2, "sound": 2
-}  # 679 in all
+}  # 695 in all
 ran = {}
+GROUPS = {k.split()[0] for k in EXPECT}  # the names --leave-out= takes
+if set(LEAVE) - GROUPS:
+    print(f"--leave-out= takes whole group names; not a group: {sorted(set(LEAVE) - GROUPS)}. The groups: {', '.join(sorted(GROUPS))}"); sys.exit(2)
 
 
 def section(fn, *a):
     """One group of checks. Whatever stops it half way is a FAIL, and the next group still runs."""
     name = " ".join([fn.__name__] + [str(q) for q in a if isinstance(q, (str, int)) and not isinstance(q, bool)]); n0 = counted[0]
+    if fn.__name__ in LEAVE:
+        print(f"   ({name}: left out by name)"); return
     try:
         fn(*a)
     except Exception as e:
@@ -1106,27 +1112,33 @@ def drawn_first(pw, eng):
     ctx.close(); b.close()
 
 
-LOW = [(1920, 330, 1, 0), (1366, 300, 1, 0), (1440, 280, 2, 0), (2560, 200, 1, 0),  # developer tools docked low, half a wide screen
-       (640, 800, 2, 1), (480, 600, 2, 1), (412, 500, 2, 1)]  # touch screens a little taller than wide (no menu at all on main)
+# (width, height, screen scale, touch, menu over the courier accepted, sizes tried)
+LOW = [(1920, 330, 1, 0, 0, ("normal", "big")), (1366, 300, 1, 0, 0, ("normal",)), (1440, 280, 2, 0, 0, ("normal", "big")),
+       (2560, 200, 1, 0, 0, ("normal", "big")),  # developer tools docked low, half a wide screen: no menu on main
+       (640, 800, 1, 0, 1, ("normal", "big")), (480, 600, 1, 0, 1, ("normal",)),  # small plain windows (a picture 160x200): no menu on main
+       (412, 500, 2, 1, 1, ("normal", "big")),  # a small touch screen: no menu on main
+       (640, 800, 2, 1, 0, ("normal", "big")), (480, 600, 2, 1, 0, ("normal",))]  # touch screens at 2x: main draws a working menu here too
 
 
 def low_windows(pw, eng):
-    """Windows where main has no working start menu, each loaded fresh at that size: the menu comes and works (START runs,
-    Escape leaves). On the low wide ones it is clear of the courier (on a window 200 px high only the buttons fit, along the
-    top), and at 1920x330 the end of a run takes COURIER. On the three nearly square touch screens the picture is 160 to
-    206 street pixels wide, too narrow for a menu beside the courier: there it hangs over him."""
+    """Small and low windows, each loaded fresh at that size: the menu comes and works (START runs, Escape leaves). On the
+    low wide ones it is clear of the courier (on a window 200 px high only the buttons fit, along the top), and at 1920x330
+    the end of a run takes COURIER; main has no working menu on any of them. On the small plain windows 640x800 and 480x600
+    (1x) and the 412x500 touch screen, where main has no menu either, the picture is too small for a menu beside the
+    courier and it may hang over him. The touch screens 640x800 and 480x600 at 2x, where main already draws a working
+    menu, are kept to show it stays clear of the courier there."""
     b = (pw.chromium if eng == "chromium" else pw.webkit).launch()
-    for w, h, dpr, touch in LOW:
+    for w, h, dpr, touch, over_ok, sizes in LOW:
         tap = lambda page, x, y: (page.touchscreen.tap if touch else page.mouse.click)(x, y)
         new = lambda: b.new_context(viewport={"width": w, "height": h}, device_scale_factor=dpr, is_mobile=bool(touch), has_touch=bool(touch))
-        for size in (("normal", "big") if w not in (1366, 480) else ("normal",)):
+        for size in sizes:
             ctx = new(); page = ctx.new_page(); route(page, logs); page.goto(serve() + f"?egg=tram&size={size}")
             wait(page, BOARDED, "the ride is on", 30000); tap(page, w / 2, h / 2)
             if not wait(page, "window.TramRun.state().phase === 'title' && window.TramRun.menu().ready", f"low_windows {eng} {w}x{h}@{dpr} {size}: the start menu comes", 8000):
                 ok(False, f"low_windows {eng} {w}x{h}@{dpr} {size}: START starts the run (no menu)"); ctx.close(); continue
             m = page.evaluate("window.TramRun.menu()"); bad = page.evaluate(COVER); labels = [q["label"] for q in m["buttons"]]
             over = [x for x in bad if "covers the courier" in x or "room for" in x]
-            if m.get("bare") or touch:
+            if m.get("bare") or over_ok:
                 bad = [x for x in bad if x not in over]
             ok(not bad and {"Normal", "Bigger", "Start", "Back to the city"} <= set(labels) and (m.get("bare") or len(labels) == 9) and (not m.get("bare") or h < 250),
                f"low_windows {eng} {w}x{h}@{dpr} {size}: the start menu is drawn, all of it on screen, {'over the courier' if over else 'clear of the courier'} ({'the buttons alone' if m.get('bare') else 'board, windows and buttons'}; {bad[:3]})")
@@ -1143,7 +1155,7 @@ def low_windows(pw, eng):
             ctx.close()
         ctx = new(); page = ctx.new_page(); route(page, logs); page.goto(serve() + "?egg=tram")
         wait(page, BOARDED, "the ride is on", 30000); tap(page, w / 2, h / 2); wait(page, "window.TramRun.state().phase === 'title' && window.TramRun.menu().ready", "the menu", 8000)
-        page.screenshot(path=str(OUT / f"low-{eng}-{w}x{h}.png")); page.keyboard.press("Escape")
+        page.screenshot(path=str(OUT / f"low-{eng}-{w}x{h}@{dpr}.png")); page.keyboard.press("Escape")
         ok(wait(page, "!document.getElementById('tramRun') && !/egg=tram/.test(location.search)", "Escape", 4000), f"low_windows {eng} {w}x{h}@{dpr}: Escape leaves the game, the address too")
         ctx.close()
     b.close()
@@ -1480,10 +1492,9 @@ with sync_playwright() as pw:
     if os.environ.get("EGG_ONLY_STREET"):  # (just the new street, for working on it)
         print("street only, not a full run:", "pass" if not fails else f"{len(fails)} FAILED"); sys.exit(1 if fails else 0)
     b = launch(pw)
-    if not any(x in ("findable", "still_marker") for x in LEAVE):  # (--leave-out=findable,still_marker: the marker's timings need an idle machine)
-        for sz in SIZES:
-            section(findable, b, *sz)
-        section(still_marker, b)
+    for sz in SIZES:  # (--leave-out=findable,still_marker: the marker's timings need an idle machine)
+        section(findable, b, *sz)
+    section(still_marker, b)
     section(device, b, "desk", 1440, 900, False)
     section(device, b, "phone", 412, 915, True)
     section(deep_link, b)
@@ -1500,9 +1511,9 @@ errs = [l for l in logs if "error" in l.lower()]
 print("console errors:", len(errs)); [print("  ", e[:300]) for e in errs[:10]]
 want = sum(EXPECT.get(k, v) for k, v in ran.items()); missing = [k for k in EXPECT if k not in ran]
 for k in missing:
-    if not any(k.startswith(x) for x in LEAVE):
+    if k.split()[0] not in LEAVE:
         ok(False, f"{k}: never ran, and it was not left out by name (--leave-out=)")
-missing = [k for k in missing if any(k.startswith(x) for x in LEAVE)]
+missing = [k for k in missing if k.split()[0] in LEAVE]
 if os.environ.get("EGG_COUNTS"):
     print("EXPECT =", json.dumps(ran, indent=1))
 print(f"{counted[0]} results counted, {want} expected from the {len(ran)} groups that ran" + (f"; {len(missing)} groups left out by name: {missing}" if missing else ""))
