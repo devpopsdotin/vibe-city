@@ -484,10 +484,10 @@ Details:
 
   | File | Size |
   |---|---|
-  | `tram-run.js` (the whole game: rules, effects, water, light, the menus) | 164 KB (55 KB gzipped) |
+  | `tram-run.js` (the whole game: rules, effects, water, light, the menus) | 168 KB (57 KB gzipped) |
   | `interior.webp` (the ride still), `egg.json` | 202 KB |
   | `px/nl-shops.png`, `nl-back.png`, `nl-ground.png`, `nl-props.png` + `.json`, `nl-cast.png`, the chosen courier's `nl-hero<N>.png` | up to 54 KB |
-  | **Boarding, 10 files** | **at most 420 KB (about 315,000 bytes on the wire)** |
+  | **Boarding, 10 files** | **at most 424 KB (433,861 bytes; about 320 KB on the wire)** |
 
   (`NOTICE-pixelfx.md` sits next to them in `dist/egg/` and is never fetched.)
 
@@ -527,8 +527,11 @@ Details:
   larger, still whole ones (4 CSS px for the street's 3 on a phone: a fifth of the height standing), on a small canvas of
   their own over the street, with a third canvas in front of it for spray, near rain, score and menus (`setSize()`).
   The road, the bodies that collide and every rule are the same, so neither size is easier. In Normal there is one
-  canvas. A courier who sits too high for a hanging sign is pressed down while sliding under it (`duck()`; Tramlet, who
-  dives on the belly, never is). On a portrait phone the runner stands far enough in for the widest of them, so nobody
+  canvas. Under a sign every courier goes straight to their low slide frames, and one who still sits too high for it is
+  pressed down while it passes over them (`duck()`). Tramlet and Hotfoot dive on the belly: in Normal they are never
+  pressed. In Bigger the courier's pixel is a whole number of screen pixels, so it is 4/3 of the street's only at some
+  scales (1.375 or 1.4 at others): there Tramlet is pressed by at most one and a half street pixels, Hotfoot not at all.
+  On the smallest pictures (one screen pixel per street pixel, where Bigger doubles) they are pressed by up to a third. On a portrait phone the runner stands far enough in for the widest of them, so nobody
   is cut by the edge of the screen while running.
 - **The old red courier** (`nl-courier.png` + `.json`, with a scarf drawn in code from its neck points) is not a choice:
   he runs only when a hero's file is lost or does not fit together, so the game always has somebody to run.
@@ -557,15 +560,26 @@ Details:
   windows, a courier running in each: the chosen one's window is lit and framed by a pink tube, the sill has the name,
   and that courier stands on the street below at the chosen size. Tap or click a window, or use ←/→ (↑/↓ for the
   size), or Tab and Enter; the game over menu's Courier button comes back here. Real `<button>`s lie transparent over the drawn ones, so
-  keys, screen readers and taps work as before (`.tr-card`). No menu covers the
-  courier: `titleLayout()` and `menuLayout()` try their shapes from the best looking to the most compact, and take the
-  first that keeps clear of `keepOut()` (the largest courier in the bigger size, or as they hang in the air when the run
-  is paused in mid-jump; the score and hearts; Sound and Pause; the pads). On a low wide screen the menu stands beside
-  the courier instead of over them. A phone's lit JUMP pad starts the run too.
+  keys, screen readers and taps work as before (`.tr-card`). A menu keeps off the courier wherever it can:
+  `titleLayout()` and `menuLayout()` try their shapes from the best looking to the most compact, and take the first that
+  keeps clear of `keepOut()` (the largest courier in the bigger size, or as they hang in the air when the run is paused in
+  mid-jump; the score and hearts; Sound and Pause; the pads). On a low wide screen the menu stands beside the courier
+  instead of over them. The whole start menu needs a picture about 99 street pixels high; at about 94 and under it is
+  the buttons alone, in a row along the top (`bare()`), so a 1440x280 window shows the whole menu at 2x zoom but only
+  the buttons at 1x. Where no shape keeps clear of the courier, the menu goes over them: that happens on small
+  pictures: plain 640x800 and 480x600 windows (a picture 160x200), a 412x500 touch screen (the pads take the lower
+  corners) and a 300x110 window. A phone's lit JUMP
+  pad starts the run too. The chosen size is a filled plate; the mouse or the keyboard on a button only lights its frame.
 - **Presses wait for the menu.** A menu that has just come up (after the ride, at the end of a run, on the way back to
-  the choice) takes no tap, click or key for 0.95 s of drawn time: until its board hangs still, its buttons are drawn and
-  there was time to see them. So a second tap to skip the ride, or a jump pressed as the run ends, presses nothing, and
-  the focus is on the first choice afterwards.
+  the choice) takes no tap, click or key until two things are true, both on the clock: 0.95 s have passed since it came,
+  and its buttons have been drawn, with the board hanging still, for 0.25 s. So a second tap to skip the ride, or a jump
+  pressed as the run ends, presses nothing, and the focus is on the first choice afterwards. On slow frames the wait is
+  longer than 1.2 s, because the board's ride-in counts drawn frames: measured, about 1.3 s at 15 frames a second and
+  1.65 to 1.81 s at 8 (main waited about 2.5 s at 8). A menu that came while nothing was drawn (a hidden tab, stalled
+  frames) never takes a press before its buttons have been seen. A press that began inside that time presses nothing when it ends after it. Escape and P resume
+  a pause at once: the key that paused also takes the pause away. A key held down does not repeat Escape or P (it
+  still repeats M, which flips the sound each time, and an arrow held from the ride moves through the couriers; both as
+  on main).
 - **Turning the phone** in mid-run keeps the run; the water and the posts are drawn anew at the new scale.
 - **The ride is data:** `egg.json` → `transition` (`still`, `clip`, `seconds`, `focus`, `push`). To swap in a
   clip, put it in `src/egg/` and set `"clip": "ride.mp4"` (and `seconds`); the still stays its fallback. Game
@@ -638,7 +652,8 @@ cd tools && npm install --no-save three@0.128.0 @fontsource/teko @fontsource/cha
 .venv/bin/python egg_check.py out/egg                 # tram Easter egg: marker findable at 4 sizes, Directory entry, deep links, ride, the menu, whole lamp posts, the run, back to the city;
                                                    # the water, the courier, reaction time, the input buffer and the jump's squash and stretch measured on the real canvas,
                                                    # all five couriers at both sizes, choosing one by touch and by keyboard, reload, blocked storage, &hero=N and its fallback, Chromium + WebKit;
-                                                   # no menu covers the courier on 42 screens, double taps, a slow line, turning the phone
+                                                   # no menu covers the courier on 42 screens, very low windows, double taps, a slow line, turning the phone,
+                                                   # no press before a menu is seen (a hidden tab, slow frames), held keys and fingers; --leave-out=findable,still_marker on a busy machine
 .venv/bin/python version_check.py                     # a changed film file gets a new ?v= address, unchanged ones keep theirs
 .venv/bin/python cache_check.py <old dist>            # a returning visitor: old build then this one in one browser profile, no stale film file
 .venv/bin/playwright install webkit && .venv/bin/python webkit_check.py out/webkit   # scrub + frame times in Safari's engine
