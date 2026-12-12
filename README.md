@@ -484,10 +484,10 @@ Details:
 
   | File | Size |
   |---|---|
-  | `tram-run.js` (the whole game: rules, effects, water, light, the menus) | 164 KB (55 KB gzipped) |
+  | `tram-run.js` (the whole game: rules, effects, water, light, the menus) | 168 KB (57 KB gzipped) |
   | `interior.webp` (the ride still), `egg.json` | 202 KB |
   | `px/nl-shops.png`, `nl-back.png`, `nl-ground.png`, `nl-props.png` + `.json`, `nl-cast.png`, the chosen courier's `nl-hero<N>.png` | up to 54 KB |
-  | **Boarding, 10 files** | **at most 420 KB (about 320 KB on the wire)** |
+  | **Boarding, 10 files** | **at most 424 KB (433,861 bytes; about 320 KB on the wire)** |
 
   (`NOTICE-pixelfx.md` sits next to them in `dist/egg/` and is never fetched.)
 
@@ -527,8 +527,11 @@ Details:
   larger, still whole ones (4 CSS px for the street's 3 on a phone: a fifth of the height standing), on a small canvas of
   their own over the street, with a third canvas in front of it for spray, near rain, score and menus (`setSize()`).
   The road, the bodies that collide and every rule are the same, so neither size is easier. In Normal there is one
-  canvas. A courier who sits too high for a hanging sign is pressed down while sliding under it (`duck()`; Tramlet and
-  Hotfoot, who dive on the belly, never are: under a sign they go straight to their low frames). On a portrait phone the runner stands far enough in for the widest of them, so nobody
+  canvas. Under a sign every courier goes straight to their low slide frames, and one who still sits too high for it is
+  pressed down while it passes over them (`duck()`). Tramlet and Hotfoot dive on the belly: in Normal they are never
+  pressed. In Bigger the courier's pixel is a whole number of screen pixels, so it is 4/3 of the street's only at some
+  scales (1.375 or 1.4 at others): there Tramlet is pressed by at most one and a half street pixels, Hotfoot not at all.
+  On the smallest pictures (one screen pixel per street pixel, where Bigger doubles) they are pressed by up to a third. On a portrait phone the runner stands far enough in for the widest of them, so nobody
   is cut by the edge of the screen while running.
 - **The old red courier** (`nl-courier.png` + `.json`, with a scarf drawn in code from its neck points) is not a choice:
   he runs only when a hero's file is lost or does not fit together, so the game always has somebody to run.
@@ -557,19 +560,22 @@ Details:
   windows, a courier running in each: the chosen one's window is lit and framed by a pink tube, the sill has the name,
   and that courier stands on the street below at the chosen size. Tap or click a window, or use ←/→ (↑/↓ for the
   size), or Tab and Enter; the game over menu's Courier button comes back here. Real `<button>`s lie transparent over the drawn ones, so
-  keys, screen readers and taps work as before (`.tr-card`). No menu covers the
-  courier: `titleLayout()` and `menuLayout()` try their shapes from the best looking to the most compact, and take the
-  first that keeps clear of `keepOut()` (the largest courier in the bigger size, or as they hang in the air when the run
-  is paused in mid-jump; the score and hearts; Sound and Pause; the pads). On a low wide screen the menu stands beside
-  the courier instead of over them. Where nothing fits beside the courier either (a window under about 115 street pixels
-  high, such as developer tools docked low), the menu goes over the courier, and on a window a few pixels high it is the
-  buttons alone, in a row along the top (`bare()`). A phone's lit JUMP pad starts the run too. The chosen size is a
+  keys, screen readers and taps work as before (`.tr-card`). A menu keeps off the courier wherever it can:
+  `titleLayout()` and `menuLayout()` try their shapes from the best looking to the most compact, and take the first that
+  keeps clear of `keepOut()` (the largest courier in the bigger size, or as they hang in the air when the run is paused in
+  mid-jump; the score and hearts; Sound and Pause; the pads). On a low wide screen the menu stands beside the courier
+  instead of over them. The whole start menu needs a picture about 99 street pixels high; at about 94 and under it is
+  the buttons alone, in a row along the top (`bare()`), so a 1440x280 window shows the whole menu at 2x zoom but only
+  the buttons at 1x. Where no shape keeps clear of the courier, the menu goes over them: that happens on small
+  pictures, such as a 412x500 touch screen (the pads take the lower corners) and a 300x110 window. A phone's lit JUMP pad starts the run too. The chosen size is a
   filled plate; the mouse or the keyboard on a button only lights its frame.
 - **Presses wait for the menu.** A menu that has just come up (after the ride, at the end of a run, on the way back to
-  the choice) takes no tap, click or key for 0.95 s on the clock: until its board hangs still, its buttons are drawn and
-  there was time to see them. So a second tap to skip the ride, or a jump pressed as the run ends, presses nothing, and
-  the focus is on the first choice afterwards. A press that began inside that time presses nothing when it ends after
-  it. Escape and P resume a pause at once: the key that paused also takes the pause away.
+  the choice) takes no tap, click or key until two things are true, both on the clock: 0.95 s have passed since it came,
+  and its buttons have been drawn, with the board hanging still, for 0.25 s. So a second tap to skip the ride, or a jump
+  pressed as the run ends, presses nothing, and the focus is on the first choice afterwards; a slow phone hardly waits
+  longer, and a menu that came while nothing was drawn (a hidden tab, stalled frames) never takes a press before its
+  buttons have been seen. A press that began inside that time presses nothing when it ends after it. Escape and P resume
+  a pause at once: the key that paused also takes the pause away. A key held down does not repeat Escape or P.
 - **Turning the phone** in mid-run keeps the run; the water and the posts are drawn anew at the new scale.
 - **The ride is data:** `egg.json` → `transition` (`still`, `clip`, `seconds`, `focus`, `push`). To swap in a
   clip, put it in `src/egg/` and set `"clip": "ride.mp4"` (and `seconds`); the still stays its fallback. Game

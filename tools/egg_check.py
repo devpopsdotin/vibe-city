@@ -26,8 +26,9 @@ heights; the squash and stretch of a jump (squash_reads: how much taller the fir
 the frame of contact is on a phone, the feet on the ground line, normal again within 13 frames) and trying another
 runner (hero_param: &hero=N, and the courier when its files are no good); at four sizes the time there is to react; and on the files the palette and the weight of boarding.
 Numbers and canvases land in <outdir>/water-*. EGG_ONLY_STREET=1 runs just these.
-Screenshots land in <outdir>. Exits non-zero on a failure. EGG_SKIP_MARKER=1 skips the marker's timing checks (they
-need an idle machine), for working on the game itself.
+Screenshots land in <outdir>. Exits non-zero on a failure, and when fewer results came than EXPECT says.
+--leave-out=findable,still_marker leaves the marker's timing checks out by name (they need an idle machine); any other
+group that does not run is a FAIL. EGG_ONLY_STREET=1 is for working on the street only and is never a full run.
 """
 import sys, os, pathlib, json, functools
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -37,6 +38,9 @@ socketserver.TCPServer.request_queue_size = 64  # (the default queue of 5 drops 
 from playwright.sync_api import sync_playwright
 
 OUT = pathlib.Path(sys.argv[1]); OUT.mkdir(parents=True, exist_ok=True)
+# --leave-out=findable,still_marker: groups (by the start of their name) left out of this run on purpose; any other group
+# that does not run is a FAIL
+LEAVE = [x for a in sys.argv[2:] if a.startswith("--leave-out=") for x in a.split("=", 1)[1].split(",") if x]
 logs, fails = [], []
 T = 60000
 counted = [0]  # results given so far
@@ -64,18 +68,18 @@ def wait(page, js, what, timeout=T, polling="raf"):
 # How many results each group gives when all of it runs (EGG_COUNTS=1 prints the table anew). A group that stops half
 # way gives fewer: that is a FAIL of its own, so a run that lost checks can never read as all passed.
 EXPECT = {
-    "files_check": 14, "reaction": 4, "menus_clear": 8, "late_taps chromium": 8, "straddle chromium": 6,
-    "boardings chromium": 1, "low_windows chromium": 20, "ducks chromium": 4, "menu_marks chromium": 5,
+    "files_check": 14, "reaction": 4, "menus_clear": 8, "late_taps chromium": 8, "straddle chromium": 8,
+    "drawn_first chromium": 8, "boardings chromium": 1, "low_windows chromium": 33, "ducks chromium": 12, "menu_marks chromium": 5,
     "slow_line chromium": 6, "turned chromium": 2, "street chromium phone 412 915": 13,
     "street chromium desktop 1440 900": 12, "squash_reads chromium": 18, "couriers chromium": 101,
-    "choosing chromium": 13, "hero_param chromium": 11, "late_taps webkit": 8, "straddle webkit": 5,
-    "boardings webkit": 1, "low_windows webkit": 20, "ducks webkit": 4, "menu_marks webkit": 5,
+    "choosing chromium": 13, "hero_param chromium": 11, "late_taps webkit": 8, "straddle webkit": 6,
+    "drawn_first webkit": 8, "boardings webkit": 1, "low_windows webkit": 33, "ducks webkit": 12, "menu_marks webkit": 5,
     "slow_line webkit": 6, "turned webkit": 2, "street webkit phone 412 915": 13,
     "street webkit desktop 1440 900": 12, "squash_reads webkit": 18, "couriers webkit": 101, "choosing webkit": 13,
     "hero_param webkit": 11, "findable desk 1440 900": 13, "findable tall 1023 1179": 13,
     "findable tablet 820 1180": 12, "findable phone 412 915": 12, "still_marker": 3, "device desk 1440 900": 38,
     "device phone 412 915": 40, "deep_link": 2, "old_link": 6, "calm": 6, "no_store": 2, "sound": 2
-}  # 614 in all
+}  # 675 in all
 ran = {}
 
 
@@ -974,6 +978,26 @@ def straddle(pw, eng):
                     bad.append((round(d, 3), round(u, 3), s["phase"]))
             ctx.close()
         ok(good >= 2 and not bad, f"straddle {eng} {w}x{h}: a press on START that began at 0.88 s and ended after 0.95 s presses nothing ({good} of 3 in time, bad: {bad})")
+    # a touch as a phone sends it (in both engines): down on START at 0.88 s while it lets presses through, up and the click
+    # on START itself after 0.95 s. (On main START takes that click; a mouse press across the same time presses nothing on main either.)
+    ctx, page = deep(b, "straddle touch", 1280, 720, False); wait(page, BOARDED, "the ride is on", 30000); page.mouse.click(640, 360); wait(page, "window.TramRun.state().phase === 'title'", "the menu comes", 5000)
+    TOUCH = "(k) => { const b = [...document.querySelectorAll('#tramRun .tr-card button')].find((q) => q.textContent === 'Start'), o = { bubbles: true, composed: true, pointerType: 'touch', isPrimary: true, pointerId: 7 }; if (k === 'down') b.dispatchEvent(new PointerEvent('pointerdown', o)); else { b.dispatchEvent(new PointerEvent('pointerup', o)); b.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); } return window.TramRun.menu().age; }"
+    at_age(page, 0.88, "0.88 s"); d = page.evaluate(TOUCH, "down"); at_age(page, 1.05, "1.05 s"); page.wait_for_timeout(100); u = page.evaluate(TOUCH, "up"); page.wait_for_timeout(300)
+    ok(st(page)["phase"] == "title" and d < 0.95 <= u, f"straddle {eng}: a touch on START from {d:.2f} s to {u:.2f} s, its click on START itself, presses nothing ({st(page)['phase']}; on main it starts the run)")
+    ctx.close()
+    # a finger put down in the run where RUN AGAIN will be, held through the end of the run and lifted once the end screen
+    # is ready: a press that was down when the menu came presses nothing (on main it starts a new run). Chromium only.
+    if eng == "chromium":
+        ctx, page = deep(b, "straddle held", 844, 390, True); cdp = ctx.new_cdp_session(page); phase_is(page, "title", 30000); page.get_by_role("button", name="Start").tap(); phase_is(page, "run", 5000)
+        wait(page, "window.TramRun.state().phase === 'over' && window.TramRun.menu().ready", "the run ends", 240000)
+        q = page.evaluate("window.TramRun.menu().buttons.find((b) => b.label === 'Run again').css"); x, y = q["x"] + q["w"] / 2, q["y"] + q["h"] / 2
+        page.touchscreen.tap(x, y); phase_is(page, "run", 5000); page.wait_for_timeout(500)
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+        wait(page, "window.TramRun.state().phase === 'over' && window.TramRun.menu().ready", "the run ends under the finger", 240000); at_age(page, 1.2, "1.2 s")
+        cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []}); page.wait_for_timeout(400); s1 = st(page)["phase"]
+        page.touchscreen.tap(x, y); page.wait_for_timeout(400); s2 = st(page)["phase"]
+        ok(s1 == "over" and s2 == "run", f"straddle {eng}: a finger held from the run and lifted on RUN AGAIN once the end screen is ready presses nothing; the next tap does ({s1}, {s2}; on main the lift starts a run)")
+        ctx.close()
     # the end of a run: COURIER
     ctx, page = deep(b, "straddle end", 844, 390, False); phase_is(page, "title", 30000); page.get_by_role("button", name="Start").click(); phase_is(page, "run", 5000)
     page.evaluate(CRASH); wait(page, "window.TramRun.state().phase === 'over'", "the run ends", 240000); page.evaluate(DOWNS)
@@ -992,7 +1016,8 @@ def straddle(pw, eng):
     ctx.close(); b.close()
 
 
-# what a page has running: listeners on the window and the document, intervals, and animation frames asked for in a second
+# what a page has running: listeners on the window and the document, intervals, and animation frames asked for in each
+# frame the browser draws (a count per frame, so a busy machine that draws fewer frames does not change it)
 LEAKS = """(() => { const I = new Set(), live = new Map(); let raf = 0, ids = 0;
   const add = EventTarget.prototype.addEventListener, rem = EventTarget.prototype.removeEventListener, cap = (o) => !!(o === true || o && o.capture);
   const key = (t, k, f, o) => (t === window ? 'w' : 'd') + '|' + k + '|' + cap(o) + '|' + (f && typeof f === 'function' ? (f.__id || (f.__id = ++ids)) : String(f));
@@ -1001,7 +1026,7 @@ LEAKS = """(() => { const I = new Set(), live = new Map(); let raf = 0, ids = 0;
   const si = window.setInterval, ci = window.clearInterval, ra = window.requestAnimationFrame;
   window.setInterval = function (...a) { const id = si.apply(this, a); I.add(id); return id; }; window.clearInterval = function (id) { I.delete(id); return ci.call(this, id); };
   window.requestAnimationFrame = function (f) { raf++; return ra.call(this, f); };
-  window.__leaks = async () => { const r0 = raf; await new Promise((q) => setTimeout(q, 1000)); return { listeners: live.size, intervals: I.size, frames: raf - r0 }; };
+  window.__leaks = async () => { const r0 = raf; let n = 0; await new Promise((q) => { const f = () => (++n >= 30 ? q() : ra.call(window, f)); ra.call(window, f); }); return { listeners: live.size, intervals: I.size, perFrame: +((raf - r0) / n).toFixed(2) }; };
 })()"""
 
 
@@ -1016,30 +1041,84 @@ def boardings(pw, eng):
         page.get_by_role("button", name="Back to the city").click(); wait(page, "!document.getElementById('tramRun')", "the game closes", 5000); page.wait_for_timeout(600)
         seen.append(page.evaluate("window.__leaks()"))
     a, c = seen[0], seen[-1]
-    ok(c["listeners"] <= a["listeners"] and c["intervals"] <= a["intervals"] and c["frames"] <= a["frames"] + 6, f"boardings {eng}: after the third boarding nothing more is left running than after the first ({seen})")
+    ok(c["listeners"] <= a["listeners"] and c["intervals"] <= a["intervals"] and c["perFrame"] <= a["perFrame"] + 0.2, f"boardings {eng}: after the third boarding nothing more is left running than after the first ({seen})")
+    ctx.close(); b.close()
+
+# a hidden tab and slow frames, as a browser does them: no animation frame while hidden (document.hidden, visibilitychange),
+# or every frame late
+STALL = """(() => { const real = window.requestAnimationFrame.bind(window), q = []; let hid = false; window.__hold = false; window.__slow = 0;
+  window.requestAnimationFrame = (f) => { if (window.__hold) { q.push(f); return 0; } if (window.__slow) { setTimeout(() => real(f), window.__slow); return 0; } return real(f); };
+  Object.defineProperty(document, 'hidden', { get: () => hid, configurable: true }); Object.defineProperty(document, 'visibilityState', { get: () => (hid ? 'hidden' : 'visible'), configurable: true });
+  window.__hide = (v) => { hid = v; if (v) window.__hold = true; document.dispatchEvent(new Event('visibilitychange')); if (!v) { window.__hold = false; for (const f of q.splice(0)) real(f); } };
+})()"""
+
+
+def pinks(png):
+    from PIL import Image
+    import io
+    return sum(1 for r, g, b in Image.open(io.BytesIO(png)).convert("RGB").getdata() if r > 200 and g < 150 and b > 90)
+
+
+def drawn_first(pw, eng):
+    """No menu takes a press before its buttons are drawn. A tab hidden in mid-run for 3 s (the run pauses itself): at
+    once on coming back, a click where RUN AGAIN and BACK will be, and Space, do nothing; once the menu is drawn and its
+    wait is over they work. Frames about 8 a second: START takes no click before it is drawn."""
+    b = (pw.chromium if eng == "chromium" else pw.webkit).launch()
+    for what in ("Run again", "Back to the city", "Space"):
+        ctx = b.new_context(viewport={"width": 1280, "height": 720}); ctx.add_init_script(STALL); page = ctx.new_page(); route(page, logs)
+        page.goto(serve() + "?egg=tram"); phase_is(page, "title", 30000); page.get_by_role("button", name="Start").click(); phase_is(page, "run", 5000); page.wait_for_timeout(1500)
+        page.evaluate("window.__hide(true)"); page.wait_for_timeout(3000); page.evaluate("window.__hide(false)"); page.evaluate("new Promise((r) => requestAnimationFrame(() => r()))")
+        s0 = st(page); m = page.evaluate("window.TramRun.menu().buttons.map((b) => [b.label, b.css.x + b.css.w / 2, b.css.y + b.css.h / 2])"); ready0 = page.evaluate("window.TramRun.menu().ready")
+        act = (lambda: page.keyboard.press("Space")) if what == "Space" else (lambda q=next(q for q in m if q[0] == what): page.mouse.click(q[1], q[2]))
+        act(); page.wait_for_timeout(250); s1 = st(page); gone = page.evaluate("!document.getElementById('tramRun')")
+        ok(not gone and s1["phase"] == "paused" and s1["dist"] == s0["dist"], f"drawn_first {eng}: back from a hidden tab, {what} at once does nothing (menu ready on the first frame: {ready0}; then {'closed' if gone else s1['phase']}, {s0['dist']} m to {None if gone else s1['dist']} m)")
+        if gone:
+            ctx.close(); continue
+        wait(page, "window.TramRun.menu().ready", "the menu gets ready", 6000); page.focus("#tramRun .tr-card .go") if what == "Space" else None; act(); page.wait_for_timeout(900)  # (BACK closes the game after a short iris)
+        s2 = page.evaluate("window.TramRun && document.getElementById('tramRun') ? window.TramRun.state() : null")
+        ok({"Run again": s2 and s2["phase"] == "run" and s2["dist"] < s0["dist"], "Back to the city": s2 is None, "Space": s2 and s2["phase"] == "run" and s2["dist"] >= s0["dist"]}[what], f"drawn_first {eng}: once the menu is drawn and ready, {what} works ({s2 and (s2['phase'], s2['dist'])})")
+        ctx.close()
+    # slow frames
+    ctx = b.new_context(viewport={"width": 1280, "height": 720}); ctx.add_init_script(STALL); page = ctx.new_page(); route(page, logs)
+    page.goto(serve() + "?egg=tram"); wait(page, BOARDED, "the ride is on", 30000); page.evaluate("window.__slow = 110"); page.mouse.click(640, 360)
+    wait(page, "window.TramRun.state().phase === 'title'", "the menu comes", 8000)
+    q = page.evaluate("window.TramRun.menu().buttons.find((b) => b.label === 'Start').css"); x, y = q["x"] + q["w"] / 2, q["y"] + q["h"] / 2
+    early, n = [], 0
+    while n < 40 and not page.evaluate("window.TramRun.menu().ready"):  # (a click every 0.1 s until it is ready: each must do nothing)
+        page.mouse.click(x, y); n += 1; page.wait_for_timeout(60)
+        if st(page)["phase"] != "title":
+            early.append(n); break
+    age = page.evaluate("window.TramRun.menu().age"); drawn = pinks(page.screenshot(clip={"x": q["x"], "y": q["y"], "width": q["w"], "height": q["h"]}))
+    ok(not early and drawn >= 40, f"drawn_first {eng}: with a frame every 0.12 s, {n} clicks on START before the menu was ready did nothing; it got ready at {age:.2f} s with START drawn ({drawn} pink pixels)")
+    page.mouse.click(x, y); ok(wait(page, "window.TramRun.state().phase === 'run'", "START", 4000), f"drawn_first {eng}: then START starts the run")
     ctx.close(); b.close()
 
 
-LOW = [(1920, 330, 1), (1366, 300, 1), (1440, 280, 2), (2560, 200, 1)]  # developer tools docked low, half a wide screen
+LOW = [(1920, 330, 1, 0), (1366, 300, 1, 0), (1440, 280, 2, 0), (2560, 200, 1, 0),  # developer tools docked low, half a wide screen
+       (640, 800, 2, 1), (480, 600, 2, 1), (412, 500, 2, 1)]  # touch screens a little taller than wide (no menu at all on main)
 
 
 def low_windows(pw, eng):
-    """Very low wide windows, each loaded fresh at that size: the start menu comes and works (START runs, Escape leaves),
-    the courier stays free where anything fits (on a window 200 px high only the buttons fit, along the top), and the
-    end of a run takes COURIER."""
+    """Windows where main has no working start menu, each loaded fresh at that size: the menu comes and works (START runs,
+    Escape leaves). On the low wide ones it is clear of the courier (on a window 200 px high only the buttons fit, along the
+    top), and at 1920x330 the end of a run takes COURIER. On the three nearly square touch screens the picture is 160 to
+    206 street pixels wide, too narrow for a menu beside the courier: there it hangs over him."""
     b = (pw.chromium if eng == "chromium" else pw.webkit).launch()
-    for w, h, dpr in LOW:
-        for size in (("normal", "big") if w != 1366 else ("normal",)):
-            ctx = b.new_context(viewport={"width": w, "height": h}, device_scale_factor=dpr); page = ctx.new_page(); route(page, logs); page.goto(serve() + f"?egg=tram&size={size}")
-            wait(page, BOARDED, "the ride is on", 30000); page.mouse.click(w / 2, h / 2)
+    for w, h, dpr, touch in LOW:
+        tap = lambda page, x, y: (page.touchscreen.tap if touch else page.mouse.click)(x, y)
+        new = lambda: b.new_context(viewport={"width": w, "height": h}, device_scale_factor=dpr, is_mobile=bool(touch), has_touch=bool(touch))
+        for size in (("normal", "big") if w not in (1366, 480) else ("normal",)):
+            ctx = new(); page = ctx.new_page(); route(page, logs); page.goto(serve() + f"?egg=tram&size={size}")
+            wait(page, BOARDED, "the ride is on", 30000); tap(page, w / 2, h / 2)
             if not wait(page, "window.TramRun.state().phase === 'title' && window.TramRun.menu().ready", f"low_windows {eng} {w}x{h}@{dpr} {size}: the start menu comes", 8000):
                 ok(False, f"low_windows {eng} {w}x{h}@{dpr} {size}: START starts the run (no menu)"); ctx.close(); continue
             m = page.evaluate("window.TramRun.menu()"); bad = page.evaluate(COVER); labels = [q["label"] for q in m["buttons"]]
-            if m.get("bare"):
-                bad = [x for x in bad if "covers the courier" not in x and "room for" not in x]
+            over = [x for x in bad if "covers the courier" in x or "room for" in x]
+            if m.get("bare") or touch:
+                bad = [x for x in bad if x not in over]
             ok(not bad and {"Normal", "Bigger", "Start", "Back to the city"} <= set(labels) and (m.get("bare") or len(labels) == 9) and (not m.get("bare") or h < 250),
-               f"low_windows {eng} {w}x{h}@{dpr} {size}: the start menu is drawn, all of it on screen, clear of the courier ({'the buttons alone' if m['bare'] else 'board, windows and buttons'}; {bad[:3]})")
-            q = next(q["css"] for q in m["buttons"] if q["label"] == "Start"); page.mouse.click(q["x"] + q["w"] / 2, q["y"] + q["h"] / 2)
+               f"low_windows {eng} {w}x{h}@{dpr} {size}: the start menu is drawn, all of it on screen, {'over the courier' if over else 'clear of the courier'} ({'the buttons alone' if m.get('bare') else 'board, windows and buttons'}; {bad[:3]})")
+            q = next(q["css"] for q in m["buttons"] if q["label"] == "Start"); tap(page, q["x"] + q["w"] / 2, q["y"] + q["h"] / 2)
             ok(wait(page, "window.TramRun.state().phase === 'run'", "START", 4000), f"low_windows {eng} {w}x{h}@{dpr} {size}: START starts the run")
             if (w, h, size) == (1920, 330, "big"):
                 page.evaluate(CRASH); wait(page, "window.TramRun.state().phase === 'over' && window.TramRun.menu().ready", "the run ends", 240000)
@@ -1047,11 +1126,11 @@ def low_windows(pw, eng):
                 page.screenshot(path=str(OUT / f"low-{eng}-{w}x{h}-end.png"))
                 ok(not bad and q, f"low_windows {eng} {w}x{h}: the end screen is drawn, clear of the courier ({bad[:3]})")
                 if q:
-                    page.mouse.click(q["x"] + q["w"] / 2, q["y"] + q["h"] / 2)
+                    tap(page, q["x"] + q["w"] / 2, q["y"] + q["h"] / 2)
                 ok(q and wait(page, "window.TramRun.state().phase === 'title' && window.TramRun.menu().ready", "COURIER", 6000), f"low_windows {eng} {w}x{h}: COURIER brings back the choice")
             ctx.close()
-        ctx = b.new_context(viewport={"width": w, "height": h}, device_scale_factor=dpr); page = ctx.new_page(); route(page, logs); page.goto(serve() + "?egg=tram")
-        wait(page, BOARDED, "the ride is on", 30000); page.mouse.click(w / 2, h / 2); wait(page, "window.TramRun.state().phase === 'title' && window.TramRun.menu().ready", "the menu", 8000)
+        ctx = new(); page = ctx.new_page(); route(page, logs); page.goto(serve() + "?egg=tram")
+        wait(page, BOARDED, "the ride is on", 30000); tap(page, w / 2, h / 2); wait(page, "window.TramRun.state().phase === 'title' && window.TramRun.menu().ready", "the menu", 8000)
         page.screenshot(path=str(OUT / f"low-{eng}-{w}x{h}.png")); page.keyboard.press("Escape")
         ok(wait(page, "!document.getElementById('tramRun') && !/egg=tram/.test(location.search)", "Escape", 4000), f"low_windows {eng} {w}x{h}@{dpr}: Escape leaves the game, the address too")
         ctx.close()
@@ -1059,18 +1138,32 @@ def low_windows(pw, eng):
 
 
 def ducks(pw, eng):
-    """Tramlet and Hotfoot slide under the hanging signs on low frames of their own: never pressed down, at either size."""
+    """Tramlet and Hotfoot slide under the hanging signs on low frames of their own. In Normal they are never pressed down.
+    In Bigger the courier's pixel is a whole number of screen pixels, so it is not always 4/3 of the street's (1.375 at a
+    street scale of 8, 1.4 at 5, 2 at 1, the smallest pictures): Hotfoot is never pressed where it is at most 1.4, Tramlet
+    by at most one and a half street pixels; at any scale no head goes higher than the sign lets it (28 street pixels,
+    measured while the sign is right over them)."""
     b = (pw.chromium if eng == "chromium" else pw.webkit).launch()
-    for n in (4, 5):
-        for size in ("normal", "big"):
-            ctx, page = deep(b, "duck", 412, 915, True, query=f"?egg=tram&hero={n}&size={size}"); phase_is(page, "title", 30000); page.get_by_role("button", name="Start").tap(); phase_is(page, "run", 5000)
-            wait(page, f"window.TramRun.state().wears === {n}", "the courier is on", 8000); page.evaluate(BOT)
-            r = page.evaluate("""async () => { const R = window.TramRun, out = { n: 0, min: 1, frames: new Set(), signs: 0 }, t0 = performance.now(); let was = 0;
-              while (performance.now() - t0 < 45000 && R.state().phase === 'run') { const s = R.state(), h = R.layout().hero; if (h && h.sign > 0 && s.slide > 0 && s.y === 0) { out.n++; out.min = Math.min(out.min, h.duck); out.frames.add(h.frame); if (!was) out.signs++; was = 1; } else was = 0; if (out.signs >= 3 && !was) break;
-                await new Promise((q) => requestAnimationFrame(q)); } return { ...out, frames: [...out.frames] }; }""")
-            ok(r["n"] >= 10 and r["min"] >= 0.999, f"ducks {eng}: {HEROES[n]} at {size} size, sliding under {r['signs']} signs, is never pressed down ({r['n']} frames under a sign, frames {sorted(r['frames'])}, least {r['min']:.2f})")
-            page.evaluate(CRASH); ctx.close()
+    for w, h, dpr, phone in ((412, 915, 1, True), (390, 844, 3, True), (1440, 900, 2, False), (1920, 1080, 1, False), (600, 300, 1, False)):
+        for n in (4, 5):
+            for size in ("normal", "big"):
+                if size == "normal" and (w, h) != (412, 915):
+                    continue
+                ctx = b.new_context(viewport={"width": w, "height": h}, device_scale_factor=dpr, is_mobile=phone, has_touch=phone); page = ctx.new_page(); route(page, logs)
+                page.goto(serve() + f"?egg=tram&hero={n}&size={size}"); phase_is(page, "title", 30000); press(page, phone, page.get_by_role("button", name="Start")); phase_is(page, "run", 5000)
+                wait(page, f"window.TramRun.state().wears === {n}", "the courier is on", 8000); page.evaluate(BOT)
+                r = page.evaluate("""async () => { const R = window.TramRun, out = { n: 0, min: 1, top: 0, most: 0, signs: 0 }, t0 = performance.now(); let was = 0;
+                  while (performance.now() - t0 < 45000 && R.state().phase === 'run') { const s = R.state(), h = R.layout().hero;
+                    if (h && h.sign >= 0.999 && s.slide && s.y === 0) { out.n++; out.min = Math.min(out.min, h.duck); out.top = Math.max(out.top, h.h); out.most = Math.max(out.most, h.h / h.duck - h.h); if (!was) out.signs++; was = 1; } else was = 0;
+                    if (out.signs >= 3 && !was) break; await new Promise((q) => requestAnimationFrame(q)); }
+                  const sc = R.state().scale; out.q = Math.max(sc + 1, Math.round(sc * 4 / 3)) / sc; return out; }""")
+                q = r["q"] if size == "big" else 1
+                never = size == "normal" or q <= 4 / 3 + 0.01 or n == 5 and q <= 1.4
+                fine = r["n"] >= 10 and r["top"] <= 28.5 and (r["min"] >= 0.999 if never else r["most"] <= 1.5 if q <= 1.4 else True)
+                ok(fine, f"ducks {eng} {w}x{h}@{dpr}: {HEROES[n]} at {size} size (pixel {q:.3g} of the street's) under {r['signs']} signs: {'never pressed' if never else 'pressed by at most one and a half street pixels' if q <= 1.4 else 'no head above the sign'} ({r['n']} frames, at most {r['top']} street pixels high, pressed by up to {r['most']:.1f}, least {r['min']:.3f})")
+                page.evaluate(CRASH); ctx.close()
     b.close()
+
 
 # ---- the menus: what they must not cover, when they take a press, what the marks on them mean ----
 # (width, height, device pixels per CSS pixel, touch): phones and tablets both ways up, common windows of a computer
@@ -1343,6 +1436,7 @@ with sync_playwright() as pw:
     for eng_ in ("chromium", "webkit"):
         section(late_taps, pw, eng_)
         section(straddle, pw, eng_)
+        section(drawn_first, pw, eng_)
         section(boardings, pw, eng_)
         section(low_windows, pw, eng_)
         section(ducks, pw, eng_)
@@ -1356,9 +1450,9 @@ with sync_playwright() as pw:
         section(choosing, pw, eng_)
         section(hero_param, pw, eng_)
     if os.environ.get("EGG_ONLY_STREET"):  # (just the new street, for working on it)
-        print("ALL PASS (street)" if not fails else f"{len(fails)} FAILED"); sys.exit(1 if fails else 0)
+        print("street only, not a full run:", "pass" if not fails else f"{len(fails)} FAILED"); sys.exit(1 if fails else 0)
     b = launch(pw)
-    if not os.environ.get("EGG_SKIP_MARKER"):  # (the marker's timings need an idle machine)
+    if not any(x in ("findable", "still_marker") for x in LEAVE):  # (--leave-out=findable,still_marker: the marker's timings need an idle machine)
         for sz in SIZES:
             section(findable, b, *sz)
         section(still_marker, b)
@@ -1377,9 +1471,13 @@ print(f"boarding downloads {sum(sizes[next(k for k in sizes if k.endswith(f))] f
 errs = [l for l in logs if "error" in l.lower()]
 print("console errors:", len(errs)); [print("  ", e[:300]) for e in errs[:10]]
 want = sum(EXPECT.get(k, v) for k, v in ran.items()); missing = [k for k in EXPECT if k not in ran]
+for k in missing:
+    if not any(k.startswith(x) for x in LEAVE):
+        ok(False, f"{k}: never ran, and it was not left out by name (--leave-out=)")
+missing = [k for k in missing if any(k.startswith(x) for x in LEAVE)]
 if os.environ.get("EGG_COUNTS"):
     print("EXPECT =", json.dumps(ran, indent=1))
-print(f"{counted[0]} results counted, {want} expected from the {len(ran)} groups that ran" + (f"; {len(missing)} groups left out on purpose: {missing}" if missing else ""))
+print(f"{counted[0]} results counted, {want} expected from the {len(ran)} groups that ran" + (f"; {len(missing)} groups left out by name: {missing}" if missing else ""))
 short = counted[0] < want
 print("ALL PASS (egg)" if not fails and not errs and not short else f"{len(fails)} FAILED" + (f", and {want - counted[0]} results missing" if short else ""))
 sys.exit(1 if fails or errs or short else 0)

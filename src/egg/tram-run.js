@@ -1624,13 +1624,13 @@
   // JUMP starts the run). Reduced motion: the board is just there, nothing rides, sways, sparks or flickers.
   // The start menu has no plate: under its board hangs a strip of tram windows, a courier running in each. The one
   // chosen has the light on (and stands on the street below, at the size chosen). Arrow keys change them too.
-  const MN = { kind: null, t: 0, at: 0, deaf: false, out: -1, roll: 1, prev: null, lines: null, items: [], lay: null, sparked: false };
+  const MN = { kind: null, t: 0, at: 0, seen: 0, deaf: false, out: -1, roll: 1, prev: null, lines: null, items: [], lay: null, sparked: false };
   const ease3 = (u) => 1 - Math.pow(1 - u, 3);
   function menuShow(kind, lines, items) {
     const again = MN.kind && MN.out < 0 && card && !card.hidden;
     MN.prev = again ? MN.lines : null; MN.roll = again && !C.reduceMotion ? 0 : 1;
     if (!again) { MN.t = C.reduceMotion ? 9 : 0; MN.sparked = !!C.reduceMotion; if (!C.reduceMotion) { MN.prev = { kick: '', big: '' }; MN.roll = 0; } }
-    MN.kind = kind; MN.lines = lines; MN.out = -1; MN.at = performance.now(); MN.deaf = true; MN.wait = null; card.classList.add('wait');
+    MN.kind = kind; MN.lines = lines; MN.out = -1; MN.at = performance.now(); MN.seen = 0; MN.deaf = true; if (downs.size) early = true; MN.wait = null; card.classList.add('wait');
     card.textContent = '';
     const p = el('div', 'tr-panel'); p.setAttribute('role', 'group'); p.setAttribute('aria-label', lines.big);
     const h = el('h2', 'tr-sr', lines.big), d = el('p', 'tr-sr', lines.say || '');
@@ -1655,13 +1655,16 @@
   // A press meant for what was there before (a second tap to skip the ride, a jump as the run ended, a double tap on
   // COURIER) must not press what has just come up under it. Every menu takes presses only once its board hangs still, its
   // buttons are drawn and there has been time to see them; until then the buttons let taps through and keys do nothing.
-  // It is counted on the clock, not in drawn frames, so a slow phone does not wait longer. A press that began before
-  // that (a finger put down at 0.9 s and lifted at 1 s) presses nothing either: only one that begins after it counts.
+  // Both on the clock: 0.95 s from when it came, and SEEN_S from the first frame that drew its buttons with the board
+  // hanging still. So a slow phone does not wait much longer, and a menu that came while nothing was drawn (a hidden tab,
+  // frames that stall) never takes a press before its buttons have been on screen. A press that began before that (a
+  // finger put down at 0.9 s and lifted at 1 s) presses nothing either: only one that begins after it counts.
   // (Escape and P resume a pause at once, inside the wait: the key that paused also takes the pause away.)
-  const READY_S = 0.95;
-  const due = () => !!MN.kind && MN.out < 0 && performance.now() - MN.at >= READY_S * 1000;
+  const READY_S = 0.95, SEEN_S = 0.25;
+  const due = () => !!MN.kind && MN.out < 0 && MN.seen > 0 && Math.min(performance.now() - MN.at - READY_S * 1000, performance.now() - MN.seen - SEEN_S * 1000) >= 0;
   const ready = () => due() && !MN.deaf; // (and its buttons have been let through: the next frame drawn after that time)
-  let early = false; // the press now down began before the menu took presses
+  let early = false; // the press now down began before the menu took presses (or before it came: a finger held from the run)
+  const downs = new Set(); // the fingers and buttons down just now
   function goFocus() { const it = MN.items.find((i) => i.go); if (it && card && !card.hidden) it.b.focus({ preventScroll: true }); }
   // the run starts: the board rides off along the wire (or, with reduced motion, is simply gone)
   function menuHide() {
@@ -1802,11 +1805,13 @@
     };
     const G1 = L.ground, sideOk = !L.portrait && W >= 230, tries = [];
     const add = (o) => { for (const tight of [0, 1]) tries.push({ ...o, tight }); };
-    if (sideOk) for (const lim of [S1, G1, H - 4 - safe.b]) {
+    const sides = (lim) => {
       for (const [bh, drop] of [[36, 6], [26, 6]]) for (const right of [0, 1]) add({ side: 1, bh, drop, words: 1, right, lim });
       for (const words of [1, 0]) for (const right of [0, 1]) add({ side: 1, bh: 20, drop: 5, words, right, lim });
-    }
+    };
+    if (sideOk) for (const lim of [S1, G1]) sides(lim);
     for (const lim of [S1, G1, H - 4 - safe.b]) for (const [bh, drop, words] of [[36, 8, 1], [36, 5, 1], [26, 8, 1], [26, 5, 1], [20, 5, 1], [26, 5, 0], [20, 5, 0]]) for (const right of L.portrait ? [0] : [0, 1]) { if (lim === S1 && !words) continue; add({ side: 0, bh, drop, words, right, lim }); }
+    if (sideOk) sides(H - 4 - safe.b); // (only where nothing else fits: beside the courier, down to the bottom of the picture)
     let lay = null; for (const t of tries) { lay = shape(t); if (lay) break; }
     if (!lay) { keep = keep.slice(1); for (const t of tries) { lay = shape(t); if (lay) break; } } // (a very low window: rather over the courier than no menu)
     MN.lay = lay || bare(); overlay(MN.lay.btn);
@@ -1912,6 +1917,7 @@
     if (MN.out >= 0) return;
     const showB = calm || MN.t > 0.5;
     if (!showB) return;
+    if (!MN.seen && (calm || u >= 1)) MN.seen = performance.now(); // (the first frame with its buttons drawn and the board still)
     for (const b of lay.btn) {
       const it = b.it, kb = document.activeElement === it.b && it.b.matches(':focus-visible'), label = b.label || it.label;
       if (it.hero) { if (kb) brackets(g2, b.x + ox + 2, b.y + 2, b.w - 4, b.h - 4, P); continue; } // (its window is drawn; the brackets sit on its frame, off the name below)
@@ -2063,6 +2069,7 @@
       if (all.length) { e.preventDefault(); all[i < 0 ? (e.shiftKey ? all.length - 1 : 0) : (i + (e.shiftKey ? all.length - 1 : 1)) % all.length].focus({ preventScroll: true }); }
       return;
     }
+    if ((phase === 'ride' || e.code === 'Escape' || e.code === 'KeyP') && e.repeat) { e.preventDefault(); return; } // (a key held down does not flip the pause at every repeat, or leave)
     if (phase === 'ride') { if (e.key !== 'Tab') { e.preventDefault(); skipRide(); } return; }
     if (phase === 'title' && !ready() && e.code !== 'KeyM') { e.preventDefault(); return; } // (Escape skips the ride too: the second one must not leave)
     if (e.code === 'Escape' || e.code === 'KeyP') { e.preventDefault(); if (phase === 'run') pause(); else if (phase === 'paused') resume(); else if (phase === 'title' && e.code === 'Escape') leave(); return; }
@@ -2086,7 +2093,8 @@
   function bindInput() {
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('keyup', onKeyUp, true);
-    root.addEventListener('pointerdown', () => { early = !!MN.kind && !ready(); }, true); // (before the buttons and the canvas hear it)
+    root.addEventListener('pointerdown', (e) => { downs.add(e.pointerId); early = !!MN.kind && !ready(); }, true); // (before the buttons and the canvas hear it)
+    for (const k of ['pointerup', 'pointercancel']) root.addEventListener(k, (e) => { downs.delete(e.pointerId); }, true);
     cv.addEventListener('pointerdown', (e) => {
       sw = { x: e.clientX, y: e.clientY, done: false, id: e.pointerId };
       // the JUMP and SLIDE pads over the canal on a portrait phone act at once
@@ -2237,7 +2245,7 @@
     if (!root) return;
     cancelAnimationFrame(raf);
     unbind();
-    root.remove(); root = null; S = null; ride = null; safeEl = null; over = null;
+    root.remove(); root = null; S = null; ride = null; safeEl = null; over = null; downs.clear(); early = false;
     M = null; MN.kind = null; MN.lay = null; MN.items = []; MN.out = -1; MN.wait = null; held = jumpKey = sw = null; // (the next ride waits for its own street)
     if (ac) { ac.close().catch(() => {}); ac = null; }
     phase = 'closed';
