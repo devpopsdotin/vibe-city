@@ -207,7 +207,7 @@
   const param = (k) => new URLSearchParams(location.search).get(k);
   const CAST = 5; // the couriers to choose from are 1 to 5 (nl-props.json has their names)
   const KIT = { clamp, lerp, rng, font, icon, loadImg, tries, spr, get C() { return C; }, get cfg() { return cfg; },
-    over: () => over, who: () => hero, running: () => !!S && !S.attract && phase !== 'title', get SC() { return SC; },
+    over: () => over, shakeX: () => shX, who: () => hero, running: () => !!S && !S.attract && phase !== 'title', get SC() { return SC; },
     // &squash=1.4: a stronger squash and stretch
     squash: () => { const q = parseFloat(param('squash')); return clamp(isFinite(q) ? q : cfg.squash.strength, 0, 2); },
     scarf: () => param('scarf') || cfg.game.scarf, tailGoal: (s) => 10 + Math.min(8, s.streak * 0.8) };
@@ -435,14 +435,15 @@
     M.fx.drawHud(g);
   }
 
+  let shX = 0; // the shake's sideways kick just now, in street pixels
   function render(dt, rdt) {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.imageSmoothingEnabled = false;
     // the shake after a hit: a kick that rings down (reduced motion never shakes)
-    let dx = 0, dy = 0;
+    let dx = 0, dy = 0; shX = 0;
     if (S.shake > 0 && !C.reduceMotion) {
       const u = S.shake / S.shakeT, a = S.hard * (S.hard > 1 ? u * u : 1);
-      dx = Math.round(a * Math.cos(S.t * 85)); dy = Math.round(a * 0.6 * Math.sin(S.t * 67)); g.translate(dx, dy);
+      dx = Math.round(a * Math.cos(S.t * 85)); dy = Math.round(a * 0.6 * Math.sin(S.t * 67)); g.translate(dx, dy); shX = dx;
     }
     const top = over ? over.f : g; // what is in front of the courier
     if (over) { over.dx = dx; over.dy = dy; top.setTransform(1, 0, 0, 1, 0, 0); top.clearRect(0, 0, W, H); top.translate(dx, dy); }
@@ -1449,7 +1450,7 @@
       if (S.over > 0) return ['hit', 0.2 - Math.min(0.1, S.hitT)];
       if (S.hitT > 0) return ['hit', 0.2 - S.hitT];
       if (S.attract || S.still) return ['idle', T];
-      if (S.slide > 0 && S.y * YPX < 14) return S.slid < 0.05 ? ['slide_in', 0] : ['slide', S.slid - 0.05];
+      if (S.slide > 0 && S.y * YPX < 14) return S.slid < 0.05 && !signOver(S) ? ['slide_in', 0] : ['slide', Math.max(0, S.slid - 0.05)]; // (under a sign: straight into the low frames)
       if (S.y > 0 || S.vy > 0) { const u = lasts('jump_take') || 0.04, v = S.vy; return S.air < u ? ['jump_take', S.air] : Math.abs(v) < 2 ? ['jump_apex', (2 - v) / GRAV] : v > 0 ? ['jump_rise', S.air - u] : ['jump_fall', (-2 - v) / GRAV]; }
       if (beat && beat.land && beat.t < lasts('land')) return ['land', beat.t];
       return ['run', 0];
@@ -1471,16 +1472,17 @@
     // used on those frames (1 if not given; less for frames that are drawn squashed already). Never with reduced motion.
     const BEAT = { take: [0.75, 1.3], tau: 0.075, end: 0.22, fall: [0.85, 1.2], dive: [0.72, 1.4], land: 0.35, hold: 0.033, over: [0.94, 1.08], top: 0.11 };
     function stretch(S) {
-      const [sx, sy] = squash(S), big = K.over(), d = duck(S, boxes[frame(S)][3] * sy * (big ? big.q : 1));
+      const [sx, sy] = squash(S), big = K.over(), d = ducked = duck(S, boxes[frame(S)][3] * sy * (big ? big.q : 1));
       return [sx * (1 + (1 - d) * 0.5), sy * d];
     }
     // a slide under a sign: whoever sits too high for it is pressed down to fit while it passes over them (the rules
     // let every courier through at both sizes, so it must not look as if the head went into the board)
     const UNDER = 28;
+    let ducked = 1; // (how far the one drawn last was pressed: 1 is not at all)
+    const signOver = (S) => { let u = 0; for (const e of S.ents) if (e.type === 'sign' && !e.hit) u = Math.max(u, clamp((54 - Math.abs(e.z - S.dist) * PXM) / 14, 0, 1)); return u; };
     function duck(S, h) {
       if (!(S.slide > 0) || S.y > 0 || h <= UNDER) return 1;
-      let u = 0; for (const e of S.ents) if (e.type === 'sign' && !e.hit) u = Math.max(u, clamp((54 - Math.abs(e.z - S.dist) * PXM) / 14, 0, 1));
-      return 1 - (1 - UNDER / h) * u;
+      return 1 - (1 - UNDER / h) * signOver(S);
     }
     function squash(S) {
       const n = pick(S)[0], A = courMeta.anims;
@@ -1503,8 +1505,8 @@
     function courier(street, S, phase, t, big) { // big: the bigger courier's canvases (setSize)
       const i = frame(S), [cw, ch] = courMeta.cell, [ax, ay] = courMeta.anchor, cols = courMeta.cols, fy = G - Math.round(S.y * YPX), [sx, sy] = stretch(S);
       const k = big ? big.q : 1, g = big ? big.g : street, b = boxes[i];
-      // (flattened by a landing or under a sign, the widest of them would reach over the left edge of a phone: then they grow to the right)
-      const push = Math.max(0, Math.ceil((1 - runX - Math.round((b[0] - ax) * sx) * k) / k)), X0 = (big ? big.x : runX) + push, Y0 = big ? big.y : fy;
+      // (flattened by a landing or under a sign, or shaken by a hit, the widest of them would reach over the left edge of a phone: then they grow to the right)
+      const push = Math.max(0, Math.ceil((1 - runX - K.shakeX() - Math.round((b[0] - ax) * sx) * k) / k)), X0 = (big ? big.x : runX) + push, Y0 = big ? big.y : fy;
       const sh = Math.round((S.y > 0 ? 8 - Math.min(5, Math.round(S.y * 3)) : 8 * sx) * k);
       if (!S.water) rect(street, P.slate1, runX - sh, G, 2 * sh, 1);
       if (big) { big.clear(); big.at(runX, fy + camY); }
@@ -1512,7 +1514,7 @@
       const px = (x) => X0 + Math.round((x - ax) * sx), py = (y) => Y0 + Math.round((y - ay) * sy);
       const x0 = px(b[0]), y0 = py(b[1]), w = px(b[0] + b[2]) - x0, h = py(b[1] + b[3]) - y0;
       // (in the street's pixels)
-      heroNow = { x: Math.round(runX + (x0 - X0 + push) * k), y: Math.round(fy + (y0 - Y0) * k) + camY, w: Math.round(w * k), h: Math.round(h * k), frame: i, box: b, sx, sy, foot: fy + camY,
+      heroNow = { x: Math.round(runX + (x0 - X0 + push) * k), y: Math.round(fy + (y0 - Y0) * k) + camY, w: Math.round(w * k), h: Math.round(h * k), frame: i, box: b, sx, sy, duck: ducked, sign: signOver(S), foot: fy + camY,
         glass: big ? [(runX + big.dx) * K.SC - (X0 - push - x0) * big.k, (fy + camY + big.dy) * K.SC - (Y0 - y0) * big.k, w * big.k, h * big.k] : [x0 * K.SC, (y0 + camY) * K.SC, w * K.SC, h * K.SC] }; // (and in the screen's own pixels)
       const nk = courMeta.neck && courMeta.neck[i]; // a sheet without neck points has no scarf
       if (nk) scarfTail(g, px(nk[0]), py(nk[1]), S, t);
@@ -1622,13 +1624,13 @@
   // JUMP starts the run). Reduced motion: the board is just there, nothing rides, sways, sparks or flickers.
   // The start menu has no plate: under its board hangs a strip of tram windows, a courier running in each. The one
   // chosen has the light on (and stands on the street below, at the size chosen). Arrow keys change them too.
-  const MN = { kind: null, t: 0, age: 0, out: -1, roll: 1, prev: null, lines: null, items: [], lay: null, sparked: false };
+  const MN = { kind: null, t: 0, at: 0, deaf: false, out: -1, roll: 1, prev: null, lines: null, items: [], lay: null, sparked: false };
   const ease3 = (u) => 1 - Math.pow(1 - u, 3);
   function menuShow(kind, lines, items) {
     const again = MN.kind && MN.out < 0 && card && !card.hidden;
     MN.prev = again ? MN.lines : null; MN.roll = again && !C.reduceMotion ? 0 : 1;
     if (!again) { MN.t = C.reduceMotion ? 9 : 0; MN.sparked = !!C.reduceMotion; if (!C.reduceMotion) { MN.prev = { kick: '', big: '' }; MN.roll = 0; } }
-    MN.kind = kind; MN.lines = lines; MN.out = -1; MN.age = 0; MN.wait = null; card.classList.add('wait');
+    MN.kind = kind; MN.lines = lines; MN.out = -1; MN.at = performance.now(); MN.deaf = true; MN.wait = null; card.classList.add('wait');
     card.textContent = '';
     const p = el('div', 'tr-panel'); p.setAttribute('role', 'group'); p.setAttribute('aria-label', lines.big);
     const h = el('h2', 'tr-sr', lines.big), d = el('p', 'tr-sr', lines.say || '');
@@ -1638,7 +1640,7 @@
       const it = { label, fn, go, b, hover: false, down: false, lit: 0, flick: -1, ...o };
       if (it.say) b.setAttribute('aria-label', it.say);
       if (it.on) b.setAttribute('aria-pressed', String(it.on()));
-      b.addEventListener('click', (e) => { if (!ready()) return; fn(); if (it.on && e.detail) goFocus(); }); // (chosen with a finger or the mouse: Enter starts the run)
+      b.addEventListener('click', (e) => { if (!ready() || e.detail && early) return; fn(); if (it.on && e.detail) goFocus(); }); // (chosen with a finger or the mouse: Enter starts the run)
       b.addEventListener('pointerenter', () => { it.hover = true; });
       b.addEventListener('pointerleave', () => { it.hover = false; it.down = false; });
       b.addEventListener('pointerdown', () => { it.down = true; });
@@ -1653,8 +1655,13 @@
   // A press meant for what was there before (a second tap to skip the ride, a jump as the run ended, a double tap on
   // COURIER) must not press what has just come up under it. Every menu takes presses only once its board hangs still, its
   // buttons are drawn and there has been time to see them; until then the buttons let taps through and keys do nothing.
+  // It is counted on the clock, not in drawn frames, so a slow phone does not wait longer. A press that began before
+  // that (a finger put down at 0.9 s and lifted at 1 s) presses nothing either: only one that begins after it counts.
+  // (Escape and P resume a pause at once, inside the wait: the key that paused also takes the pause away.)
   const READY_S = 0.95;
-  const ready = () => !!MN.kind && MN.out < 0 && MN.age >= READY_S;
+  const due = () => !!MN.kind && MN.out < 0 && performance.now() - MN.at >= READY_S * 1000;
+  const ready = () => due() && !MN.deaf; // (and its buttons have been let through: the next frame drawn after that time)
+  let early = false; // the press now down began before the menu took presses
   function goFocus() { const it = MN.items.find((i) => i.go); if (it && card && !card.hidden) it.b.focus({ preventScroll: true }); }
   // the run starts: the board rides off along the wire (or, with reduced motion, is simply gone)
   function menuHide() {
@@ -1709,8 +1716,8 @@
   function menuLayout() {
     if (!MN.kind || !M) return;
     if (MN.kind === 'title') { titleLayout(); return; }
-    const L = M.layout(), keep = keepOut(), minH = thumb(), slim = W < 200, words = W < 136 ? font.wide(MN.lines.big) + 9 : font.width(MN.lines.big) * 2 + 9, hp = MN.lines.plate ? MN.lines.plate.h : 0;
-    const shape = ({ bh, plate, tight, right, lim }) => {
+    const L = M.layout(), minH = thumb(), slim = W < 200, words = W < 136 ? font.wide(MN.lines.big) + 9 : font.width(MN.lines.big) * 2 + 9, hp = MN.lines.plate ? MN.lines.plate.h : 0;
+    const shape = ({ bh, plate, tight, right, lim }) => { // (keep: what it must leave free, as now)
       const x0 = right ? beside(L) : 4 + safe.l, x1 = W - 4 - safe.r, bw = Math.min(x1 - x0 - 2, 236), drop = bh < 44 || H < 270 ? 8 : 14, ph = plate ? hp + 5 : 0;
       if (bw < words) return null;
       const bx = Math.round((x0 + x1 - bw) / 2), list = MN.items.map((it) => { const label = tight && it.short || it.label; return { it, label, w: font.wide(label) + (tight ? 10 : it.go ? (slim ? 16 : 30) : slim ? 12 : 18), h: Math.max(it.go ? 19 : 15, minH) }; });
@@ -1729,14 +1736,27 @@
       });
     };
     const tall = [[44, 1, 0], [36, 1, 0], [36, 1, 1], [26, 1, 0], [26, 1, 1], [20, 1, 1]], low = [[36, 0, 1], [26, 0, 1], [20, 0, 1]];
-    let lay = null;
-    for (const [lim, list] of [[L.street - 2, tall], [L.ground, [...tall, ...low]], [H - 4 - safe.b, [...tall, ...low]]]) for (const [bh, plate, tight] of list) for (const right of L.portrait && lim < L.ground ? [0] : [0, 1]) lay = lay || shape({ bh, plate, tight, right, lim });
-    MN.lay = lay || { bx: 6, by: 36, bw: W - 12, bh: 20, wireY: 32, plateY: 58, btn: MN.items.map((it, i) => ({ it, label: it.short || it.label, x: 6, y: 62 + i * 18, w: W - 12, h: 15 })) }; // (no such screen is known)
-    overlay(MN.lay.btn);
+    let lay = null, keep = keepOut();
+    for (const free of [1, 0]) {
+      for (const [lim, list] of [[L.street - 2, tall], [L.ground, [...tall, ...low]], [H - 4 - safe.b, [...tall, ...low]]]) for (const [bh, plate, tight] of list) for (const right of L.portrait && lim < L.ground ? [0] : [0, 1]) lay = lay || shape({ bh, plate, tight, right, lim });
+      if (lay) break; keep = keep.filter((k, i) => i > 0 && !(MN.kind === 'paused' && L.hero && i === 1)); // (a very low window: rather over the courier than no menu)
+    }
+    MN.lay = lay || bare(); overlay(MN.lay.btn);
   }
-  // the real buttons, over the drawn ones (CSS pixels)
+  // the last resort, where not even a menu over the courier fits (a window a few street pixels high): no board and no
+  // windows, the buttons alone in rows along the top (the arrow keys still choose the courier)
+  function bare() {
+    const minH = thumb(), list = MN.items.filter((i) => !i.hero).map((it) => ({ it, label: it.short || it.label, w: font.wide(it.short || it.label) + 10, h: Math.max(15, minH) })), btn = [];
+    let x = 0, y = 2 + safe.t, row = [];
+    const put = () => { let a = Math.max(2 + safe.l, Math.round((W - spread(row)) / 2)); for (const b of row) { btn.push({ ...b, x: a, y }); a += b.w + 4; } y += (row[0] ? row[0].h : 0) + 3; row = []; x = 0; };
+    for (const b of list) { if (row.length && x + b.w > W - 4 - safe.l - safe.r) put(); row.push(b); x += b.w + 4; }
+    put();
+    return { bare: true, bx: 0, by: 0, bw: 0, bh: 0, wireY: 0, plateY: 0, btn };
+  }
+  // the real buttons, over the drawn ones (CSS pixels); one that is not drawn is not there either
   function overlay(rows) {
     const k = SC / DPR, left = parseFloat(cv.style.left) || 0;
+    for (const it of MN.items) it.b.hidden = !rows.some((b) => b.it === it);
     for (const b of rows) Object.assign(b.it.b.style, { left: left + b.x * k + 'px', top: b.y * k + 'px', width: b.w * k + 'px', height: b.h * k + 'px' });
   }
   // The start menu: board, the couriers' windows, size, Start. One under the other on a phone; on a wide screen the
@@ -1746,7 +1766,7 @@
   const HINTS = () => (touchUI() ? [['TAP', 'JUMP'], ['SWIPE DOWN', 'SLIDE']] : [['SPACE', 'JUMP'], ['DOWN', 'SLIDE'], ['P', 'PAUSE'], ['M', 'SOUND']]);
   const hintW = ([a, b]) => font.width(a) + font.width(b) + 12;
   function titleLayout() {
-    const L = M.layout(), keep = keepOut(), minH = thumb(), S1 = L.street - 2;
+    const L = M.layout(), minH = thumb(), S1 = L.street - 2; let keep = keepOut();
     const cast = MN.items.filter((i) => i.hero), sizes = MN.items.filter((i) => i.size), go = MN.items.find((i) => i.go), back = MN.items.find((i) => i.short), n = cast.length;
     const bt = (it, label, pad, h) => ({ it, label, w: font.wide(label) + pad, h: Math.max(h, minH) });
     const shape = ({ side, bh, drop, words, tight, right, lim }) => {
@@ -1782,14 +1802,14 @@
     };
     const G1 = L.ground, sideOk = !L.portrait && W >= 230, tries = [];
     const add = (o) => { for (const tight of [0, 1]) tries.push({ ...o, tight }); };
-    if (sideOk) for (const lim of [S1, G1]) {
+    if (sideOk) for (const lim of [S1, G1, H - 4 - safe.b]) {
       for (const [bh, drop] of [[36, 6], [26, 6]]) for (const right of [0, 1]) add({ side: 1, bh, drop, words: 1, right, lim });
       for (const words of [1, 0]) for (const right of [0, 1]) add({ side: 1, bh: 20, drop: 5, words, right, lim });
     }
     for (const lim of [S1, G1, H - 4 - safe.b]) for (const [bh, drop, words] of [[36, 8, 1], [36, 5, 1], [26, 8, 1], [26, 5, 1], [20, 5, 1], [26, 5, 0], [20, 5, 0]]) for (const right of L.portrait ? [0] : [0, 1]) { if (lim === S1 && !words) continue; add({ side: 0, bh, drop, words, right, lim }); }
     let lay = null; for (const t of tries) { lay = shape(t); if (lay) break; }
-    if (!lay) lay = MN.lay && MN.lay.strip ? MN.lay : null; if (!lay) return;
-    MN.lay = lay; overlay(lay.btn);
+    if (!lay) { keep = keep.slice(1); for (const t of tries) { lay = shape(t); if (lay) break; } } // (a very low window: rather over the courier than no menu)
+    MN.lay = lay || bare(); overlay(MN.lay.btn);
   }
   // the dot-matrix: every lit pixel of the 5 px font becomes a 2x2 dot with a hot corner
   function dots(g2, s, x, y, P) {
@@ -1805,13 +1825,14 @@
     }
   }
   function menuDraw(g2, rdt) {
-    if (!MN.kind || !MN.lay || !M) return;
-    const P = M.PAL, calm = C.reduceMotion, lay = MN.lay;
-    MN.t += rdt;
-    if (MN.age < READY_S && (MN.age += rdt) >= READY_S) { // now it takes presses; the focus waits on the first choice, wherever a tap fell before
-      card.classList.remove('wait');
+    if (!MN.kind || !M) return;
+    if (MN.deaf && due()) { // now it takes presses; the focus waits on the first choice, wherever a tap fell before
+      MN.deaf = false; card.classList.remove('wait');
       if (!MN.items.some((i) => i.b === document.activeElement)) goFocus();
     }
+    if (!MN.lay) return;
+    const P = M.PAL, calm = C.reduceMotion, lay = MN.lay;
+    MN.t += rdt;
     if (MN.roll < 1 && MN.t > 0.5) MN.roll = Math.min(1, MN.roll + rdt / 0.32); // the blind rolls once the board has stopped
     // riding in along the wire, braking with a little overshoot; riding out to the left
     const u = clamp(MN.t / 0.55, 0, 1), inX = calm ? 0 : Math.round((1 - ease3(u)) * (W * 0.9) + Math.sin(Math.min(1, Math.max(0, (MN.t - 0.45) / 0.5)) * Math.PI) * -3);
@@ -1821,77 +1842,79 @@
     const ks = MN.lines.kicks;
     if (ks && MN.out < 0 && MN.roll >= 1) { const ln = ks[calm ? 0 : Math.floor(MN.t / 3.4) % ks.length]; if (ln !== MN.lines.now) { MN.prev = MN.lines.now || MN.lines; MN.lines.now = ln; if (!calm && MN.t > 1) MN.roll = 0.02; } }
     const shownLines = MN.lines.now || MN.lines;
-    const { bx, by, bw, bh, wireY } = lay, x0 = bx + ox, hx = [x0 + 22, x0 + bw - 23];
-    // the overhead wire the board hangs from, across the screen
-    g2.fillStyle = P.ink; g2.fillRect(0, wireY, W, 1); g2.fillStyle = P.iris; g2.fillRect(0, wireY + 1, W, 1);
-    for (let x = ((-Math.round(MN.t * 6)) % 11 + 11) % 11; x < W; x += 11) { g2.fillStyle = P.lav; g2.fillRect(x, wireY, 2, 1); }
-    // sparks where the hangers' wheels run on the wire while it moves, a burst as it brakes
-    if (!calm && (u < 1 || MN.out >= 0) && Math.random() < rdt * 40) M.fx.wire(hx[(Math.random() * 2) | 0], wireY + 1, MN.out >= 0 ? -200 : 120, wireY + 40);
-    if (!MN.sparked && u >= 0.8) { MN.sparked = true; for (const x of hx) M.fx.wire(x, wireY + 1, 60, wireY + 50); }
-    // hangers: a trolley on the wire, a rod down to the board
-    for (const x of hx) {
-      g2.fillStyle = P.mist; g2.fillRect(x - 2, wireY - 2, 5, 2); g2.fillStyle = P.lav; g2.fillRect(x - 1, wireY - 3, 3, 1);
-      g2.fillStyle = P.ink; g2.fillRect(x, wireY + 2, 1, by - wireY - 2); g2.fillStyle = P.lav; g2.fillRect(x + 1, wireY + 2, 1, by - wireY - 2);
-    }
-    // the board: a riveted housing, a black window with unlit dots, the destination lit in amber (each part drawn
-    // once into a small canvas and reused while it is on screen)
-    const ww = bw - 8, wh = bh - 8;
-    if (!MN.shell || MN.shell.width !== bw + 3 || MN.shell.height !== bh + 4) {
-      const c = MN.shell = document.createElement('canvas'); c.width = bw + 3; c.height = bh + 4;
-      const q = c.getContext('2d');
-      q.fillStyle = P.ink; q.fillRect(0, 0, bw + 2, bh + 2); q.fillRect(3, bh + 2, bw, 2);
-      q.fillStyle = P.plum; q.fillRect(1, 1, bw, bh);
-      q.fillStyle = P.lav; q.fillRect(1, 1, bw, 1); q.fillRect(1, 1, 1, bh);
-      q.fillStyle = P.deep; q.fillRect(1, bh, bw, 1); q.fillRect(bw, 1, 1, bh);
-      q.fillStyle = P.mist; for (const [rx, ry] of [[2, 2], [bw - 3, 2], [2, bh - 3], [bw - 3, bh - 3]]) q.fillRect(1 + rx, 1 + ry, 1, 1);
-      q.fillStyle = P.ink; q.fillRect(5, 5, ww, wh);
-      q.fillStyle = P.dusk; for (let yy = 1; yy < wh - 1; yy += 2) for (let xx = 1; xx < ww - 1; xx += 2) q.fillRect(5 + xx, 5 + yy, 1, 1);
-      MN.faces = new Map();
-    }
-    const faceImg = (ln) => {
-      let c = MN.faces.get(ln);
-      if (!c) {
-        c = document.createElement('canvas'); c.width = ww; c.height = wh;
-        const q = c.getContext('2d');
-        // a route badge, the kicker in small amber, the destination in big dots
-        const bigW = font.width(ln.big) * 2 + 1, badge = ww - bigW >= 40 ? 16 : 0, tx = Math.round((ww - bigW - badge) / 2) + badge;
-        if (badge && ln.big) { const bx2 = Math.max(4, tx - badge - 4), yb = Math.min(15, Math.max(-1, wh - 15)); q.fillStyle = P.pink; q.fillRect(bx2, yb, 14, 14); q.fillStyle = P.wine; q.fillRect(bx2, yb + 13, 14, 1); font.text(q, 'N1', bx2 + 2, yb + 5, P.white); }
-        if (wh > 20) font.text(q, ln.kick, Math.round((ww - font.width(ln.kick)) / 2), 4, P.amber);
-        if (bigW > ww) font.big(q, ln.big, Math.round((ww - font.wide(ln.big)) / 2), wh > 20 ? 16 : (wh - 7) >> 1, P.gold); // (the narrowest screens: plain letters)
-        else dots(q, ln.big, tx, wh > 20 ? 15 - (wh < 30 ? 1 : 0) : wh > 14 ? 4 : 1, P);
-        if (ln.plate) { // and the enamel stop plate that hangs under the board
-          const pl = ln.plate, pw = bw - 20, pc = ln.plateImg = document.createElement('canvas'); pc.width = pw + 2; pc.height = pl.h + 2;
-          const r = pc.getContext('2d');
-          r.fillStyle = P.ink; r.fillRect(0, 0, pw + 2, pl.h + 2);
-          r.fillStyle = P.deep; r.fillRect(1, 1, pw, pl.h);
-          r.fillStyle = P.iris; r.fillRect(2, 2, pw - 2, 1); r.fillRect(2, pl.h - 1, pw - 2, 1);
-          pl.draw(r, 1, 1, pw, P);
-        }
-        MN.faces.set(ln, c);
+    if (!lay.bare) {
+      const { bx, by, bw, bh, wireY } = lay, x0 = bx + ox, hx = [x0 + 22, x0 + bw - 23];
+      // the overhead wire the board hangs from, across the screen
+      g2.fillStyle = P.ink; g2.fillRect(0, wireY, W, 1); g2.fillStyle = P.iris; g2.fillRect(0, wireY + 1, W, 1);
+      for (let x = ((-Math.round(MN.t * 6)) % 11 + 11) % 11; x < W; x += 11) { g2.fillStyle = P.lav; g2.fillRect(x, wireY, 2, 1); }
+      // sparks where the hangers' wheels run on the wire while it moves, a burst as it brakes
+      if (!calm && (u < 1 || MN.out >= 0) && Math.random() < rdt * 40) M.fx.wire(hx[(Math.random() * 2) | 0], wireY + 1, MN.out >= 0 ? -200 : 120, wireY + 40);
+      if (!MN.sparked && u >= 0.8) { MN.sparked = true; for (const x of hx) M.fx.wire(x, wireY + 1, 60, wireY + 50); }
+      // hangers: a trolley on the wire, a rod down to the board
+      for (const x of hx) {
+        g2.fillStyle = P.mist; g2.fillRect(x - 2, wireY - 2, 5, 2); g2.fillStyle = P.lav; g2.fillRect(x - 1, wireY - 3, 3, 1);
+        g2.fillStyle = P.ink; g2.fillRect(x, wireY + 2, 1, by - wireY - 2); g2.fillStyle = P.lav; g2.fillRect(x + 1, wireY + 2, 1, by - wireY - 2);
       }
-      return c;
-    };
-    g2.drawImage(MN.shell, x0 - 1, by - 1);
-    const wx = x0 + 4, wy = by + 4;
-    if (MN.roll < 1 && MN.prev) { // the blind rolls: the old destination goes up and out, the new one comes up in
-      const k = Math.round(ease3(MN.roll) * wh), a = faceImg(MN.prev), b = faceImg(shownLines);
-      if (k < wh) g2.drawImage(a, 0, k, ww, wh - k, wx, wy, ww, wh - k);
-      if (k > 0) g2.drawImage(b, 0, 0, ww, k, wx, wy + wh - k, ww, k);
-    } else g2.drawImage(faceImg(shownLines), wx, wy);
-    const pl = MN.lines.plate;
-    if (pl && MN.lines.plateImg && lay.plateOn !== 0) {
-      const px = x0 + 10, py = lay.plateY, pw = bw - 20;
-      g2.fillStyle = P.lav; g2.fillRect(px + 10, by + bh + 1, 1, py - by - bh - 1); g2.fillRect(px + pw - 11, by + bh + 1, 1, py - by - bh - 1);
-      g2.drawImage(MN.lines.plateImg, px - 1, py - 1);
+      // the board: a riveted housing, a black window with unlit dots, the destination lit in amber (each part drawn
+      // once into a small canvas and reused while it is on screen)
+      const ww = bw - 8, wh = bh - 8;
+      if (!MN.shell || MN.shell.width !== bw + 3 || MN.shell.height !== bh + 4) {
+        const c = MN.shell = document.createElement('canvas'); c.width = bw + 3; c.height = bh + 4;
+        const q = c.getContext('2d');
+        q.fillStyle = P.ink; q.fillRect(0, 0, bw + 2, bh + 2); q.fillRect(3, bh + 2, bw, 2);
+        q.fillStyle = P.plum; q.fillRect(1, 1, bw, bh);
+        q.fillStyle = P.lav; q.fillRect(1, 1, bw, 1); q.fillRect(1, 1, 1, bh);
+        q.fillStyle = P.deep; q.fillRect(1, bh, bw, 1); q.fillRect(bw, 1, 1, bh);
+        q.fillStyle = P.mist; for (const [rx, ry] of [[2, 2], [bw - 3, 2], [2, bh - 3], [bw - 3, bh - 3]]) q.fillRect(1 + rx, 1 + ry, 1, 1);
+        q.fillStyle = P.ink; q.fillRect(5, 5, ww, wh);
+        q.fillStyle = P.dusk; for (let yy = 1; yy < wh - 1; yy += 2) for (let xx = 1; xx < ww - 1; xx += 2) q.fillRect(5 + xx, 5 + yy, 1, 1);
+        MN.faces = new Map();
+      }
+      const faceImg = (ln) => {
+        let c = MN.faces.get(ln);
+        if (!c) {
+          c = document.createElement('canvas'); c.width = ww; c.height = wh;
+          const q = c.getContext('2d');
+          // a route badge, the kicker in small amber, the destination in big dots
+          const bigW = font.width(ln.big) * 2 + 1, badge = ww - bigW >= 40 ? 16 : 0, tx = Math.round((ww - bigW - badge) / 2) + badge;
+          if (badge && ln.big) { const bx2 = Math.max(4, tx - badge - 4), yb = Math.min(15, Math.max(-1, wh - 15)); q.fillStyle = P.pink; q.fillRect(bx2, yb, 14, 14); q.fillStyle = P.wine; q.fillRect(bx2, yb + 13, 14, 1); font.text(q, 'N1', bx2 + 2, yb + 5, P.white); }
+          if (wh > 20) font.text(q, ln.kick, Math.round((ww - font.width(ln.kick)) / 2), 4, P.amber);
+          if (bigW > ww) font.big(q, ln.big, Math.round((ww - font.wide(ln.big)) / 2), wh > 20 ? 16 : (wh - 7) >> 1, P.gold); // (the narrowest screens: plain letters)
+          else dots(q, ln.big, tx, wh > 20 ? 15 - (wh < 30 ? 1 : 0) : wh > 14 ? 4 : 1, P);
+          if (ln.plate) { // and the enamel stop plate that hangs under the board
+            const pl = ln.plate, pw = bw - 20, pc = ln.plateImg = document.createElement('canvas'); pc.width = pw + 2; pc.height = pl.h + 2;
+            const r = pc.getContext('2d');
+            r.fillStyle = P.ink; r.fillRect(0, 0, pw + 2, pl.h + 2);
+            r.fillStyle = P.deep; r.fillRect(1, 1, pw, pl.h);
+            r.fillStyle = P.iris; r.fillRect(2, 2, pw - 2, 1); r.fillRect(2, pl.h - 1, pw - 2, 1);
+            pl.draw(r, 1, 1, pw, P);
+          }
+          MN.faces.set(ln, c);
+        }
+        return c;
+      };
+      g2.drawImage(MN.shell, x0 - 1, by - 1);
+      const wx = x0 + 4, wy = by + 4;
+      if (MN.roll < 1 && MN.prev) { // the blind rolls: the old destination goes up and out, the new one comes up in
+        const k = Math.round(ease3(MN.roll) * wh), a = faceImg(MN.prev), b = faceImg(shownLines);
+        if (k < wh) g2.drawImage(a, 0, k, ww, wh - k, wx, wy, ww, wh - k);
+        if (k > 0) g2.drawImage(b, 0, 0, ww, k, wx, wy + wh - k, ww, k);
+      } else g2.drawImage(faceImg(shownLines), wx, wy);
+      const pl = MN.lines.plate;
+      if (pl && MN.lines.plateImg && lay.plateOn !== 0) {
+        const px = x0 + 10, py = lay.plateY, pw = bw - 20;
+        g2.fillStyle = P.lav; g2.fillRect(px + 10, by + bh + 1, 1, py - by - bh - 1); g2.fillRect(px + pw - 11, by + bh + 1, 1, py - by - bh - 1);
+        g2.drawImage(MN.lines.plateImg, px - 1, py - 1);
+      }
+      if (lay.strip) castDraw(g2, lay, ox, P, calm);
     }
-    if (lay.strip) castDraw(g2, lay, ox, P, calm);
     // the buttons: neon tubes on a dark backing
     if (MN.out >= 0) return;
     const showB = calm || MN.t > 0.5;
     if (!showB) return;
     for (const b of lay.btn) {
       const it = b.it, kb = document.activeElement === it.b && it.b.matches(':focus-visible'), label = b.label || it.label;
-      if (it.hero) { if (kb) brackets(g2, b.x + ox, b.y, b.w, b.h, P); continue; } // (its window is drawn)
+      if (it.hero) { if (kb) brackets(g2, b.x + ox + 2, b.y + 2, b.w - 4, b.h - 4, P); continue; } // (its window is drawn; the brackets sit on its frame, off the name below)
       // a lit tube is what is chosen (of the two sizes) or what comes first (Start, Run again, Resume); a button the mouse is
       // on, or the keyboard, only has its outline lit, and the keyboard's has gold brackets
       const on = it.on ? it.on() : it.go || it.down, at = it.at = !on && (it.hover || kb);
@@ -1904,14 +1927,16 @@
       // a halo round a lit tube, in the tube's dark colour
       if (lit) { g2.fillStyle = dim; g2.fillRect(x - 1, y - 2, w + 2, h + 4); g2.fillRect(x - 2, y - 1, w + 4, h + 2); }
       g2.fillStyle = P.ink; g2.fillRect(x, y, w, h);
-      g2.fillStyle = P.night; g2.fillRect(x + 1, y + 1, w - 2, h - 2);
+      const plate = lit && it.size; // (the chosen size is a filled plate: what the mouse or the keyboard is on only gets its frame)
+      g2.fillStyle = plate ? P.cyan : P.night; g2.fillRect(x + 1, y + 1, w - 2, h - 2);
       // the tube, with rounded corners
       g2.fillStyle = lit || at ? col : it.go ? P.berry : P.plum;
       g2.fillRect(x + 3, y + 2, w - 6, 1); g2.fillRect(x + 3, y + h - 3, w - 6, 1); g2.fillRect(x + 2, y + 3, 1, h - 6); g2.fillRect(x + w - 3, y + 3, 1, h - 6);
       const tx = x + Math.round((w - font.wide(label)) / 2), ty = y + Math.round((h - 7) / 2);
       if (it.go && MN.wait) { for (let q = 0; q < 3; q++) { g2.fillStyle = calm || Math.floor(MN.t * 5) % 3 === q ? P.white : P.rose; g2.fillRect(x + (w >> 1) - 6 + q * 5, y + (h >> 1) - 1, 3, 3); } continue; } // (waiting for the courier's picture)
-      if (lit) { font.big(g2, label, tx, ty + 1, dim); font.big(g2, label, tx, ty, P.white); }
-      else font.big(g2, label, tx, ty, it.go ? P.rose : it.size && !at ? P.mist : P.white);
+      if (plate) font.big(g2, label, tx, ty, P.ink);
+      else if (lit) { font.big(g2, label, tx, ty + 1, dim); font.big(g2, label, tx, ty, P.white); }
+      else font.big(g2, label, tx, ty, it.go ? P.rose : it.size ? P.mist : P.white);
       // the keyboard's focus: gold brackets at the corners
       if (kb) brackets(g2, x, y, w, h, P);
     }
@@ -2061,12 +2086,13 @@
   function bindInput() {
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('keyup', onKeyUp, true);
+    root.addEventListener('pointerdown', () => { early = !!MN.kind && !ready(); }, true); // (before the buttons and the canvas hear it)
     cv.addEventListener('pointerdown', (e) => {
       sw = { x: e.clientX, y: e.clientY, done: false, id: e.pointerId };
       // the JUMP and SLIDE pads over the canal on a portrait phone act at once
       const r = cv.getBoundingClientRect(), lx = ((e.clientX - r.left) / r.width) * W, ly = ((e.clientY - r.top) / r.height) * H;
       const pad = M && M.padAt(lx, ly);
-      if (pad) { sw.done = true; if (phase === 'title') { if (pad === 'jump' && ready()) start(); } else { act(pad, true); sw.pad = pad; } }
+      if (pad) { sw.done = true; if (phase === 'title') { if (pad === 'jump' && ready() && !early) start(); } else { act(pad, true); sw.pad = pad; } }
     });
     cv.addEventListener('pointermove', (e) => {
       if (!sw || sw.done || e.pointerId !== sw.id) return;
@@ -2267,7 +2293,7 @@
   TramRun.menu = () => {
     if (!M) return null;
     const L = M.layout(), lay = MN.lay, k = SC / DPR;
-    return { kind: MN.kind, ready: ready(), arrived: MN.kind ? MN.t >= 0.6 && MN.roll >= 1 : false, street: L.street, lane: L.lane, pads: phase === 'run' || phase === 'title',
+    return { kind: MN.kind, ready: ready(), age: MN.kind ? (performance.now() - MN.at) / 1000 : null, bare: !!(lay && lay.bare), arrived: MN.kind ? MN.t >= 0.6 && MN.roll >= 1 : false, street: L.street, lane: L.lane, pads: phase === 'run' || phase === 'title',
       board: lay && MN.kind ? { x: lay.bx, y: lay.by, w: lay.bw, h: lay.bh, wire: lay.wireY } : null,
       bottom: lay && MN.kind ? Math.max(...lay.btn.map((b) => b.y + b.h)) : null,
       strip: lay && lay.strip || null, plate: lay && lay.plateOn ? { x: lay.bx + 10, y: lay.plateY, w: lay.bw - 20, h: 24 } : lay && lay.plate || null,
