@@ -469,10 +469,10 @@ no pulse, no bounce). The Directory ends with a **Night Line** row that boards t
 icon is `src/img/tram-icon.png` (`tools/egg_icon.py` cuts it from the game's sprite; `build.js` inlines it as a
 data: URI, so nothing under `egg/` is fetched before boarding). Boarding plays a 3.6 s ride inside the
 tram (the interior still with a slow push-in, rain on the windows and city lights sliding past; Skip, any key
-or a tap skips it) and opens **Night Line**, a pixel-art endless runner on the tram rails of Bulevardul Vibe:
-the boulevard from the side, running left to right. Parallax layers (far sky and skyline, the shopfronts, the
-pavement and rails), a tram passing on the far rail, and the apps' names on the blank neon signs over the
-shops. The start screen has one Start button (and Back to the city).
+or a tap skips it) and opens **Night Line**, a pixel-art endless runner: one of five couriers
+follows the last tram's line along a canal boulevard in the rain, left to right. Jump the striped barriers, slide
+under the hanging shop signs, and slide into the water to **skim** it. The apps' names are on the neon signs. The
+start screen has the five couriers to choose from, their size, one Start button (and Back to the city).
 
 Details:
 
@@ -484,62 +484,142 @@ Details:
 
   | File | Size |
   |---|---|
-  | `tram-run.js` (the whole game, effects included) | 76 KB (25 KB gzipped) |
-  | `interior.webp` (the ride still), `egg.json` | 206 KB |
-  | `px/side-far.png`, `side-facade.png`, `side-ground.png`, `side-sprites.png` + `.json` | 158 KB |
-  | **Boarding, 8 files** | **433 KB** |
+  | `tram-run.js` (the whole game: rules, effects, water, light, the menus) | 164 KB (55 KB gzipped) |
+  | `interior.webp` (the ride still), `egg.json` | 202 KB |
+  | `px/nl-shops.png`, `nl-back.png`, `nl-ground.png`, `nl-props.png` + `.json`, `nl-cast.png`, the chosen courier's `nl-hero<N>.png` | up to 54 KB |
+  | **Boarding, 10 files** | **at most 420 KB (about 315,000 bytes on the wire)** |
 
   (`NOTICE-pixelfx.md` sits next to them in `dist/egg/` and is never fetched.)
 
   While it is open the footage player draws nothing and pauses its idle loop, the page scroll is locked, and
   "Back to the city" returns to the same scroll position.
-- **Pixels:** the street is drawn on a small canvas (304 rows of art; 480x300 at 1440x900, about 240 columns
-  on a portrait phone) scaled up by a whole number of device pixels with `image-rendering: pixelated`. Score
-  and hearts are drawn on it in a 5-pixel font made for the game (`GLYPHS` in `tram-run.js`); the menus stay
-  HTML (buttons, focus, screen readers), their titles in the same font. On a tall phone (412x915) the street
-  sits low: above it the night sky carries on, dithered from the far layer's colour to black with a few stars;
-  below it a kerb, the wet glow of the street, and two thumb pads, JUMP and SLIDE. The canvas is small enough
-  that the scale-up is the only real GPU work.
+- **Pixels:** the street is drawn on a small canvas scaled up by a whole number of device pixels with
+  `image-rendering: pixelated`: about 138 columns on a portrait phone (the pictures' own pixel size, so the
+  courier stands 15 % of the height and runs, leaning, at 12.5 to 14.4 %), and on a wide screen about 222 rows, a close view that crops the roofs and the
+  sky first (the courier is 20 % of the height; `game.view: "wide"` in `egg.json`, or `&view=wide`, gives the
+  whole 300 rows). Pictures and code share one table of 36 colours (`PAL`, written by `tools/nl_art.py`), some of
+  them kept for one job: the puddles' lavender, the canal's teals, the coat's reds, and the yellow-green that
+  only ever means danger. Text is two bitmap fonts drawn for the game (5 and 7 px high).
+- **The street, layer by layer** (`makeScene()`), anchored to the bottom edge, far to near, each at its own
+  speed: sky and clouds (0); the far skyline (0.08); the towers (0.25), one step paler than the shops; the shops
+  with their pavement (0.55), eight shopfronts in a seeded shuffle with a quarter of the strip left low (a
+  railing, the tram shelter, an alley) so the sky and the far houses show; and the play layer (1): the track and
+  the tram that overtakes on it, the lamps and the signs' posts, the lane with its water, the quay wall and the
+  canal. Everything a light stands on is on the play layer, so a lamp is always whole and its image in the water
+  lies right under it. Rain falls in two depths and turns gold inside a lamp's light.
+- **Water** is meant to be seen at a glance (`bakePuddle()`, `puddle()`). Each puddle is built once, off screen:
+  a flat pale body far lighter than the stones (at least 3:1, measured on the canvas by the tests), a dark line at
+  its far bank, the street front as one mirrored mass, a near edge that catches the sky, an unbroken white rim.
+  On top, every frame, what stands over it, upside down and whole: the lamp, the lit shop windows, neon signs,
+  the tram's windows, the courier in two reds. Its rows shift by whole pixels every 0.12 s, a shine sweeps it as
+  it comes into view and again just before the courier reaches it, and it spills over the coping into the canal
+  in two thin falls. The canal has one unbroken bright surface line, long columns of light from the lamps and
+  signs, and drain spouts pouring into it.
+- **Five couriers** (`px/nl-hero1.png` to `nl-hero5.png`): Neon, Skimmer, Worrybox, Tramlet and Hotfoot, 20 frames each
+  in 64x64 cells, the figure 44 to 47 px tall and in its own colours. What the game needs to know of them (cell size, the
+  anchor between the feet, frames, timings, `squash_w`) is under `heroes` in `nl-props.json`. Only the chosen one's
+  picture is fetched; the start menu shows all five from one small strip (`nl-cast.png`), so boarding stays 10
+  requests. `&hero=N` in the address picks one, else the last choice (`vc-tram-hero` in `localStorage`), else Neon. A
+  number nobody has means Neon, and a bad saved one is put right. Where storage is blocked the choice holds for the
+  visit. Start waits up to 5 s for the chosen one's picture; if it comes in later, it is put on before the next run,
+  never in the middle of one. One whose picture did not come can be asked for again with a tap on the same window.
+- **Their size**, Normal or Bigger (`&size=big`, else `vc-tram-size`). Bigger draws the same frames with pixels a third
+  larger, still whole ones (4 CSS px for the street's 3 on a phone: a fifth of the height standing), on a small canvas of
+  their own over the street, with a third canvas in front of it for spray, near rain, score and menus (`setSize()`).
+  The road, the bodies that collide and every rule are the same, so neither size is easier. In Normal there is one
+  canvas. A courier who sits too high for a hanging sign is pressed down while sliding under it (`duck()`; Tramlet, who
+  dives on the belly, never is). On a portrait phone the runner stands far enough in for the widest of them, so nobody
+  is cut by the edge of the screen while running.
+- **The old red courier** (`nl-courier.png` + `.json`, with a scarf drawn in code from its neck points) is not a choice:
+  he runs only when a hero's file is lost or does not fit together, so the game always has somebody to run.
+- **Another runner:** loose transparent PNG frames (`run_0.png`, `land_0.png`, …) become a sheet with
+  `tools/.venv/bin/python tools/nl_art.py hero <N> <folder>`: each is padded or cropped to 64x64 by the feet, never
+  resized, its colours kept except that near-black becomes the street's ink and near-twins are joined (at most 40).
+  `&hero=<N>&try` then plays `px/nl-hero<N>.png` and `.json`. The five come from `ai/egg/nl/heroes/<N>-<name>/` (frames
+  made with PixelLab, and `hero.json` for what differs) with the step `cast`; the colours each may use are written to
+  `ai/egg/nl/heroes/colours.json`, which the tests hold them to.
+- **Squash and stretch** (`stretch()`, `BEAT`): the figure is drawn scaled round the point between its feet. Takeoff:
+  0.75 wide and 1.3 high at once, normal by 0.22 s; falling: up to 0.85 and 1.2 with the speed (0.72 and 1.4 when a
+  slide throws the courier down); landing: 1.35 and 0.65 after a full jump, held 33 ms, one overshoot, normal by
+  0.22 s. It is one `drawImage` into whole pixels, so the pixels stay hard; the scarf and the mirror in a puddle
+  follow; collisions and the jump's arc know nothing of it, and it is the same at both sizes. `squash.strength` in `egg.json` scales it all (1 as
+  above, `&squash=1.4` to compare), and an animation's `squash_w` in the sheet's JSON says how much of it its frames
+  take (about 1 for jumps and landings, set per hero so that all five reach the same heights; half for slides). Takeoff kicks four pale puffs back; a landing
+  rolls out eight on stone, or a thin ring and a six-drop crown on water, with a thud or a splash on the step of
+  contact, and the picture dips a pixel for 0.1 s. Reduced motion: none of it.
+- **Menus** are drawn on the game's canvas from the street's own parts: a tram's destination board (amber
+  dot-matrix, route badge) hanging from an overhead wire rides in along it, sparking at its hangers, brakes and
+  settles, and its blind rolls to "NIGHT LINE" ("HOLD ON" when paused, "END OF THE LINE" at the end); an enamel
+  stop plate under it carries the controls (or the score, best and sparks); the buttons are neon tubes: lit is what is
+  chosen (the size) or comes first (Start, Run again, Resume); the mouse or the keyboard on another one lights only its
+  outline, and gold brackets mark the keyboard's. Start sends the
+  board off along the wire and the run goes at once. Under the start board hangs a piece of the tram's side with five
+  windows, a courier running in each: the chosen one's window is lit and framed by a pink tube, the sill has the name,
+  and that courier stands on the street below at the chosen size. Tap or click a window, or use ←/→ (↑/↓ for the
+  size), or Tab and Enter; the game over menu's Courier button comes back here. Real `<button>`s lie transparent over the drawn ones, so
+  keys, screen readers and taps work as before (`.tr-card`). No menu covers the
+  courier: `titleLayout()` and `menuLayout()` try their shapes from the best looking to the most compact, and take the
+  first that keeps clear of `keepOut()` (the largest courier in the bigger size, or as they hang in the air when the run
+  is paused in mid-jump; the score and hearts; Sound and Pause; the pads). On a low wide screen the menu stands beside
+  the courier instead of over them. A phone's lit JUMP pad starts the run too.
+- **Presses wait for the menu.** A menu that has just come up (after the ride, at the end of a run, on the way back to
+  the choice) takes no tap, click or key for 0.95 s of drawn time: until its board hangs still, its buttons are drawn and
+  there was time to see them. So a second tap to skip the ride, or a jump pressed as the run ends, presses nothing, and
+  the focus is on the first choice afterwards.
+- **Turning the phone** in mid-run keeps the run; the water and the posts are drawn anew at the new scale.
 - **The ride is data:** `egg.json` → `transition` (`still`, `clip`, `seconds`, `focus`, `push`). To swap in a
   clip, put it in `src/egg/` and set `"clip": "ride.mp4"` (and `seconds`); the still stays its fallback. Game
-  tuning (`startSpeed`, `maxSpeed`, `accel`, `hearts`) is in `egg.json` → `game`.
-- **The rules** (in `tram-run.js`): speed rising from 12 to 29 m/s. Striped barriers (jump), hovering drones
-  (slide), puddles (jump, or splash and lose speed and the spark streak), pink vibe sparks (+10). Three hearts,
-  score (distance + sparks), a best score in `localStorage` (`vc-tram-best`; a blocked storage just keeps no
-  best). The signs are the apps in `PLACES` (short name and colour) plus the reserved lot's stop label;
-  nothing else is written on the street.
+  tuning (`startSpeed`, `maxSpeed`, `accel`, `hearts`, `view`, `scarf`) is in `egg.json` → `game`.
+- **The rules** (in `tram-run.js`), simulated in fixed steps of 1/120 s: speed rises from 12 to at most 29 m/s,
+  less on a narrow screen, so that there are always at least 1.5 s to react at the start and 0.8 s at top speed.
+  Striped barriers (jump) and hanging signs (slide) cost a heart. Water never does: slide into it to skim it (the
+  slide holds as long as there is water, +2 a metre, the spark streak is kept), run through it and it splashes
+  (slower for 0.6 s, streak lost), jump over it and nothing happens. Gold sparks are +10. Three hearts; after a hit
+  2.5 s in which nothing can hurt. Score is distance/2 + sparks + skimming, the best one is in `localStorage`
+  (`vc-tram-best`; a blocked storage just keeps no best). The first 52 seconds are written by hand, in seconds of
+  travel (`script()`), water first; then rows at random.
+- **Feel:** a press is kept for 0.1 s, so a jump pressed just before landing still happens; letting go of the
+  jump key or pad early makes a lower jump (never over a barrier); bodies are four fifths of the drawings and a
+  clip in the last four pixels is only a scrape (once in ten seconds); the picture follows a jump by at most 6 px.
+  The signs are the apps in `PLACES` (short name and colour) plus the reserved lot's stop label.
 - **Effects** (`makeFx()` in `tram-run.js`), made the [pixelfx](https://github.com/patch-gg/pixelfx) way (MIT;
   the adapted recipes and its licence are in `src/egg/NOTICE-pixelfx.md`) and drawn on the game's own canvas in its
   night palette: a hit is acted out (a white frame, a 0.1 s freeze on contact, 0.2 s on the last heart, a cross
-  flare and sparks that bounce on the street, the barrier or drone knocked away tumbling, red edges, a shake
+  flare and sparks that bounce on the street, the barrier or the sign's board knocked away tumbling, pink edges, a shake
   that rings down, the HUD heart breaking); a spark pops (white cross, two rings, twinkles that brake and wink);
-  jumps and landings kick dust and drops off the wet street, a slide sprays, a puddle throws a crown and ripples; a
-  close shave whooshes; speed lines and a steeper rain once the run is quick; drops splashing on the street
+  jumps and landings kick up puffs; running into water throws a crown that tears into
+  beads and a jet that bounces back, a skim throws a fan of spray, every falling bead plinks; a
+  close shave whooshes; speed lines once the run is quick; drops splashing on the street
   and the tram's pantograph arcing on the wire; "GO!" at the start, confetti for a new best, the street dimming
   under the game over card, and an iris closing on the runner on the way back to the city. At most 260
   particles. Reduced motion: no freeze, shake, flash, dimming or iris and nothing in the background; a pickup
   leaves a still glint, a hit obstacle fades where it stood, a puddle only ripples.
-- **Code layout:** `tram-run.js` is the whole game: the core (ride, menus, input, rules, sound, font, HUD),
-  `makeFx()`, the pixel effects, and `makeScene()`, the street (art loading, layers, sprites, the phone's sky and pads).
+- **Code layout:** `tram-run.js` is the whole game: the core (ride, input, rules, sound, fonts, HUD),
+  `makeFx()`, the pixel effects, `makeScene()`, the street (bands, layers, water, light, the run's script, the
+  courier, the pads), and the menus (`menuShow()`, `menuDraw()`). `TramRun.layout()`, `.water()`, `.lamps()`,
+  `.peek()` and `.state()` tell the tests what is where.
 - **Controls:** ↑ / W / Space jump, ↓ / S slide, P / Esc pause, M sound. On a phone tap or swipe up to jump,
-  swipe down to slide, or use the JUMP and SLIDE pads under the street; sideways swipes do nothing. Pause,
+  swipe down to slide, or use the JUMP and SLIDE pads over the canal; sideways swipes do nothing. Pause,
   Run again and Back to the city on screen.
 - **Finding it on a phone:** on touch screens (`pointer: coarse`) the hotspot is thumb-sized: its tap target
   is 64 px with a slightly warmer glow. A mouse gets the small 44 px ring, so the secret stays quiet on desktop.
 - **Sound:** the game's Sound button is the site's sound setting (`vc-sound`). The street's rain and music
   keep playing under the game; its effects are a tiny square-wave synth, only when sound is on.
-- **Reduced motion:** no animated ride (straight to the start screen) and no screen shake.
+- **Reduced motion:** no animated ride (straight to the start screen) and no screen shake; the menu's board is
+  simply there (nothing rides in, rolls, sparks or flickers), the water holds still, barrier lamps stay lit, no glints.
 - **Modes:** the hotspot needs the footage player or `?mode=stills` (it sits on the tram in the street still);
   `?mode=3d` has the deep link only.
 - **Art:** `ai/egg/interior.png` is the source of the ride still (`interior.webp`: 1600 px, WebP q72, made
-  with ffmpeg). The pixel art is `ai/egg/pixel/` (sheets and backgrounds, 2688x1520 each);
-  `tools/egg_pixel.py` slices the sheets into frames (cut at transparent gaps, feet on a common baseline,
-  stray pixels and specks detached from the body dropped), downsizes everything onto a true pixel grid (box
-  filter, hard alpha; ÷5 for the backgrounds, ÷8 for the sprites), keys out the strip's sky so the far layer
-  shows through, and writes palette PNGs and frame rectangles to `src/egg/px/`. Its output is the same on
-  every run. Re-run it after changing the art: `tools/.venv/bin/python tools/egg_pixel.py`. The concept
-  pictures and screenshots (`side-desk.jpg`, `side-phone.jpg`, `start-desk.jpg`, `phone-hotspot.jpg`) are in
-  `docs/egg/`.
+  with ffmpeg). Everything in `src/egg/px/` is made by `tools/nl_art.py` from the masters in `ai/egg/nl/`:
+  `tools/.venv/bin/python tools/nl_art.py` (or one step of it: palette, shops, back, ground, courier, props, cast, look; `hero` makes a new runner's sheet, see above).
+  The masters are painted plates put on a true pixel grid: a plate's "pixels" are soft blobs on a grid that
+  drifts, so the script finds the grid lines themselves, row by row and column by column, takes each cell's
+  median colour and snaps it to the 36, without dithering. Rain, falls and reflections painted into the plates
+  are taken out (the game draws its own, moving); the ground is drawn by the script in the plate's proportions;
+  the old courier is put together from hand-cleaned parts (`ai/egg/nl/courier-parts.txt`). Its output is the same on
+  every run. The marker's icon still comes from the first version's tram (`ai/egg/pixel/`, `tools/egg_pixel.py`,
+  which writes `side-*` files into `src/egg/px/`, then `tools/egg_icon.py`; delete the `side-*` files again
+  afterwards). Pictures of that first version are in `docs/egg/`.
 
 ## Test
 
@@ -555,7 +635,10 @@ cd tools && npm install --no-save three@0.128.0 @fontsource/teko @fontsource/cha
 .venv/bin/python functional.py out/ --mode stills
 .venv/bin/python charset_check.py                     # built pages declare UTF-8; ↗ · ș survive a charset-less server
 .venv/bin/python site_check.py                        # canonical / og / twitter use SITE.url; no stray addresses; no file over 25 MiB
-.venv/bin/python egg_check.py out/egg                 # tram Easter egg: marker findable at 4 sizes, Directory entry, deep links, ride, the run, back to the city
+.venv/bin/python egg_check.py out/egg                 # tram Easter egg: marker findable at 4 sizes, Directory entry, deep links, ride, the menu, whole lamp posts, the run, back to the city;
+                                                   # the water, the courier, reaction time, the input buffer and the jump's squash and stretch measured on the real canvas,
+                                                   # all five couriers at both sizes, choosing one by touch and by keyboard, reload, blocked storage, &hero=N and its fallback, Chromium + WebKit;
+                                                   # no menu covers the courier on 42 screens, double taps, a slow line, turning the phone
 .venv/bin/python version_check.py                     # a changed film file gets a new ?v= address, unchanged ones keep theirs
 .venv/bin/python cache_check.py <old dist>            # a returning visitor: old build then this one in one browser profile, no stale film file
 .venv/bin/playwright install webkit && .venv/bin/python webkit_check.py out/webkit   # scrub + frame times in Safari's engine

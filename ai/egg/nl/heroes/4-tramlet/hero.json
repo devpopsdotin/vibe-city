@@ -1,0 +1,38 @@
+{
+ "shift": {
+  "slide_in": [
+   8,
+   0
+  ],
+  "slide": [
+   8,
+   0
+  ]
+ },
+ "anims": {
+  "jump_take": {
+   "squash_w": 1
+  },
+  "jump_rise": {
+   "squash_w": 1
+  },
+  "jump_apex": {
+   "squash_w": 1
+  },
+  "jump_fall": {
+   "squash_w": 1
+  },
+  "land": {
+   "squash_w": 1
+  },
+  "slide_in": {
+   "squash_w": 0.5
+  },
+  "slide": {
+   "squash_w": 0.5
+  },
+  "run": {
+   "px_per_cycle": 56
+  }
+ }
+}
